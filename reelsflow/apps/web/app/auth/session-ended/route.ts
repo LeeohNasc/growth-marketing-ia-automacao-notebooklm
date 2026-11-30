@@ -27,16 +27,8 @@ export async function GET(request: NextRequest) {
     return noStore(NextResponse.redirect(new URL("/login?notice=session-ended", origin), { status: 303 }));
   }
 
-  return noStore(
-    new NextResponse(
-      `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Não foi possível validar sua sessão</title>` +
-        `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;line-height:1.5">` +
-        `<h1 style="font-size:1.25rem">Não foi possível validar sua sessão agora</h1>` +
-        `<p>O serviço de login não respondeu. Você continua conectado; tente de novo em instantes.</p>` +
-        `<p><a href="/w">Tentar novamente</a></p></body></html>`,
-      { status: 503, headers: { "content-type": "text/html; charset=utf-8", "retry-after": "10" } },
-    ),
-  );
+  // Auth fora do ar / lento: não desloga ninguém; mostra "tente de novo" (503).
+  return noStore(NextResponse.redirect(new URL("/auth/indisponivel", origin), { status: 303 }));
 }
 
 function noStore(res: NextResponse) {
