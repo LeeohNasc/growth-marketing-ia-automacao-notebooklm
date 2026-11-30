@@ -3,6 +3,7 @@
 // Uso: DELAY_MS=120 PORT=54331 [AUTH_DELAY_MS=2000] node test-homolog/latency-proxy.cjs
 //   DELAY_MS       atraso por chamada do servidor (120 ≈ Vercel iad1 → São Paulo; 5 ≈ gru1)
 //   AUTH_DELAY_MS  atraso EXTRA só em /auth/v1/user (para provar que nada sai antes do getUser)
+//   AUTH_DELAY_ALL=1  aplica AUTH_DELAY_MS a TODO /auth/v1/ (login, renovação, chaves) — simula Auth fora do ar
 // Build do app apontando para o proxy: NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54331
 const http = require("node:http"); const fs = require("node:fs"); const path = require("node:path");
 const { SB, assertLocal, STATE_DIR } = require("./config.cjs");
@@ -23,6 +24,7 @@ http.createServer((req, res) => {
     u.on("error", (e) => { res.writeHead(502); res.end(String(e)); });
     req.pipe(u);
   };
-  const wait = (server ? D : 0) + (server && p === "/auth/v1/user" ? AD : 0);
+  const slowAuth = process.env.AUTH_DELAY_ALL === "1" ? p.startsWith("/auth/v1/") : p === "/auth/v1/user";
+  const wait = (server ? D : 0) + (server && slowAuth ? AD : 0);
   wait ? setTimeout(go, wait) : go();
 }).listen(PORT, "127.0.0.1", () => console.log(`proxy :${PORT} → ${SB}, atraso servidor ${D} ms, extra getUser ${AD} ms`));
