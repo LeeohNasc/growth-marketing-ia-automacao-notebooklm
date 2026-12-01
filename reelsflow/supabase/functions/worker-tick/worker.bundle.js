@@ -1000,10 +1000,25 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
+
+// ../../supabase/functions/_shared/keys.ts
+function apikeyOnlyFetch(base = fetch) {
+  return ((input, init) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : void 0));
+    const apikey = headers.get("apikey");
+    if (apikey && apikey.startsWith("sb_") && headers.get("authorization") === `Bearer ${apikey}`) {
+      headers.delete("authorization");
+      return base(input, { ...init, headers });
+    }
+    return base(input, init);
+  });
+}
+
+// src/storage.ts
 var SupabaseStorage = class {
   constructor(url, serviceKey, bucket = "media") {
     this.bucket = bucket;
-    this.client = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    this.client = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: apikeyOnlyFetch() } });
   }
   bucket;
   client;
