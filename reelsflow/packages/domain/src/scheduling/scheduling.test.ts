@@ -226,6 +226,15 @@ describe("precedência", () => {
     expect(long.text).toHaveLength(2200);
     expect(long.truncated).toBe(true);
   });
+  it("não repete no fim as hashtags que já estão no texto (compatível quando não há repetição)", () => {
+    // sem repetição: idêntico ao comportamento anterior
+    expect(composeCaption({ caption: "Olá #dica", hashtags: ["#a", "#b"] }).text).toBe("Olá #dica\n\n#a #b");
+    expect(composeCaption({ caption: "", hashtags: ["#a"] }).text).toBe("#a");
+    // repetição (caso real do V41): legenda com hashtags + as mesmas no campo de hashtags
+    const v41 = "Segunda-feira, 9h01. 💀☕🐱\n#memes #humor #segundafeira #trabalho #memesbrasil";
+    expect(composeCaption({ caption: v41, hashtags: ["#memes", "#Humor", "#segundafeira", "#trabalho", "#memesbrasil"] }).text).toBe(v41);
+    expect(composeCaption({ caption: v41, hashtags: ["#memes", "#gatos"] }).text).toBe(`${v41}\n\n#gatos`);
+  });
 });
 
 describe("máquina de estados", () => {
@@ -259,5 +268,16 @@ describe("máquina de estados", () => {
     expect(publicationBackoffSeconds(3, { random: mid })).toBe(240);
     expect(publicationBackoffSeconds(30, { random: mid })).toBe(3600);
     expect(publicationBackoffSeconds(1, { retryAfterSeconds: 900 })).toBe(900);
+  });
+});
+
+describe("reconciliação espaçada", () => {
+  it("consultas crescem até 1 h; revisão só depois de ~1 dia", async () => {
+    const { reconcileDelaySeconds, reconcileWindowSeconds, RECONCILE_MAX_ATTEMPTS } = await import("./job-state");
+    expect([0, 1, 2, 3, 6, 7, 20].map(reconcileDelaySeconds)).toEqual([30, 60, 120, 240, 1920, 3600, 3600]);
+    expect(RECONCILE_MAX_ATTEMPTS).toBe(30);
+    const w = reconcileWindowSeconds();
+    expect(w).toBeGreaterThan(20 * 3600);
+    expect(w).toBeLessThan(30 * 3600);
   });
 });

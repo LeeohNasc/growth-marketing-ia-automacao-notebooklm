@@ -63,6 +63,10 @@ export class ZernioConnector implements PublishConnector {
     const prev = (input.checkpoint ?? {}) as Partial<Checkpoint>;
     let cp: Checkpoint = { provider: "zernio", idempotency_key: key, ...prev };
     const platform = input.account.platform as ZernioPlatform;
+    const isImage = input.media.mimeType.startsWith("image/");
+    if (isImage && platform !== "instagram" && platform !== "facebook") {
+      throw new ConnectorError("permanent", "Imagens só são publicadas no Instagram e no Facebook. Nada foi publicado.", { code: "zernio_image_platform" });
+    }
 
     let post: ZernioPost;
     if (cp.zernio_post_id) {
@@ -79,8 +83,15 @@ export class ZernioConnector implements PublishConnector {
           this.client.createPost(
             {
               content: input.caption || undefined,
-              mediaItems: [{ type: "video", url: input.media.url! }],
-              platforms: [{ platform, accountId: input.account.externalAccountId, ...(platform === "instagram" ? { platformSpecificData: { shareToFeed: true } } : {}) }],
+              // Imagem (ex.: Card Editorial) vira post de feed; vídeo vira Reel (shareToFeed só vale para Reels).
+              mediaItems: [{ type: isImage ? "image" : "video", url: input.media.url! }],
+              platforms: [
+                {
+                  platform,
+                  accountId: input.account.externalAccountId,
+                  ...(platform === "instagram" && !isImage ? { platformSpecificData: { shareToFeed: true } } : {}),
+                },
+              ],
               profileId: input.account.providerProfileId ?? undefined,
               publishNow: true,
               externalId: key,
@@ -218,7 +229,8 @@ export function classifyZernioError(e: unknown, sideEffect: boolean): ConnectorE
   }
   // Chave da Zernio inválida/revogada: problema de configuração do ReelsFlow, NÃO da conta do usuário.
   if (e.status === 401) return new ConnectorError("transient", "Chave da Zernio inválida ou ausente no servidor.", { ...opts, code: "zernio_api_key", retryAfterSeconds: 900 });
-  if (e.status === 402) return new ConnectorError("transient", "A Zernio exige pagamento para esta operação (limite do plano).", { ...opts, retryAfterSeconds: 3600 });
+  // Plano/pagamento da Zernio: problema da conta do ReelsFlow na Zernio, não da publicação (espera sem gastar tentativa).
+  if (e.status === 402) return new ConnectorError("transient", "A Zernio exige pagamento para esta operação (limite do plano).", { ...opts, code: "zernio_payment_required", retryAfterSeconds: 3600 });
   if (e.status === 403 && /DISCONNECTED|disconnected/.test(`${e.code} ${e.message}`)) return new ConnectorError("auth", "Conta desconectada na Zernio. Reconecte a conta.", opts);
   if (e.status === 404) return new ConnectorError("auth", "Conta ou post não encontrado na Zernio.", opts);
   return new ConnectorError("permanent", e.message, opts);

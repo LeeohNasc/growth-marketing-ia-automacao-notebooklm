@@ -12,6 +12,7 @@
     "test:e2e": "playwright test --trace off"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
     "@reelsflow/connectors": "workspace:*",
     "@reelsflow/domain": "workspace:*",
     "@supabase/ssr": "0.12.7",
@@ -20,6 +21,7 @@
     "clsx": "2.1.1",
     "hash-wasm": "4.12.0",
     "lucide-react": "1.68.0",
+    "mediabunny": "1.65.2",
     "next": "16.4.5",
     "next-themes": "0.4.6",
     "radix-ui": "1.8.1",
@@ -38,6 +40,7 @@
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.5",
     "tailwindcss": "4.3.4",

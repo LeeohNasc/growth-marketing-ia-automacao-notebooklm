@@ -94,3 +94,35 @@ test.describe("controle de acesso", () => {
     expect(res.status()).toBe(405);
   });
 });
+
+test.describe("callback de exclusão da Meta (rota pública)", () => {
+  test("processamento fora do ar: 503 com retry-after, sem ecoar o corpo", async ({ request }) => {
+    // Nesta suíte o Supabase aponta para uma porta fechada: a Edge Function está inacessível.
+    const res = await request.post("/api/meta/data-deletion", { form: { signed_request: "assinatura.secreta" } });
+    expect(res.status()).toBe(503);
+    expect(res.headers()["retry-after"]).toBe("60");
+    const text = await res.text();
+    expect(text).not.toContain("secreta");
+    expect(JSON.parse(text)).toEqual({ error: "unavailable" });
+  });
+  test("corpo grande demais: 400 sem chamar o processamento", async ({ request }) => {
+    const res = await request.post("/api/meta/data-deletion", { form: { signed_request: "a".repeat(20_000) } });
+    expect(res.status()).toBe(400);
+  });
+  test("não aceita GET", async ({ request }) => {
+    const res = await request.get("/api/meta/data-deletion");
+    expect(res.status()).toBe(405);
+  });
+});
+
+test.describe("login indisponível", () => {
+  test("página 503 com 'Tentar novamente' que só leva a caminhos internos", async ({ request }) => {
+    const ok = await request.get("/auth/indisponivel?next=%2Fw%2Fabc%2Fcalendar");
+    expect(ok.status()).toBe(503);
+    expect(await ok.text()).toContain('href="/w/abc/calendar"');
+    for (const evil of ["https://evil.example", "//evil.example", "/\\evil.example"]) {
+      const r = await request.get(`/auth/indisponivel?next=${encodeURIComponent(evil)}`);
+      expect(await r.text()).toContain('href="/w"');
+    }
+  });
+});

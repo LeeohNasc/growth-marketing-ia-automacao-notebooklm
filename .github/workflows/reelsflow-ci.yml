@@ -39,8 +39,9 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: reelsflow/pnpm-lock.yaml
-      - name: ffmpeg (testes do worker)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: ffmpeg e ImageMagick (testes do worker)
+        # image.test.ts gera um JPEG progressivo com o `convert` do ImageMagick.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg imagemagick
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint

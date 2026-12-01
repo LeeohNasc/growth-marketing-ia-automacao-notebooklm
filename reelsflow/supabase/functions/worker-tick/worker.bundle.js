@@ -327,6 +327,9 @@ var InstagramConnector = class {
     }
   }
   async publish(input, io) {
+    if (input.media.mimeType.startsWith("image/")) {
+      throw new ConnectorError("permanent", "Imagem n\xE3o suportada: o conector direto do Instagram publica apenas Reels (v\xEDdeo). Use uma conta conectada via Zernio para imagens.", { code: "ig_image_unsupported" });
+    }
     const token = this.token(input);
     const igUser = input.account.externalAccountId;
     let containerId = typeof input.checkpoint?.container_id === "string" ? input.checkpoint.container_id : null;
@@ -466,6 +469,9 @@ var FacebookConnector = class {
     return this.graph.request("GET", videoId, { token, params: { fields: "status" } });
   }
   async publish(input, io) {
+    if (input.media.mimeType.startsWith("image/")) {
+      throw new ConnectorError("permanent", "Imagem n\xE3o suportada: o conector direto do Facebook publica apenas Reels (v\xEDdeo). Use uma conta conectada via Zernio para imagens.", { code: "fb_image_unsupported" });
+    }
     const token = this.token(input);
     const pageId = input.account.externalAccountId;
     let videoId = typeof input.checkpoint?.video_id === "string" ? input.checkpoint.video_id : null;
@@ -749,6 +755,10 @@ var ZernioConnector = class {
     const prev = input.checkpoint ?? {};
     let cp = { provider: "zernio", idempotency_key: key, ...prev };
     const platform = input.account.platform;
+    const isImage = input.media.mimeType.startsWith("image/");
+    if (isImage && platform !== "instagram" && platform !== "facebook") {
+      throw new ConnectorError("permanent", "Imagens s\xF3 s\xE3o publicadas no Instagram e no Facebook. Nada foi publicado.", { code: "zernio_image_platform" });
+    }
     let post;
     if (cp.zernio_post_id) {
       post = await this.call(() => this.client.getPost(cp.zernio_post_id), false);
@@ -761,8 +771,15 @@ var ZernioConnector = class {
         () => this.client.createPost(
           {
             content: input.caption || void 0,
-            mediaItems: [{ type: "video", url: input.media.url }],
-            platforms: [{ platform, accountId: input.account.externalAccountId, ...platform === "instagram" ? { platformSpecificData: { shareToFeed: true } } : {} }],
+            // Imagem (ex.: Card Editorial) vira post de feed; vídeo vira Reel (shareToFeed só vale para Reels).
+            mediaItems: [{ type: isImage ? "image" : "video", url: input.media.url }],
+            platforms: [
+              {
+                platform,
+                accountId: input.account.externalAccountId,
+                ...platform === "instagram" && !isImage ? { platformSpecificData: { shareToFeed: true } } : {}
+              }
+            ],
             profileId: input.account.providerProfileId ?? void 0,
             publishNow: true,
             externalId: key
@@ -877,7 +894,7 @@ function classifyZernioError(e, sideEffect) {
     return new ConnectorError("permanent", "Este v\xEDdeo com a mesma legenda j\xE1 foi enviado a esta conta nas \xFAltimas 24 h. Nada foi publicado de novo.", opts);
   }
   if (e.status === 401) return new ConnectorError("transient", "Chave da Zernio inv\xE1lida ou ausente no servidor.", { ...opts, code: "zernio_api_key", retryAfterSeconds: 900 });
-  if (e.status === 402) return new ConnectorError("transient", "A Zernio exige pagamento para esta opera\xE7\xE3o (limite do plano).", { ...opts, retryAfterSeconds: 3600 });
+  if (e.status === 402) return new ConnectorError("transient", "A Zernio exige pagamento para esta opera\xE7\xE3o (limite do plano).", { ...opts, code: "zernio_payment_required", retryAfterSeconds: 3600 });
   if (e.status === 403 && /DISCONNECTED|disconnected/.test(`${e.code} ${e.message}`)) return new ConnectorError("auth", "Conta desconectada na Zernio. Reconecte a conta.", opts);
   if (e.status === 404) return new ConnectorError("auth", "Conta ou post n\xE3o encontrado na Zernio.", opts);
   return new ConnectorError("permanent", e.message, opts);
@@ -1037,6 +1054,136 @@ var SupabaseStorage = class {
     return (data ?? []).some((o) => o.name === name);
   }
 };
+
+// src/notify/email.ts
+var EmailSendError = class extends Error {
+  constructor(message, permanent) {
+    super(message);
+    this.permanent = permanent;
+  }
+  permanent;
+};
+var ResendSender = class {
+  constructor(cfg) {
+    this.cfg = cfg;
+  }
+  cfg;
+  name = "resend";
+  async send(msg) {
+    const res = await (this.cfg.fetchImpl ?? fetch)("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.cfg.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: this.cfg.from, to: [msg.to], subject: msg.subject, text: msg.text })
+    });
+    if (!res.ok) {
+      const permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+      throw new EmailSendError(`HTTP ${res.status}`, permanent);
+    }
+  }
+};
+var SUBJECTS = {
+  "publication.failed": "Uma publica\xE7\xE3o falhou",
+  "publication.needs_review": "Uma publica\xE7\xE3o precisa da sua revis\xE3o",
+  "publication.late": "Uma publica\xE7\xE3o atrasou e foi para revis\xE3o",
+  "account.disconnected": "Uma conta precisa ser reconectada",
+  "account.token_expiring": "A autoriza\xE7\xE3o de uma conta vai expirar",
+  "system.worker_stalled": "Publica\xE7\xF5es em espera: processamento interrompido",
+  "upload.failed": "Um v\xEDdeo enviado n\xE3o p\xF4de ser processado",
+  "plan.limit_reached": "Limite do plano atingido"
+};
+var ACTION = {
+  "publication.failed": "Veja o motivo na Fila de Publica\xE7\xF5es e, se quiser, reagende.",
+  "publication.needs_review": "Abra a Fila de Publica\xE7\xF5es para decidir o que fazer.",
+  "publication.late": "Abra a Fila de Publica\xE7\xF5es para reagendar ou descartar.",
+  "account.disconnected": "Abra Contas Conectadas e reconecte a conta. As publica\xE7\xF5es dela aguardam.",
+  "account.token_expiring": "Abra Contas Conectadas e renove a autoriza\xE7\xE3o.",
+  "system.worker_stalled": "Nossa equipe j\xE1 foi alertada. As publica\xE7\xF5es vencidas aguardam e nada \xE9 publicado em rajada.",
+  "upload.failed": "Abra a Biblioteca para ver o motivo e enviar outro arquivo.",
+  "plan.limit_reached": "Abra Assinatura para ver o uso e os planos."
+};
+function composeEmail(p, appUrl) {
+  const subject = `[ReelsFlow] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
+  const pick = (k) => typeof p.payload[k] === "string" ? String(p.payload[k]).slice(0, 120) : null;
+  const lines = [`Workspace: ${p.workspace}`];
+  if (pick("account")) lines.push(`Conta: ${pick("account")}`);
+  if (pick("campaign")) lines.push(`Campanha: ${pick("campaign")}`);
+  if (pick("media")) lines.push(`V\xEDdeo: ${pick("media")}`);
+  lines.push("", ACTION[p.type] ?? "Abra o ReelsFlow para ver os detalhes.");
+  if (appUrl) lines.push("", `${appUrl.replace(/\/$/, "")}/w/${p.slug}/notifications`);
+  lines.push("", "Voc\xEA recebe este e-mail porque \xE9 membro do workspace. Ajuste em Notifica\xE7\xF5es \u2192 Prefer\xEAncias.");
+  return { subject, text: lines.join("\n") };
+}
+async function deliverEmails(db, deps) {
+  const out = { sent: 0, skipped: 0, failed: 0 };
+  const { rows } = await db.query(
+    `select n.id, n.workspace_id, n.user_id, n.type, n.payload, n.email_attempts, u.email, w.name as workspace, w.slug,
+            p.email_enabled, p.muted_types
+       from public.notifications n
+       join auth.users u on u.id = n.user_id
+       join public.workspaces w on w.id = n.workspace_id
+       left join public.notification_preferences p on p.user_id = n.user_id and p.workspace_id = n.workspace_id
+      where n.email_status = 'pending' and n.created_at > now() - interval '24 hours'
+      order by n.created_at limit $1`,
+    [deps.batch ?? 20]
+  );
+  if (!rows.length) return out;
+  const mark = (id, status, error) => db.query(
+    `update public.notifications set email_status = $2, email_error = $3, email_attempts = email_attempts + case when $2 in ('sent', 'failed', 'pending') then 1 else 0 end,
+              emailed_at = case when $2 = 'sent' then now() else emailed_at end
+        where id = $1 and email_status = 'pending'`,
+    [id, status, error]
+  );
+  const sentToday = Number((await db.query("select count(*) as n from public.notifications where emailed_at > now() - interval '24 hours'")).rows[0]?.n ?? 0);
+  let budget = (deps.dailyCap ?? 90) - sentToday;
+  for (const n of rows) {
+    if (!deps.sender) {
+      await mark(n.id, "skipped", "provider_not_configured");
+      out.skipped++;
+      continue;
+    }
+    if (!n.email) {
+      await mark(n.id, "skipped", "no_email");
+      out.skipped++;
+      continue;
+    }
+    if (n.email_enabled === false || (n.muted_types ?? []).includes(n.type)) {
+      await mark(n.id, "skipped", "user_preference");
+      out.skipped++;
+      continue;
+    }
+    const subjectKey = String(n.payload.account_id ?? n.payload.job_id ?? n.payload.campaign ?? "");
+    const recent = await db.query(
+      `select count(*) as total,
+              count(*) filter (where type = $2 and coalesce(payload ->> 'account_id', payload ->> 'job_id', payload ->> 'campaign', '') = $3) as same
+         from public.notifications where user_id = $1 and emailed_at > now() - interval '1 hour'`,
+      [n.user_id, n.type, subjectKey]
+    );
+    if (Number(recent.rows[0]?.same ?? 0) > 0) {
+      await mark(n.id, "skipped", "duplicate_recent");
+      out.skipped++;
+      continue;
+    }
+    if (Number(recent.rows[0]?.total ?? 0) >= (deps.perUserPerHour ?? 10) || budget <= 0) {
+      await mark(n.id, "skipped", budget <= 0 ? "daily_cap" : "user_rate_limit");
+      out.skipped++;
+      continue;
+    }
+    try {
+      await deps.sender.send({ to: n.email, ...composeEmail(n, deps.appUrl ?? null) });
+      await mark(n.id, "sent", null);
+      budget--;
+      out.sent++;
+    } catch (e) {
+      const permanent = e instanceof EmailSendError ? e.permanent : false;
+      const giveUp = permanent || n.email_attempts + 1 >= 3;
+      await mark(n.id, giveUp ? "failed" : "pending", (e instanceof Error ? e.message : String(e)).slice(0, 300));
+      if (giveUp) out.failed++;
+      deps.log.warn("email delivery failed", { notification_id: n.id, provider: deps.sender.name, permanent, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (out.sent || out.failed) deps.log.info("emails delivered", out);
+  return out;
+}
 
 // ../../packages/domain/src/validators.ts
 import { z } from "npm:zod@4.6.7";
@@ -1198,6 +1345,30 @@ var SPECS = {
     verticalRecommended: true
   }
 };
+var IMAGE_RULES_VERSION = "2026-11-21-image-v1";
+function evaluateImageCompatibility(img, sizeBytes) {
+  const r = img.width / img.height;
+  const ig = [];
+  if (img.format !== "jpeg") ig.push({ level: "error", code: "image_format", message: "O Instagram aceita apenas JPEG." });
+  if (r < 0.8 - 5e-3 || r > 1.91 + 5e-3) {
+    ig.push({ level: "error", code: "image_ratio", message: "Propor\xE7\xE3o fora de 4:5 a 1,91:1: n\xE3o \xE9 aceita no feed do Instagram (use 4:5 ou 1:1)." });
+  }
+  if (sizeBytes && sizeBytes > 8 * MB_) ig.push({ level: "error", code: "too_large", message: "Imagem acima de 8 MB." });
+  ig.push({ level: "warning", code: "feed_post", message: "Imagem: publicada no feed (n\xE3o como Reel), somente por contas conectadas via Zernio." });
+  const fb = [{ level: "warning", code: "feed_post", message: "Imagem: publicada como foto na P\xE1gina, somente via Zernio." }];
+  const no = (label) => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O ReelsFlow n\xE3o publica imagens no ${label}.` }] });
+  const st = (issues) => issues.some((i) => i.level === "error") ? "error" : issues.length ? "warning" : "ok";
+  return {
+    rulesVersion: IMAGE_RULES_VERSION,
+    kind: "image",
+    platforms: {
+      instagram_reels: { status: st(ig), verified: false, issues: ig },
+      facebook_reels: { status: st(fb), verified: false, issues: fb },
+      tiktok: no("TikTok"),
+      youtube_shorts: no("YouTube")
+    }
+  };
+}
 function containerOf(probe, ext) {
   if (probe.container.includes("webm") || probe.container.includes("matroska")) return "webm";
   if (probe.container.includes("mov") || probe.container.includes("mp4")) return ext === "mov" ? "mov" : "mp4";
@@ -1253,6 +1424,28 @@ function evaluateCompatibility(probe, originalExt, sizeBytes) {
 }
 function thumbnailPathFor(storagePath) {
   return storagePath.replace(/\/[^/]+$/, "/thumb.jpg");
+}
+function normalizeHashtags(input) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const raw of input.split(/[\s,;]+/)) {
+    const tag = raw.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, "");
+    if (!tag) continue;
+    const norm = `#${tag.slice(0, 100)}`;
+    const key = norm.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(norm);
+    if (out.length === 30) break;
+  }
+  return out;
+}
+function hashtagsInText(text) {
+  return normalizeHashtags((text.match(/#[\p{L}\p{N}_]+/gu) ?? []).join(" "));
+}
+function extraHashtags(caption, tags) {
+  const inText = new Set(hashtagsInText(caption).map((t) => t.toLowerCase()));
+  return tags.filter((t) => !inText.has(t.toLowerCase()));
 }
 
 // ../../packages/domain/src/scheduling/schedule.ts
@@ -1319,7 +1512,7 @@ function resolveContent(layers) {
   };
 }
 function composeCaption(content, maxLength = 2200) {
-  const tags = content.hashtags.join(" ");
+  const tags = extraHashtags(content.caption, content.hashtags).join(" ");
   const full = [content.caption.trim(), tags].filter(Boolean).join("\n\n");
   if (full.length <= maxLength) return { text: full, truncated: false };
   return { text: full.slice(0, maxLength), truncated: true };
@@ -1334,7 +1527,8 @@ var COMPAT_KEY = {
   youtube: "youtube_shorts",
   mock: null
 };
-function isCompatible(item, platform) {
+function isCompatible(item, platform, provider = "native") {
+  if (item.compatibility?.kind === "image" && platform !== "mock" && provider !== "zernio") return false;
   const key = COMPAT_KEY[platform];
   if (!key) return true;
   const status = item.compatibility?.platforms?.[key]?.status;
@@ -1364,7 +1558,7 @@ function buildPlan(input) {
           skipped.push({ mediaId: item.mediaId, name: item.name, targetId: t.targetId, reason: "no_slot" });
           continue;
         }
-        if (!isCompatible(item, t.platform)) {
+        if (!isCompatible(item, t.platform, t.provider)) {
           skipped.push({ mediaId: item.mediaId, name: item.name, targetId: t.targetId, reason: "incompatible" });
           continue;
         }
@@ -1389,7 +1583,7 @@ function buildPlan(input) {
       const mine = input.media.filter((m) => m.targetId === t.targetId);
       const usable = [];
       for (const m of mine) {
-        if (isCompatible(m, t.platform)) usable.push(m);
+        if (isCompatible(m, t.platform, t.provider)) usable.push(m);
         else skipped.push({ mediaId: m.mediaId, name: m.name, targetId: t.targetId, reason: "incompatible" });
       }
       const slots = generateSlots(rule, { notBefore: later(input.notBefore, input.notBeforeByTarget?.[t.targetId]), limit: usable.length });
@@ -1427,6 +1621,18 @@ function publicationBackoffSeconds(attempt, opts = {}) {
   const r = opts.random ?? Math.random;
   return Math.round(base * (0.8 + r() * 0.4));
 }
+var RECONCILE_MAX_ATTEMPTS = 30;
+function reconcileDelaySeconds(attemptsDone) {
+  return Math.min(3600, 30 * 2 ** Math.max(0, attemptsDone));
+}
+
+// ../../packages/domain/src/editorial/layout.ts
+var CARD_FORMATS = {
+  feed: { width: 1080, height: 1350, label: "Feed 4:5 (1080\xD71350)" },
+  square: { width: 1080, height: 1080, label: "Quadrado 1:1 (1080\xD71080)" },
+  vertical: { width: 1080, height: 1920, label: "Vertical 9:16 (1080\xD71920)" }
+};
+var CARD_FORMAT_KEYS = Object.keys(CARD_FORMATS);
 
 // src/publishing/rules.ts
 var RULE_DEFAULTS = {
@@ -1611,7 +1817,12 @@ async function completeCampaigns(db, now = /* @__PURE__ */ new Date()) {
 // src/publishing/execute.ts
 var LeaseLost = class extends Error {
 };
-var NO_ATTEMPT_WAIT_CODES = /* @__PURE__ */ new Set(["ig_processing", "zernio_processing", "zernio_not_configured", "zernio_api_key"]);
+var NO_ATTEMPT_WAIT_CODES = /* @__PURE__ */ new Set(["ig_processing", "zernio_processing", "zernio_not_configured", "zernio_api_key", "zernio_payment_required"]);
+var SERVER_CONFIG_CODES = {
+  zernio_not_configured: "A chave da Zernio n\xE3o est\xE1 configurada no worker; publica\xE7\xF5es via Zernio est\xE3o em espera.",
+  zernio_api_key: "A Zernio recusou a chave do servidor (inv\xE1lida ou revogada); publica\xE7\xF5es via Zernio est\xE3o em espera.",
+  zernio_payment_required: "A Zernio exige pagamento/upgrade do plano; publica\xE7\xF5es via Zernio est\xE3o em espera."
+};
 var ZERNIO_MEDIA_URL_TTL = 24 * 3600;
 var accountInput = (a) => ({
   id: a.id,
@@ -1735,6 +1946,9 @@ async function executeInner(claimed, deps) {
     );
     await markPublished(db, claimed, ctx, result.externalId, result.permalink, "api", workerId);
     await finishAttempt(db, attemptId, { outcome: "published", phase, checkpoint });
+    if (ctx.account.provider === "zernio") {
+      await db.query("select app.resolve_ops_alert(k) from unnest($1::text[]) k", [Object.keys(SERVER_CONFIG_CODES)]);
+    }
     log.info("published", { job_id: claimed.id, attempt: claimed.attempt_count });
     return "published";
   } catch (raw) {
@@ -1805,6 +2019,14 @@ async function handleFailure(claimed, ctx, err, a, deps) {
   }
   if (err.code && NO_ATTEMPT_WAIT_CODES.has(err.code)) {
     const delay = Math.max(30, err.retryAfterSeconds ?? 60);
+    if (SERVER_CONFIG_CODES[err.code]) {
+      await db.query("select app.raise_ops_alert($1, 'critical', null, $2, $3::jsonb, $1)", [
+        err.code,
+        SERVER_CONFIG_CODES[err.code],
+        JSON.stringify({ last_job_id: claimed.id, provider_message: err.message.slice(0, 200) })
+      ]);
+      log.error("server configuration problem; publication waiting", { job_id: claimed.id, code: err.code });
+    }
     await transition(db, claimed.id, workerId, `status = 'failed_retryable', next_attempt_at = now() + make_interval(secs => $5), attempt_count = greatest(attempt_count - 1, 0), ${clear}`, [...base, delay]);
     await finishAttempt(db, a.attemptId, { outcome: "retry", phase: a.phase, err, checkpoint: a.checkpoint });
     log.info("publication waiting for remote processing", { job_id: claimed.id, delay_s: delay });
@@ -1833,6 +2055,7 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
       where j.id in (
         select id from public.publication_jobs
          where status = 'uncertain' and updated_at < now() - make_interval(secs => $2)
+           and (reconcile_attempts = 0 or next_attempt_at <= now())
            and (lease_expires_at is null or lease_expires_at < now())
          order by updated_at limit $1 for update skip locked)
      returning j.id, j.workspace_id, j.external_checkpoint, j.reconcile_attempts`,
@@ -1845,7 +2068,8 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
       "insert into public.publication_attempts (job_id, workspace_id, attempt_no, worker_id, kind) values ($1, $2, $3, $4, 'reconcile') returning id::text",
       [j.id, j.workspace_id, attemptNo, workerId]
     );
-    const release = "lease_owner = null, lease_expires_at = null, reconcile_attempts = $3";
+    const unlock = "lease_owner = null, lease_expires_at = null, reconcile_attempts = $3";
+    const release = `${unlock}, next_attempt_at = now() + make_interval(secs => ${reconcileDelaySeconds(attemptNo)})`;
     let state;
     try {
       const status = j.external_checkpoint ? await deps.connectors.forAccount(ctx.account).getStatus(
@@ -1859,11 +2083,11 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
         await markPublished(db, { id: j.id, workspace_id: j.workspace_id }, ctx, status.externalId, status.permalink, "reconciled", workerId);
       } else if (status.state === "not_found") {
         await db.query(
-          `update public.publication_jobs set status = 'failed_retryable', next_attempt_at = now(), external_checkpoint = null, ${release}
+          `update public.publication_jobs set status = 'failed_retryable', external_checkpoint = null, ${unlock}, next_attempt_at = now()
             where id = $1 and lease_owner = $2`,
           [j.id, workerId, attemptNo]
         );
-      } else if (attemptNo >= 5) {
+      } else if (attemptNo >= RECONCILE_MAX_ATTEMPTS) {
         await db.query(
           `update public.publication_jobs set status = 'needs_review', review_reason = 'uncertain_unresolved', ${release}
             where id = $1 and lease_owner = $2`,
@@ -1872,6 +2096,7 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
         await notify(db, j.workspace_id, [ctx.campaign?.created_by], "publication.needs_review", { job_id: j.id, reason: "uncertain_unresolved" });
       } else {
         await db.query(`update public.publication_jobs set ${release} where id = $1 and lease_owner = $2`, [j.id, workerId, attemptNo]);
+        log.info("publication still unconfirmed", { job_id: j.id, check: attemptNo, remote_state: state, next_check_s: reconcileDelaySeconds(attemptNo) });
       }
     } catch (e) {
       state = "error";
@@ -2114,7 +2339,7 @@ var handlePurge = async (job, { db, storage, log }) => {
 };
 
 // src/handlers/probe.ts
-import { mkdtemp, rm as rm2 } from "node:fs/promises";
+import { mkdtemp, readFile as readFile2, rm as rm2 } from "node:fs/promises";
 import path2 from "node:path";
 
 // src/ffmpeg.ts
@@ -2313,6 +2538,45 @@ async function httpRangeReader(url, fetchImpl = fetch) {
     }
   };
 }
+function bufferReader(buf) {
+  return { size: buf.byteLength, read: async (o, l) => buf.subarray(o, o + l) };
+}
+
+// src/media/image.ts
+var ImageProbeError = class extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+    this.name = "ImageProbeError";
+  }
+  code;
+};
+async function probeJpeg(reader) {
+  const head = await reader.read(0, Math.min(reader.size, 2));
+  if (head.length < 2 || head[0] !== 255 || head[1] !== 216) throw new ImageProbeError("not_jpeg");
+  let pos = 2;
+  const limit = Math.min(reader.size, 4 * 1024 * 1024);
+  while (pos + 4 <= limit) {
+    const m = await reader.read(pos, 4);
+    if (m[0] !== 255) throw new ImageProbeError("no_dimensions");
+    const marker = m[1];
+    if (marker === 216 || marker >= 208 && marker <= 215 || marker === 1 || marker === 255) {
+      pos += marker === 255 ? 1 : 2;
+      continue;
+    }
+    const len = m[2] << 8 | m[3];
+    if (marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204) {
+      const sof = await reader.read(pos + 4, 5);
+      const height = sof[1] << 8 | sof[2];
+      const width = sof[3] << 8 | sof[4];
+      if (!width || !height) throw new ImageProbeError("no_dimensions");
+      return { format: "jpeg", width, height };
+    }
+    if (marker === 218 || marker === 217 || len < 2) break;
+    pos += 2 + len;
+  }
+  throw new ImageProbeError("no_dimensions");
+}
 
 // src/handlers/probe.ts
 var PROBE_FAILURE_REASONS = {
@@ -2323,7 +2587,7 @@ var PROBE_FAILURE_REASONS = {
 var handleProbe = async (job, deps, ctx) => {
   const { db, storage, log } = deps;
   const { rows } = await db.query(
-    "select id, workspace_id, uploaded_by, name, storage_path, size_bytes::float8 as size_bytes, status, deleted_at from public.media_assets where id = $1",
+    "select id, workspace_id, uploaded_by, name, storage_path, mime_type, size_bytes::float8 as size_bytes, status, deleted_at from public.media_assets where id = $1",
     [job.media_asset_id]
   );
   const media = rows[0];
@@ -2335,6 +2599,7 @@ var handleProbe = async (job, deps, ctx) => {
     await db.query("update public.media_assets set status = 'processing' where id = $1", [media.id]);
   }
   const remote = deps.probeMode === "remote";
+  if (media.mime_type.startsWith("image/")) return probeImage(deps, media, remote, ctx, job.id);
   const dir = remote ? null : await mkdtemp(path2.join(deps.tmpDir, "rf-probe-"));
   try {
     const ext = path2.extname(media.storage_path).slice(1);
@@ -2397,6 +2662,46 @@ var handleProbe = async (job, deps, ctx) => {
     if (dir) await rm2(dir, { recursive: true, force: true });
   }
 };
+async function probeImage(deps, media, remote, ctx, jobId) {
+  const { db, storage, log } = deps;
+  let dir = null;
+  try {
+    let img;
+    try {
+      if (remote) {
+        const url = await storage.signedUrl(media.storage_path, 600);
+        if (!url) throw new Error("URL tempor\xE1ria da imagem indispon\xEDvel");
+        img = await probeJpeg(await httpRangeReader(url, deps.fetchImpl));
+      } else {
+        dir = await mkdtemp(path2.join(deps.tmpDir, "rf-probe-"));
+        const local = path2.join(dir, "original.jpg");
+        await storage.download(media.storage_path, local);
+        img = await probeJpeg(bufferReader(new Uint8Array(await readFile2(local))));
+      }
+    } catch (err) {
+      if (!(err instanceof ImageProbeError)) throw err;
+      await markFailed(deps, media, "invalid_image");
+      log.warn("probe invalid image", { job_id: jobId, media_id: media.id, reason: err.code });
+      return;
+    }
+    const compat = evaluateImageCompatibility(img, Number(media.size_bytes));
+    await db.query(
+      `update public.media_assets
+          set status = 'ready', failure_reason = null, duration_ms = null, width = $2, height = $3, rotation = 0, fps = null,
+              video_codec = null, audio_codec = null, has_audio = false, bitrate = null, container = 'jpeg',
+              thumbnail_path = $4, compatibility = $5, probed_at = now()
+        where id = $1 and status = 'processing'`,
+      [media.id, img.width, img.height, media.storage_path, JSON.stringify(compat)]
+    );
+    await notifyBatchCompleted(deps, media);
+    log.info("probe done (image)", { job_id: jobId, media_id: media.id, width: img.width, height: img.height });
+  } catch (err) {
+    if (ctx.isFinalAttempt) await markFailed(deps, media, "processing_error");
+    throw err;
+  } finally {
+    if (dir) await rm2(dir, { recursive: true, force: true });
+  }
+}
 async function markFailed(deps, media, reason) {
   await deps.db.query(
     "update public.media_assets set status = 'failed', failure_reason = $2 where id = $1 and status in ('uploaded', 'processing')",
@@ -2571,6 +2876,13 @@ async function tick(deps, opts, state) {
         deps.log.error("instagram token maintenance failed", { error: String(e) });
       }
     }
+    if (deps.email) {
+      try {
+        await deliverEmails(deps.db, { sender: deps.email.sender, appUrl: deps.email.appUrl, log: deps.log });
+      } catch (e) {
+        deps.log.error("email delivery step failed", { error: String(e) });
+      }
+    }
     await deps.db.query(
       `insert into public.worker_heartbeats (worker_id, kind, last_seen_at) values ($1, 'worker', now())
        on conflict (worker_id) do update set last_seen_at = now()`,
@@ -2639,12 +2951,13 @@ async function runEdgeTick(env, postgres, invocationId) {
         mediaUrl: (p, ttl) => storage.signedUrl(p, ttl ?? 2 * 3600),
         ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
         tmpDir: "/tmp",
-        probeMode: "remote"
+        probeMode: "remote",
+        email: { sender: env.resendApiKey && env.emailFrom ? new ResendSender({ apiKey: env.resendApiKey, from: env.emailFrom }) : null, appUrl: env.appUrl ?? null }
       },
       opts,
       { lastMaintenance: 0 }
     );
-    log.info("tick done", { processed, ms: Date.now() - started, zernio_configured: zernio !== null });
+    log.info("tick done", { processed, ms: Date.now() - started, zernio_configured: zernio !== null, email_configured: Boolean(env.resendApiKey && env.emailFrom) });
     return { processed, ms: Date.now() - started };
   } finally {
     await db.end();
