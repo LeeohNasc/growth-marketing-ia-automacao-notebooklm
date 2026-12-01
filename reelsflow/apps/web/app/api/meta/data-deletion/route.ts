@@ -18,7 +18,8 @@ export async function POST(request: NextRequest) {
   try {
     res = await fetch(`${publicEnv().NEXT_PUBLIC_SUPABASE_URL}/functions/v1/meta-data-deletion`, {
       method: "POST",
-      headers: { "content-type": request.headers.get("content-type") ?? "application/x-www-form-urlencoded" },
+      // A função não exige JWT (verify_jwt: false); a chave pública só identifica o projeto no gateway.
+      headers: { "content-type": request.headers.get("content-type") ?? "application/x-www-form-urlencoded", apikey: publicEnv().NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY },
       body,
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
@@ -31,6 +32,8 @@ export async function POST(request: NextRequest) {
     const code = data.confirmation_code;
     return NextResponse.json({ url: siteUrl(`/data-deletion/${code}`), confirmation_code: code });
   }
+  // Função ainda não implantada (404 do gateway): "indisponível, tente depois" — nunca "pedido inválido".
+  if (res.status === 404) return NextResponse.json({ error: "unavailable" }, { status: 503, headers: { "retry-after": "60" } });
   // Repassa só códigos e mensagens conhecidos (nada do corpo original).
   const status = [400, 405, 413, 503].includes(res.status) ? res.status : res.ok ? 502 : res.status >= 500 ? 502 : 400;
   const error = typeof data?.error === "string" && /^[a-z_]{1,40}$/.test(data.error) ? data.error : "failed";

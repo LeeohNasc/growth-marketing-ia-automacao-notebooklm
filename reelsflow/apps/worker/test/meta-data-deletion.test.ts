@@ -74,6 +74,20 @@ describe("callback de exclusão (Edge Function, banco real)", () => {
     const { confirmation_code } = (await res.json()) as { confirmation_code: string };
     expect((await q("select accounts_removed from public.data_deletion_status($1)", [confirmation_code]))[0].accounts_removed).toBe(0);
   });
+  it("5 solicitações simultâneas para um titular novo: todas 200 e a conta é removida uma única vez", async () => {
+    const meta = `meta-conc-${Date.now()}`;
+    const ws2 = (await q("select workspace_id from public.social_accounts where id = $1", [account]))[0].workspace_id;
+    const acc2 = (await q("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'instagram',$2,'@c') returning id", [ws2, `igc-${Date.now()}`]))[0].id;
+    await q("insert into public.social_account_tokens (social_account_id, workspace_id, token_type, ciphertext, iv, auth_tag, key_version, meta_user_id) values ($1,$2,'user','c','i','t',1,$3)", [acc2, ws2, meta]);
+    const body = `signed_request=${encodeURIComponent(signed({ algorithm: "HMAC-SHA256", user_id: meta }))}`;
+    const res = await Promise.all(Array.from({ length: 5 }, () => handleDeletionRequest(post(body), deps())));
+    expect(res.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    const codes = await Promise.all(res.map(async (r) => ((await r.json()) as { confirmation_code: string }).confirmation_code));
+    expect(new Set(codes).size).toBe(5);
+    const removed = await q("select sum(accounts_removed)::int as n from public.data_deletion_requests where confirmation_code = any($1)", [codes]);
+    expect(removed[0].n).toBe(1);
+    expect((await q("select status from public.social_accounts where id = $1", [acc2]))[0].status).toBe("disconnected");
+  });
   it("assinatura inválida: 400 e nada é executado", async () => {
     let called = false;
     const res = await handleDeletionRequest(post(`signed_request=${encodeURIComponent(signed({ algorithm: "HMAC-SHA256", user_id: META_USER }, "errado"))}`), deps({ deleteForUser: async () => ((called = true), "x") }));
