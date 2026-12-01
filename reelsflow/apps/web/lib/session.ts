@@ -1,23 +1,44 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect, notFound } from "next/navigation";
 import { isWorkspaceRole, type WorkspaceRole } from "@reelsflow/domain";
+import { isAuthUnavailable, safeNext } from "@/lib/supabase/auth-timeout";
 import { createClient } from "@/lib/supabase/server";
 
 /**
  * Usuário autenticado, validado no servidor do Auth (getUser), memoizado por
  * requisição. A autorização de dados continua sendo da RLS.
  */
-export const getCurrentUser = cache(async () => {
+export const getAuthState = cache(async () => {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-  return data.user;
+  if (error || !data.user) return { user: null, unavailable: Boolean(error) && isAuthUnavailable(error) };
+  return { user: data.user, unavailable: false };
 });
 
+export const getCurrentUser = cache(async () => (await getAuthState()).user);
+
+/** O Auth não respondeu a tempo: página "tente de novo" (503). Nunca libera nem desloga. */
+export const AUTH_UNAVAILABLE_PATH = "/auth/indisponivel";
+
+async function redirectAuthUnavailable(): Promise<never> {
+  const next = safeNext((await headers()).get("x-rf-path"));
+  redirect(`${AUTH_UNAVAILABLE_PATH}?next=${encodeURIComponent(next)}`);
+}
+
+/**
+ * Destino quando há cookie de sessão mas o Auth não confirma o usuário (sessão revogada em outro
+ * dispositivo, usuário bloqueado/excluído). Ir direto para /login criaria um ciclo, porque o proxy
+ * ainda considera o JWT válido; esta rota limpa a sessão local com segurança. Ver
+ * app/auth/session-ended/route.ts.
+ */
+export const SESSION_ENDED_PATH = "/auth/session-ended";
+
 export async function requireUser() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const { user, unavailable } = await getAuthState();
+  if (unavailable) await redirectAuthUnavailable();
+  if (!user) redirect(SESSION_ENDED_PATH);
   return user;
 }
 
@@ -77,8 +98,8 @@ export const requireWorkspace = cache(async (slug: string) => {
   const userId = await getSessionUserId();
   if (!userId) redirect("/login");
   const supabase = await createClient();
-  const [user, { data: row }] = await Promise.all([
-    getCurrentUser(),
+  const [{ user, unavailable }, { data: row }] = await Promise.all([
+    getAuthState(),
     supabase
       .from("workspaces")
       .select("*, workspace_members!inner(role)")
@@ -86,7 +107,8 @@ export const requireWorkspace = cache(async (slug: string) => {
       .eq("workspace_members.user_id", userId)
       .maybeSingle(),
   ]);
-  if (!user || user.id !== userId) redirect("/login");
+  if (unavailable) await redirectAuthUnavailable();
+  if (!user || user.id !== userId) redirect(SESSION_ENDED_PATH);
   if (!row) notFound();
   const { workspace_members: members, ...workspace } = row;
   const role = members[0]?.role;
