@@ -24,6 +24,8 @@ export type EdgeEnv = {
   graphVersion?: string;
   /** Chave da Zernio (segredo da Edge Function). Sem ela, contas via Zernio aguardam na fila. */
   zernioApiKey?: string;
+  /** "true" liga a desconexão na Zernio das contas removidas (ZERNIO_DISCONNECT_ENABLED). */
+  zernioDisconnectEnabled?: boolean;
   /** Simulador de publicação ligado (padrão: sim, enquanto não houver app Meta aprovado). */
   simulatedAccounts?: boolean;
   /** Avisos por e-mail via Resend: só ativos com chave E remetente verificado. */
@@ -77,6 +79,7 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
         credentials: new PgCredentialProvider(db, cipher),
         instagramTokens: { cipher, graph },
         zernio,
+        zernioDisconnectEnabled: env.zernioDisconnectEnabled === true,
         mediaUrl: (p, ttl) => storage.signedUrl(p, ttl ?? 2 * 3600),
         ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
         tmpDir: "/tmp",
