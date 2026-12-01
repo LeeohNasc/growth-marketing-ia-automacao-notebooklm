@@ -35,8 +35,18 @@ Deno.serve(async (req) => {
     return Response.json({ error: "sole_owner", workspaces: blockers.map((b: { workspace_name: string }) => b.workspace_name) }, { status: 409 });
   }
 
-  const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { error } = await admin.auth.admin.deleteUser(auth.user.id);
-  if (error) return Response.json({ error: "delete_failed" }, { status: 500 });
+  const adminWith = (key: string) => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  let { error } = await adminWith(service).auth.admin.deleteUser(auth.user.id);
+  // Chave nova bem formada mas RECUSADA (401/403): com a legada ainda ativa, tenta uma vez com ela.
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const status = (error as { status?: number } | null)?.status;
+  if (error && (status === 401 || status === 403) && legacy && legacy !== service) {
+    console.error(JSON.stringify({ level: "error", msg: "delete-account: new secret key rejected, retrying with legacy", status }));
+    ({ error } = await adminWith(legacy).auth.admin.deleteUser(auth.user.id));
+  }
+  if (error) {
+    console.error(JSON.stringify({ level: "error", msg: "delete-account failed", status: (error as { status?: number }).status ?? null }));
+    return Response.json({ error: "delete_failed" }, { status: 500 });
+  }
   return Response.json({ deleted: true });
 });

@@ -71,7 +71,21 @@ const call = (token) => fetch("http://127.0.0.1:8000/", { method: "POST", header
     ok(r4.status === 200 && sql(`select count(*) from auth.users where id='${leg.id}'`) === "0", `só chaves legadas (fallback) → ${r4.status}`);
     ok(fn.logs.includes('"secret":"legacy"'), "log registra origem legada");
     await stop(fn);
-  } else console.log("(fase legada não executada: defina LOCAL_LEGACY_ANON e LOCAL_LEGACY_SERVICE)");
+    // 4) chave secreta nova BEM FORMADA mas RECUSADA + legada ativa → nova tentativa com a legada
+    fn = start({ SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: PUB }), SUPABASE_SECRET_KEYS: JSON.stringify({ default: "sb_secret_chave_recusada_0000000000" }), SUPABASE_SERVICE_ROLE_KEY: process.env.LOCAL_LEGACY_SERVICE }); await waitUp();
+    const rec = await newUser("recusada");
+    const r5 = await call(rec.token);
+    ok(r5.status === 200 && sql(`select count(*) from auth.users where id='${rec.id}'`) === "0", `nova recusada + legada ativa → ${r5.status} (nova tentativa com a legada)`);
+    ok(fn.logs.includes("new secret key rejected"), "log registra a recusa da chave nova (sem valores)");
+    await stop(fn);
+    // 5) nova recusada SEM legada → falha segura: 500, usuário preservado
+    fn = start({ SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: PUB }), SUPABASE_SECRET_KEYS: JSON.stringify({ default: "sb_secret_chave_recusada_0000000000" }) }); await waitUp();
+    const keep = await newUser("semlegada");
+    const r6 = await call(keep.token);
+    ok(r6.status === 500 && sql(`select count(*) from auth.users where id='${keep.id}'`) === "1", `nova recusada sem legada → ${r6.status}, usuário preservado`);
+    await stop(fn);
+    sql(`delete from auth.users where id = '${keep.id}'`);
+  } else console.log("(fases legadas não executadas: defina LOCAL_LEGACY_ANON e LOCAL_LEGACY_SERVICE)");
 
   // limpeza dos dados fictícios restantes
   sql(`delete from public.workspaces where id = '${ws2}'`);

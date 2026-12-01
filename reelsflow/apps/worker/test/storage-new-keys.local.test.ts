@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SupabaseStorage } from "../src/storage";
+import { probeStorageKey } from "../../../supabase/functions/_shared/keys";
 
 /**
  * Storage do worker com a chave NOVA (`sb_secret_…`) contra o Supabase LOCAL (CLI). Só roda quando
@@ -36,5 +37,10 @@ describe.skipIf(!local)("SupabaseStorage com chave secreta nova (Supabase local)
   it("chave secreta inválida é recusada (não há acesso implícito)", async () => {
     const storage = new SupabaseStorage(URL!, "sb_secret_chave_inexistente_000000");
     await expect(storage.list("qualquer/")).rejects.toThrow();
+  });
+
+  it("teste de autorização contra o Storage real: chave válida → ok; bem formada mas recusada → unauthorized", async () => {
+    expect(await probeStorageKey(URL!, KEY!)).toBe("ok");
+    expect(await probeStorageKey(URL!, "sb_secret_chave_inexistente_000000")).toBe("unauthorized");
   });
 });

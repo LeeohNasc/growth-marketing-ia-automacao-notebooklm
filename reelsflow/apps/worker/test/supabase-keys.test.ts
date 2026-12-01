@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isJwtKey, resolveKey } from "../../../supabase/functions/_shared/keys";
+import { chooseServiceKey, isJwtKey, probeStorageKey, resolveKey } from "../../../supabase/functions/_shared/keys";
 
 /** Resolução das chaves do Supabase nas Edge Functions (migração legadas → novas). Valores fictícios. */
 const SECRET = "sb_secret_fakeDefaultKey0000000000";
@@ -46,5 +46,49 @@ describe("resolveKey", () => {
     expect(isJwtKey(LEGACY_SERVICE)).toBe(true);
     expect(isJwtKey(SECRET)).toBe(false);
     expect(isJwtKey(PUB)).toBe(false);
+  });
+});
+
+describe("falha de autorização (chave nova bem formada, recusada)", () => {
+  const withNew = { SUPABASE_SECRET_KEYS: JSON.stringify({ default: SECRET }) };
+  it("resolveKey NÃO detecta 401/403: só cobre ausência ou formato inválido", () => {
+    expect(resolveKey(env({ ...withNew, SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE }), "secret").source).toBe("secret_keys");
+  });
+  it("nova aceita → usa a nova", async () => {
+    const r = await chooseServiceKey(env({ ...withNew, SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE }), async () => "ok");
+    expect(r).toMatchObject({ key: SECRET, source: "secret_keys", status: "ok" });
+  });
+  it("nova recusada + legada presente → legada, status 'degraded' (alerta)", async () => {
+    const r = await chooseServiceKey(env({ ...withNew, SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE }), async () => "unauthorized");
+    expect(r).toMatchObject({ key: LEGACY_SERVICE, source: "legacy", status: "degraded" });
+  });
+  it("nova recusada sem legada → mantém a nova, status 'rejected' (alerta crítico)", async () => {
+    expect(await chooseServiceKey(env(withNew), async () => "unauthorized")).toMatchObject({ key: SECRET, status: "rejected" });
+  });
+  it("erro de rede/5xx no teste → mantém a nova, 'unverified' (não alterna por instabilidade)", async () => {
+    expect(await chooseServiceKey(env({ ...withNew, SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE }), async () => "error")).toMatchObject({ key: SECRET, status: "unverified" });
+  });
+  it("só legada configurada → nem testa ('legacy_only', comportamento atual da produção)", async () => {
+    let probed = false;
+    const r = await chooseServiceKey(env({ SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE }), async () => ((probed = true), "ok"));
+    expect(r.status).toBe("legacy_only");
+    expect(probed).toBe(false);
+  });
+  it("probeStorageKey: 401/403 → unauthorized; 200 → ok; 500/rede → error; cabeçalhos e URL corretos", async () => {
+    const seen: Array<{ url: string; apikey: string | null }> = [];
+    const f = (status: number | "throw", body: string | null = null) => (async (url: string, init?: RequestInit) => {
+      seen.push({ url, apikey: new Headers(init?.headers).get("apikey") });
+      if (status === "throw") throw new Error("rede");
+      return new Response(body, { status });
+    }) as unknown as typeof fetch;
+    expect(await probeStorageKey("https://x.supabase.co/", SECRET, f(200))).toBe("ok");
+    expect(await probeStorageKey("https://x.supabase.co", SECRET, f(401))).toBe("unauthorized");
+    expect(await probeStorageKey("https://x.supabase.co", SECRET, f(403))).toBe("unauthorized");
+    expect(await probeStorageKey("https://x.supabase.co", SECRET, f(500))).toBe("error");
+    // formato real do Storage para chave recusada: HTTP 400 com statusCode 403 no corpo
+    expect(await probeStorageKey("https://x.supabase.co", SECRET, f(400, '{"statusCode":"403","error":"Unauthorized","message":"Invalid Compact JWS"}'))).toBe("unauthorized");
+    expect(await probeStorageKey("https://x.supabase.co", SECRET, f(400, '{"statusCode":"400","error":"Bad Request"}'))).toBe("error");
+    expect(await probeStorageKey("https://x.supabase.co", SECRET, f("throw"))).toBe("error");
+    expect(seen[0]).toEqual({ url: "https://x.supabase.co/storage/v1/bucket/media", apikey: SECRET });
   });
 });

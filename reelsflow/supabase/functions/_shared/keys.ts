@@ -47,3 +47,49 @@ export function resolveKey(env: EnvGet, kind: KeyKind, opts: { name?: string; al
 
 /** Chaves novas não são JWT: vão só no cabeçalho `apikey` (Authorization: Bearer as rejeita). */
 export const isJwtKey = (key: string) => key.split(".").length === 3 && key.startsWith("eyJ");
+
+/**
+ * Falha de AUTORIZAÇÃO (chave nova bem formada, mas recusada com 401/403) não é coberta por `resolveKey`, que só
+ * trata ausência ou formato inválido. `probeStorageKey` testa a chave contra o Storage (leitura de metadados do
+ * bucket, sem dados de clientes) e `chooseServiceKey` decide:
+ *  - nova aceita → usa a nova;
+ *  - nova recusada (401/403) e legada presente → usa a legada e marca `degraded` (quem chama registra alerta);
+ *  - nova recusada e sem legada → mantém a nova e marca `rejected` (alerta crítico; o worker vai falhar);
+ *  - erro de rede/5xx no teste → mantém a nova (não alterna por instabilidade) e marca `unverified`.
+ */
+export type ProbeResult = "ok" | "unauthorized" | "error";
+export async function probeStorageKey(url: string, key: string, fetchFn: typeof fetch = fetch, bucket = "media"): Promise<ProbeResult> {
+  try {
+    // Mesmos cabeçalhos que o supabase-js envia sem sessão (apikey + Bearer com a própria chave): o teste
+    // reproduz exatamente o caminho que o Storage do worker usa.
+    const headers: Record<string, string> = { apikey: key, authorization: `Bearer ${key}` };
+    const res = await fetchFn(`${url.replace(/\/$/, "")}/storage/v1/bucket/${encodeURIComponent(bucket)}`, { headers, signal: AbortSignal.timeout(5000) });
+    if (res.status === 401 || res.status === 403) {
+      await res.body?.cancel().catch(() => {});
+      return "unauthorized";
+    }
+    if (res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return "ok";
+    }
+    // O Storage responde recusa de chave como HTTP 400 com {"statusCode":"403","error":"Unauthorized"}
+    // (comprovado no Supabase local): o código HTTP sozinho não basta.
+    const body = (await res.json().catch(() => null)) as { statusCode?: unknown; error?: unknown } | null;
+    if (body && (["401", "403"].includes(String(body.statusCode)) || body.error === "Unauthorized")) return "unauthorized";
+    return "error";
+  } catch {
+    return "error";
+  }
+}
+
+export type KeyChoice = ResolvedKey & { status: "ok" | "degraded" | "rejected" | "unverified" | "legacy_only" };
+export async function chooseServiceKey(env: EnvGet, probe: (key: string) => Promise<ProbeResult>): Promise<KeyChoice> {
+  const resolved = resolveKey(env, "secret");
+  if (resolved.source === "legacy") return { ...resolved, status: "legacy_only" };
+  const r = await probe(resolved.key);
+  if (r === "ok") return { ...resolved, status: "ok" };
+  if (r === "error") return { ...resolved, status: "unverified" };
+  const legacy = env(LEGACY_VAR.secret);
+  if (legacy) return { key: legacy, source: "legacy", name: LEGACY_VAR.secret, status: "degraded" };
+  return { ...resolved, status: "rejected" };
+}
