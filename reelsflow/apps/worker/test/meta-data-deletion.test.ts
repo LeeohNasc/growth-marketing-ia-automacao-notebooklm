@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { handleDeletionRequest, verifySignedRequest } from "../../../supabase/functions/meta-data-deletion/handler";
 import { makeDb } from "./db";
@@ -108,3 +109,45 @@ describe("callback de exclusão (Edge Function, banco real)", () => {
     expect(text).not.toContain("signed_request=");
   });
 });
+
+describe("contagem de contas afetadas (concorrência determinística)", () => {
+  it("duas solicitações simultâneas para o mesmo titular: a conta é contada UMA vez (1 + 0)", async () => {
+    const meta = `meta-det-${Date.now()}`;
+    const owner = (await q("insert into auth.users (email, email_confirmed_at) values ($1, now()) returning id", [`det-${Date.now()}@t.local`]))[0].id;
+    const ws = (await q("insert into public.workspaces (name, slug, created_by) values ('Det', $1, $2) returning id", [`det-${Date.now()}`, owner]))[0].id;
+    const acc = (await q("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'instagram',$2,'@d') returning id", [ws, `igd-${Date.now()}`]))[0].id;
+    await q("insert into public.social_account_tokens (social_account_id, workspace_id, token_type, ciphertext, iv, auth_tag, key_version, meta_user_id) values ($1,$2,'user','c','i','t',1,$3)", [acc, ws, meta]);
+
+    const a = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    const b = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await a.connect();
+    await b.connect();
+    try {
+      // A executa e mantém a transação aberta (segura o bloqueio das credenciais)
+      await a.query("begin");
+      const codeA = (await a.query("select public.meta_data_deletion($1) as code", [meta])).rows[0].code as string;
+      // B dispara a mesma solicitação: tem de ESPERAR o bloqueio de A
+      const bPid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const pendingB = b.query("select public.meta_data_deletion($1) as code", [meta]);
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        waiting = (await q("select wait_event_type = 'Lock' as w from pg_stat_activity where pid = $1", [bPid]))[0]?.w === true;
+        if (!waiting) await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(waiting).toBe(true); // prova de que as duas estão de fato concorrendo
+      await a.query("commit");
+      const codeB = (await pendingB).rows[0].code as string;
+
+      const counts = await q("select confirmation_code, accounts_removed from public.data_deletion_requests where confirmation_code = any($1)", [[codeA, codeB]]);
+      const by = Object.fromEntries(counts.map((r) => [r.confirmation_code, r.accounts_removed]));
+      expect(by[codeA]).toBe(1);
+      expect(by[codeB]).toBe(0);
+      expect((await q("select status from public.social_accounts where id = $1", [acc]))[0].status).toBe("disconnected");
+      expect(await q("select 1 from public.social_account_tokens where social_account_id = $1", [acc])).toHaveLength(0);
+    } finally {
+      await a.end();
+      await b.end();
+    }
+  });
+});
+
