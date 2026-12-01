@@ -58,10 +58,12 @@ Idênticos: 3 usuários, 2 workspaces, 23 mídias, 2 contas sociais, 0 tokens, 8
 - Pendências já marcadas no próprio texto: controlador, encarregado (DPO), lista de suboperadores, contato e
   prazos de retenção "a definir/validar".
 - **Exclusão de conta:** `delete-account` remove o usuário do Auth; as tabelas ligadas ao usuário são apagadas
-  em cascata ou têm a referência anulada. Indícios no código, **a confirmar em teste local**:
-  1. a política diz que workspaces em que o usuário é o único membro são removidos, mas não foi encontrado
-     gatilho ou chamada que os exclua — podem ficar órfãos, com mídias no armazenamento;
-  2. não há chamada à Zernio para desconectar a conta social ao excluir a conta ou o workspace.
+  em cascata ou têm a referência anulada.
+  1. ~~Workspaces de membro único podem ficar órfãos~~ — **corrigido após teste (01/12):** a avaliação inicial
+     estava errada. O gatilho `workspace_members_cleanup_empty` apaga o workspace quando sai o último membro, e
+     os arquivos entram na fila `storage_gc`, processada pelo worker a cada ciclo. Comprovado em banco isolado;
+     em produção há 0 workspaces sem membros e 0 limpezas pendentes. Detalhes na auditoria de exclusão.
+  2. Não há chamada à Zernio para desconectar a conta social ao excluir a conta ou o workspace (confirmado).
 - Recomendação: revisar a política (incluir a Zernio como operadora, retirar ou condicionar o texto da Meta
   direta) e testar a exclusão de conta ponta a ponta antes da operação comercial; validação jurídica externa.
 
