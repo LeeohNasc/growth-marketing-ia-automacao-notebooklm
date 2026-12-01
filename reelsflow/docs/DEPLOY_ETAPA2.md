@@ -1,4 +1,7 @@
-# Plano de implantação — Etapa 2 (segurança) · NÃO EXECUTADO
+# Plano de implantação — Etapa 2 (segurança) · EXECUTADO em 01/12 (sem o callback da Meta)
+
+> Resultado: app `dpl_C6dhxcUg9mVspynKb2FHDBDmftpS` em produção; callback da Meta adiado (sem aplicativo
+> Meta próprio; a Zernio é a integração em uso). Ver `HOMOLOGACAO_ETAPA2.md`.
 
 Pré-requisitos: merge do PR #2 autorizado; autorização específica para cada passo abaixo.
 Estado de referência (01/12): app `dpl_4mNPp6iTHdztefTVQbBogRNad5kN`, worker `worker-tick` v6, agendador 1/min.
