@@ -2257,69 +2257,99 @@ async function syncZernioAccounts(db, deps) {
 
 // src/publishing/zernio-disconnect.ts
 var ZERNIO_DISCONNECT_MAX_ATTEMPTS = 8;
+var ZERNIO_DISCONNECT_LEASE_SECONDS = 120;
 var zernioDisconnectBackoffMinutes = (attempts) => Math.min(2 ** Math.max(0, attempts - 1), 360);
+var ACTIVE_SAME_ACCOUNT = `exists (select 1 from public.social_accounts s
+                                      where s.provider = 'zernio' and s.external_account_id = q.external_account_id
+                                        and s.status <> 'disconnected')`;
 async function processZernioDisconnects(db, deps) {
-  const out = { done: 0, skipped: 0, retried: 0, failed: 0 };
+  const out = { done: 0, skipped: 0, retried: 0, failed: 0, raced: 0 };
   if (!deps.enabled || !deps.zernio) return out;
   const max = deps.maxAttempts ?? ZERNIO_DISCONNECT_MAX_ATTEMPTS;
-  const { rows } = await db.query(
-    `update public.zernio_disconnect_queue q set next_attempt_at = now() + interval '5 minutes'
-      where q.id in (select id from public.zernio_disconnect_queue
-                      where status = 'pending' and next_attempt_at <= now()
-                      order by next_attempt_at limit $1 for update skip locked)
-      returning q.id::text, q.external_account_id, q.workspace_id::text, q.protected, q.attempts`,
+  await db.query(
+    "update public.zernio_disconnect_queue set status = 'pending', claimed_until = null where status = 'in_progress' and claimed_until < now()"
+  );
+  const due = await db.query(
+    `select id::text, external_account_id, protected, attempts from public.zernio_disconnect_queue
+      where status = 'pending' and next_attempt_at <= now() order by next_attempt_at limit $1`,
     [deps.batch ?? 10]
   );
-  for (const r of rows) {
-    const finish = (status, note = null) => db.query("update public.zernio_disconnect_queue set status = $2, finished_at = now(), last_error = $3 where id = $1 and status = 'pending'", [r.id, status, note]);
+  for (const r of due.rows) {
     if (r.protected) {
-      await finish("skipped_protected");
-      out.skipped++;
+      const p = await db.query("update public.zernio_disconnect_queue set status = 'skipped_protected', finished_at = now() where id = $1 and status = 'pending'", [r.id]);
+      if (p.rowCount) out.skipped++;
       continue;
     }
-    const shared = await db.query(
-      "select 1 from public.social_accounts where provider = 'zernio' and external_account_id = $1 and status <> 'disconnected' limit 1",
-      [r.external_account_id]
+    const claim = await db.query(
+      `update public.zernio_disconnect_queue q
+          set status = 'in_progress', claimed_until = now() + make_interval(secs => $2), reconnected_at = null
+        where q.id = $1 and q.status = 'pending' and not ${ACTIVE_SAME_ACCOUNT}
+        returning q.id`,
+      [r.id, ZERNIO_DISCONNECT_LEASE_SECONDS]
     );
-    if (shared.rows.length) {
-      await finish("skipped_shared");
-      out.skipped++;
+    if (!claim.rowCount) {
+      const s = await db.query(
+        `update public.zernio_disconnect_queue q set status = 'skipped_shared', finished_at = now()
+          where q.id = $1 and q.status = 'pending' and ${ACTIVE_SAME_ACCOUNT}`,
+        [r.id]
+      );
+      if (s.rowCount) out.skipped++;
       continue;
     }
+    let callError = null;
     try {
       await deps.zernio.disconnectAccount(r.external_account_id);
-      await finish("done");
-      out.done++;
-      deps.log.info("zernio account disconnected", { queue_id: r.id });
     } catch (e) {
-      const status = e.status;
-      if (status === 404) {
-        await finish("done", "already disconnected (404)");
-        out.done++;
-        continue;
-      }
-      const attempts = r.attempts + 1;
-      const msg = String(e?.message ?? e).slice(0, 500);
-      if (attempts >= max) {
-        await db.query(
-          "update public.zernio_disconnect_queue set status = 'failed', attempts = $2, last_error = $3, finished_at = now() where id = $1",
-          [r.id, attempts, msg]
-        );
-        await db.query("select app.raise_ops_alert('zernio_disconnect_failed', 'error', null, $1, $2::jsonb, $3)", [
-          "N\xE3o foi poss\xEDvel desconectar uma conta na Zernio ap\xF3s v\xE1rias tentativas. Desconecte manualmente no painel da Zernio.",
-          JSON.stringify({ queue_id: r.id, attempts, http_status: status ?? null }),
-          `zernio_disconnect_failed:${r.id}`
+      callError = e;
+    }
+    const httpStatus = callError?.status;
+    if (!callError || httpStatus === 404) {
+      const fin = await db.query(
+        `update public.zernio_disconnect_queue q
+            set status = case when q.reconnected_at is not null or ${ACTIVE_SAME_ACCOUNT} then 'done_reconnected' else 'done' end,
+                finished_at = now(), claimed_until = null, last_error = $2
+          where q.id = $1 and q.status = 'in_progress'
+          returning q.status`,
+        [r.id, httpStatus === 404 ? "already disconnected (404)" : null]
+      );
+      if (fin.rows[0]?.status === "done_reconnected") {
+        out.raced++;
+        await db.query("select app.raise_ops_alert('zernio_disconnect_race', 'warning', null, $1, $2::jsonb, $3)", [
+          "Uma conta foi reconectada enquanto a desconex\xE3o na Zernio estava em andamento. Verifique a conta e reconecte se necess\xE1rio.",
+          JSON.stringify({ queue_id: r.id }),
+          `zernio_disconnect_race:${r.id}`
         ]);
-        out.failed++;
-        deps.log.error("zernio disconnect failed", { queue_id: r.id, attempts, status });
+        deps.log.warn("zernio disconnect raced with reconnection", { queue_id: r.id });
       } else {
-        await db.query(
-          "update public.zernio_disconnect_queue set attempts = $2, last_error = $3, next_attempt_at = now() + make_interval(mins => $4) where id = $1",
-          [r.id, attempts, msg, zernioDisconnectBackoffMinutes(attempts)]
-        );
-        out.retried++;
-        deps.log.warn("zernio disconnect retry", { queue_id: r.id, attempts, status });
+        out.done++;
+        deps.log.info("zernio account disconnected", { queue_id: r.id });
       }
+      continue;
+    }
+    const attempts = r.attempts + 1;
+    const msg = String(callError?.message ?? callError).slice(0, 500);
+    if (attempts >= max) {
+      await db.query(
+        "update public.zernio_disconnect_queue set status = 'failed', attempts = $2, last_error = $3, finished_at = now(), claimed_until = null where id = $1 and status = 'in_progress'",
+        [r.id, attempts, msg]
+      );
+      await db.query("select app.raise_ops_alert('zernio_disconnect_failed', 'error', null, $1, $2::jsonb, $3)", [
+        "N\xE3o foi poss\xEDvel desconectar uma conta na Zernio ap\xF3s v\xE1rias tentativas. Desconecte manualmente no painel da Zernio.",
+        JSON.stringify({ queue_id: r.id, attempts, http_status: httpStatus ?? null }),
+        `zernio_disconnect_failed:${r.id}`
+      ]);
+      out.failed++;
+      deps.log.error("zernio disconnect failed", { queue_id: r.id, attempts, status: httpStatus });
+    } else {
+      await db.query(
+        `update public.zernio_disconnect_queue
+            set status = 'pending', attempts = $2, last_error = $3, claimed_until = null,
+                next_attempt_at = now() + make_interval(mins => $4)
+          where id = $1 and status = 'in_progress'`,
+        [r.id, attempts, msg, zernioDisconnectBackoffMinutes(attempts)]
+      );
+      out.retried++;
+      deps.log.warn("zernio disconnect retry", { queue_id: r.id, attempts, status: httpStatus });
     }
   }
   return out;
