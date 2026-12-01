@@ -4,6 +4,23 @@ Corrige o item 2 da auditoria (`AUDITORIA_EXCLUSAO_PRIVACIDADE.md`): remover/des
 workspace ou excluir a conta do usuário não desfazia a autorização na Zernio. Nada foi aplicado em produção e
 nenhuma conta real foi usada nos testes.
 
+> **Importante:** uma desconexão **já enviada à Zernio não pode ser cancelada nem desfeita** pelo ReelsFlow.
+> Cancelamento só é possível enquanto o pedido está pendente (espera de 10 min ou entre tentativas). Se a conta
+> for reconectada depois do envio, o sistema registra `done_reconnected`, abre o alerta
+> `zernio_disconnect_race` e a conta precisa ser reconectada manualmente.
+
+## Garantias e onde estão testadas
+| Garantia | Implementação | Teste |
+|---|---|---|
+| Fila durável, sobrevive à cascata | tabela sem FK; gatilhos `after delete` | cascata de workspace e de usuário |
+| Idempotência | índice único de pedido aberto; 404 = concluído | idempotência; prazo vencido + 404 |
+| Espera inicial de 10 min | `next_attempt_at` padrão `now() + 10 min` | "antes da espera nada é chamado"; reconexão na espera cancela |
+| Reivindicação atômica e recuperação | `UPDATE … and not exists(linha ativa)`; prazo de 120 s | conta compartilhada; ciclos simultâneos; prazo vencido |
+| Contas preexistentes protegidas (inclui Pipocou) | `zernio_keep_on_remove = true` na migration | regra da migration; conta protegida |
+| Reconexão durante a chamada | `reconnected_at` + verificação pós-chamada | concorrência (sucesso e falha) |
+| Retentativas e alertas | espera 1→360 min; 8 tentativas; `zernio_disconnect_failed` | retentativas até `failed` + alerta |
+| Interruptor desligado por padrão | `ZERNIO_DISCONNECT_ENABLED === "true"` | "desligado não chama a Zernio" |
+
 ## Como funciona
 1. **Migration `20261201000018_zernio_disconnect_queue.sql`**
    - Tabela `zernio_disconnect_queue` (sem acesso para usuários comuns).
