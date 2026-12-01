@@ -5,6 +5,7 @@ import type { CredentialProvider } from "./publishing/credentials";
 import { executePublication, reconcileUncertain } from "./publishing/execute";
 import { maintainInstagramTokens } from "./publishing/tokens";
 import { syncZernioAccounts } from "./publishing/zernio-accounts";
+import { processZernioDisconnects } from "./publishing/zernio-disconnect";
 import { deliverEmails, type EmailSender } from "./notify/email";
 import type { GraphClient, TokenCipher, ZernioClient } from "@reelsflow/connectors/server";
 import { claimPublications, promoteDue, reapPublicationLeases } from "./publishing/scheduler";
@@ -50,6 +51,8 @@ export type WorkerDeps = HandlerDeps & {
   instagramTokens?: { cipher: TokenCipher | null; graph: GraphClient };
   /** Cliente da Zernio (presente quando ZERNIO_API_KEY está configurada). */
   zernio?: ZernioClient | null;
+  /** Desconectar na Zernio as contas removidas (fila zernio_disconnect_queue). Desligado por padrão. */
+  zernioDisconnectEnabled?: boolean;
   /** Avisos por e-mail. Sem provedor (null), os avisos ficam só no sistema. undefined = etapa desligada. */
   email?: { sender: EmailSender | null; appUrl?: string | null };
 };
@@ -79,6 +82,11 @@ export async function tick(deps: WorkerDeps, opts: WorkerOptions, state: { lastM
         await syncZernioAccounts(deps.db, { zernio: deps.zernio, log: deps.log });
       } catch (e) {
         deps.log.error("zernio account sync failed", { error: String(e) });
+      }
+      try {
+        await processZernioDisconnects(deps.db, { zernio: deps.zernio, log: deps.log, enabled: deps.zernioDisconnectEnabled === true });
+      } catch (e) {
+        deps.log.error("zernio disconnect step failed", { error: String(e) });
       }
     }
     if (deps.instagramTokens) {

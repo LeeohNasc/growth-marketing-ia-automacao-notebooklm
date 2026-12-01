@@ -2255,6 +2255,76 @@ async function syncZernioAccounts(db, deps) {
   return { checked: due.rows.length, changed };
 }
 
+// src/publishing/zernio-disconnect.ts
+var ZERNIO_DISCONNECT_MAX_ATTEMPTS = 8;
+var zernioDisconnectBackoffMinutes = (attempts) => Math.min(2 ** Math.max(0, attempts - 1), 360);
+async function processZernioDisconnects(db, deps) {
+  const out = { done: 0, skipped: 0, retried: 0, failed: 0 };
+  if (!deps.enabled || !deps.zernio) return out;
+  const max = deps.maxAttempts ?? ZERNIO_DISCONNECT_MAX_ATTEMPTS;
+  const { rows } = await db.query(
+    `update public.zernio_disconnect_queue q set next_attempt_at = now() + interval '5 minutes'
+      where q.id in (select id from public.zernio_disconnect_queue
+                      where status = 'pending' and next_attempt_at <= now()
+                      order by next_attempt_at limit $1 for update skip locked)
+      returning q.id::text, q.external_account_id, q.workspace_id::text, q.protected, q.attempts`,
+    [deps.batch ?? 10]
+  );
+  for (const r of rows) {
+    const finish = (status, note = null) => db.query("update public.zernio_disconnect_queue set status = $2, finished_at = now(), last_error = $3 where id = $1 and status = 'pending'", [r.id, status, note]);
+    if (r.protected) {
+      await finish("skipped_protected");
+      out.skipped++;
+      continue;
+    }
+    const shared = await db.query(
+      "select 1 from public.social_accounts where provider = 'zernio' and external_account_id = $1 and status <> 'disconnected' limit 1",
+      [r.external_account_id]
+    );
+    if (shared.rows.length) {
+      await finish("skipped_shared");
+      out.skipped++;
+      continue;
+    }
+    try {
+      await deps.zernio.disconnectAccount(r.external_account_id);
+      await finish("done");
+      out.done++;
+      deps.log.info("zernio account disconnected", { queue_id: r.id });
+    } catch (e) {
+      const status = e.status;
+      if (status === 404) {
+        await finish("done", "already disconnected (404)");
+        out.done++;
+        continue;
+      }
+      const attempts = r.attempts + 1;
+      const msg = String(e?.message ?? e).slice(0, 500);
+      if (attempts >= max) {
+        await db.query(
+          "update public.zernio_disconnect_queue set status = 'failed', attempts = $2, last_error = $3, finished_at = now() where id = $1",
+          [r.id, attempts, msg]
+        );
+        await db.query("select app.raise_ops_alert('zernio_disconnect_failed', 'error', null, $1, $2::jsonb, $3)", [
+          "N\xE3o foi poss\xEDvel desconectar uma conta na Zernio ap\xF3s v\xE1rias tentativas. Desconecte manualmente no painel da Zernio.",
+          JSON.stringify({ queue_id: r.id, attempts, http_status: status ?? null }),
+          `zernio_disconnect_failed:${r.id}`
+        ]);
+        out.failed++;
+        deps.log.error("zernio disconnect failed", { queue_id: r.id, attempts, status });
+      } else {
+        await db.query(
+          "update public.zernio_disconnect_queue set attempts = $2, last_error = $3, next_attempt_at = now() + make_interval(mins => $4) where id = $1",
+          [r.id, attempts, msg, zernioDisconnectBackoffMinutes(attempts)]
+        );
+        out.retried++;
+        deps.log.warn("zernio disconnect retry", { queue_id: r.id, attempts, status });
+      }
+    }
+  }
+  return out;
+}
+
 // src/publishing/scheduler.ts
 async function promoteDue(db, prepLeadSeconds = 0) {
   const late = await db.query(
@@ -2883,6 +2953,11 @@ async function tick(deps, opts, state) {
       } catch (e) {
         deps.log.error("zernio account sync failed", { error: String(e) });
       }
+      try {
+        await processZernioDisconnects(deps.db, { zernio: deps.zernio, log: deps.log, enabled: deps.zernioDisconnectEnabled === true });
+      } catch (e) {
+        deps.log.error("zernio disconnect step failed", { error: String(e) });
+      }
     }
     if (deps.instagramTokens) {
       try {
@@ -2963,6 +3038,7 @@ async function runEdgeTick(env, postgres, invocationId) {
         credentials: new PgCredentialProvider(db, cipher),
         instagramTokens: { cipher, graph },
         zernio,
+        zernioDisconnectEnabled: env.zernioDisconnectEnabled === true,
         mediaUrl: (p, ttl) => storage.signedUrl(p, ttl ?? 2 * 3600),
         ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
         tmpDir: "/tmp",
