@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseServiceKey, isJwtKey, probeStorageKey, resolveKey } from "../../../supabase/functions/_shared/keys";
+import { apikeyOnlyFetch, chooseServiceKey, isJwtKey, probeStorageKey, resolveKey } from "../../../supabase/functions/_shared/keys";
 
 /** Resolução das chaves do Supabase nas Edge Functions (migração legadas → novas). Valores fictícios. */
 const SECRET = "sb_secret_fakeDefaultKey0000000000";
@@ -75,9 +75,10 @@ describe("falha de autorização (chave nova bem formada, recusada)", () => {
     expect(probed).toBe(false);
   });
   it("probeStorageKey: 401/403 → unauthorized; 200 → ok; 500/rede → error; cabeçalhos e URL corretos", async () => {
-    const seen: Array<{ url: string; apikey: string | null }> = [];
+    const seen: Array<{ url: string; apikey: string | null; authorization: string | null }> = [];
     const f = (status: number | "throw", body: string | null = null) => (async (url: string, init?: RequestInit) => {
-      seen.push({ url, apikey: new Headers(init?.headers).get("apikey") });
+      const h = new Headers(init?.headers);
+      seen.push({ url, apikey: h.get("apikey"), authorization: h.get("authorization") });
       if (status === "throw") throw new Error("rede");
       return new Response(body, { status });
     }) as unknown as typeof fetch;
@@ -89,6 +90,45 @@ describe("falha de autorização (chave nova bem formada, recusada)", () => {
     expect(await probeStorageKey("https://x.supabase.co", SECRET, f(400, '{"statusCode":"403","error":"Unauthorized","message":"Invalid Compact JWS"}'))).toBe("unauthorized");
     expect(await probeStorageKey("https://x.supabase.co", SECRET, f(400, '{"statusCode":"400","error":"Bad Request"}'))).toBe("error");
     expect(await probeStorageKey("https://x.supabase.co", SECRET, f("throw"))).toBe("error");
-    expect(seen[0]).toEqual({ url: "https://x.supabase.co/storage/v1/bucket/media", apikey: SECRET });
+    // chave nova: SÓ `apikey` (sem Bearer), como recomenda a documentação
+    expect(seen[0]).toEqual({ url: "https://x.supabase.co/storage/v1/bucket/media", apikey: SECRET, authorization: null });
+    // chave legada (JWT): `apikey` + Bearer, comportamento atual da produção
+    await probeStorageKey("https://x.supabase.co", LEGACY_SERVICE, f(200));
+    expect(seen.at(-1)).toMatchObject({ apikey: LEGACY_SERVICE, authorization: `Bearer ${LEGACY_SERVICE}` });
+  });
+});
+
+describe("legada só quando permitido (SUPABASE_KEYS_ALLOW_LEGACY)", () => {
+  const vars = { SUPABASE_SECRET_KEYS: JSON.stringify({ default: SECRET }), SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE };
+  it("recusada + legada presente, mas proibida → 'rejected' (não usa a legada)", async () => {
+    expect(await chooseServiceKey(env({ ...vars, SUPABASE_KEYS_ALLOW_LEGACY: "false" }), async () => "unauthorized")).toMatchObject({ key: SECRET, source: "secret_keys", status: "rejected" });
+  });
+  it("nova ausente e legada proibida → erro (não cai para a legada)", async () => {
+    await expect(chooseServiceKey(env({ SUPABASE_SERVICE_ROLE_KEY: LEGACY_SERVICE, SUPABASE_KEYS_ALLOW_LEGACY: "false" }), async () => "ok")).rejects.toThrow(/missing Supabase secret key/);
+  });
+  it("nova aceita com legada proibida → usa a nova normalmente", async () => {
+    expect(await chooseServiceKey(env({ ...vars, SUPABASE_KEYS_ALLOW_LEGACY: "false" }), async () => "ok")).toMatchObject({ source: "secret_keys", status: "ok" });
+  });
+});
+
+describe("apikeyOnlyFetch (cliente supabase-js com chave nova)", () => {
+  const capture = () => {
+    const calls: Array<string | null> = [];
+    const base = (async (_u: string | URL | Request, init?: RequestInit) => {
+      calls.push(new Headers(init?.headers).get("authorization"));
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    return { calls, f: apikeyOnlyFetch(base) };
+  };
+  it("remove o Bearer quando é a própria chave sb_", async () => {
+    const { calls, f } = capture();
+    await f("https://x/storage/v1/bucket", { headers: { apikey: SECRET, authorization: `Bearer ${SECRET}` } });
+    expect(calls).toEqual([null]);
+  });
+  it("mantém token de usuário (JWT) e chave legada", async () => {
+    const { calls, f } = capture();
+    await f("https://x/auth/v1/user", { headers: { apikey: PUB, authorization: "Bearer eyJ.token.usuario" } });
+    await f("https://x/storage/v1/bucket", { headers: { apikey: LEGACY_SERVICE, authorization: `Bearer ${LEGACY_SERVICE}` } });
+    expect(calls).toEqual(["Bearer eyJ.token.usuario", `Bearer ${LEGACY_SERVICE}`]);
   });
 });

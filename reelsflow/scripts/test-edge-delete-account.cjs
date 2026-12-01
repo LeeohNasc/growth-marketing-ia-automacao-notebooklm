@@ -84,6 +84,11 @@ const call = (token) => fetch("http://127.0.0.1:8000/", { method: "POST", header
     const r6 = await call(keep.token);
     ok(r6.status === 500 && sql(`select count(*) from auth.users where id='${keep.id}'`) === "1", `nova recusada sem legada → ${r6.status}, usuário preservado`);
     await stop(fn);
+    // 6) nova recusada + legada presente, mas PROIBIDA (fase final) → 500, sem usar a legada
+    fn = start({ SUPABASE_PUBLISHABLE_KEYS: JSON.stringify({ default: PUB }), SUPABASE_SECRET_KEYS: JSON.stringify({ default: "sb_secret_chave_recusada_0000000000" }), SUPABASE_SERVICE_ROLE_KEY: process.env.LOCAL_LEGACY_SERVICE, SUPABASE_KEYS_ALLOW_LEGACY: "false" }); await waitUp();
+    const r7 = await call(keep.token);
+    ok(r7.status === 500 && sql(`select count(*) from auth.users where id='${keep.id}'`) === "1" && !fn.logs.includes("retrying with legacy"), `legada proibida → ${r7.status}, sem nova tentativa com a legada, usuário preservado`);
+    await stop(fn);
     sql(`delete from auth.users where id = '${keep.id}'`);
   } else console.log("(fases legadas não executadas: defina LOCAL_LEGACY_ANON e LOCAL_LEGACY_SERVICE)");
 

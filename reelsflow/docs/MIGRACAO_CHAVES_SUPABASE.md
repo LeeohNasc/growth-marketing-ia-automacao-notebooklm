@@ -15,7 +15,18 @@ Contexto e ordem geral: `PLANO_ETAPA3_SEGURANCA.md` (fase B). Nenhuma chave real
   existir, tenta **uma vez** com a legada; sem chaves → 503 `not_configured`; falha → 500 (nada é apagado).
 - Sem mudança no app da Vercel, no cron/`pg_net` (segredo próprio do Vault) ou no banco.
 
-## 2. Chave nova com formato válido, mas recusada (401/403)
+## 2. Cabeçalhos: chave nova só em `apikey`
+- **Medido:** o supabase-js 2.119, sem sessão, copia a chave em `Authorization: Bearer` (inclusive `sb_secret_`).
+- **Documentação (página "API keys"):** chaves novas não vão em `Authorization: Bearer`, **exceto se o valor for
+  idêntico ao `apikey`**; o gateway substitui `Bearer sb_…` por um JWT interno, e o Storage aceita só `apikey`.
+- **Supabase local (medido):** `apikey`+`Bearer` e só `apikey` dão o mesmo resultado (válida 200; recusada
+  400/403) — o diagnóstico anterior **não** gerava falso negativo, mas dependia da exceção documentada.
+- **Correção:** `apikeyOnlyFetch` remove o `Bearer` quando ele é a própria chave `sb_`, no cliente de Storage do
+  worker e no cliente admin da `delete-account`; o diagnóstico envia **exatamente os mesmos cabeçalhos**. Chaves
+  legadas (JWT) e tokens de usuário seguem como antes (a produção atual não muda).
+- `SUPABASE_KEYS_ALLOW_LEGACY=false` (fase D): proíbe qualquer uso da legada (ausência ou recusa).
+
+## 3. Chave nova com formato válido, mas recusada (401/403)
 **O fallback de `resolveKey` cobre só ausência ou formato inválido.** Uma chave `sb_secret_…` bem formada, porém
 revogada, de outro projeto ou digitada errado, passa por ele. Efeito sem proteção (analisado no código):
 
@@ -42,7 +53,7 @@ ocorre depois de 24 h com o estado `ok` e sem o alerta `supabase_key_rejected`. 
 depois do teste da instância (ex.: chave revogada no meio do dia) é percebida no próximo início de instância
 (normalmente minutos) ou pelos erros de Storage nos logs.
 
-## 3. Procedimento de implantação (requer autorização)
+## 4. Procedimento de implantação (requer autorização)
 **Pré-requisitos (sem impacto)**
 1. Chaves legadas **ativas** (não desativar nada nesta fase).
 2. Você confirma no painel (Settings → API Keys) que existe a chave secreta **`default`** e que o painel de
@@ -75,12 +86,12 @@ depois do teste da instância (ex.: chave revogada no meio do dia) é percebida 
 **Rollback (minutos)**: republicar `worker-tick` v6 e `delete-account` v2 (código da `main` anterior). As
 legadas continuam ativas, então o rollback não depende de chaves.
 
-## 4. Testes (01/12)
+## 5. Testes (01/12)
 | Teste | Onde | Resultado |
 |---|---|---|
-| `apps/worker/test/supabase-keys.test.ts` (15): JSON, nomes, fallback por ausência/formato, erro sem valores, fase sem legadas, **recusa 401/403/400-com-403**, escolha `ok`/`degraded`/`rejected`/`unverified`/`legacy_only` | CI | aprovado |
-| `storage-new-keys.local.test.ts` (3): Storage do worker com `sb_secret_` (enviar, listar, link, baixar, remover), chave recusada, teste de autorização real | Supabase local | aprovado |
-| `scripts/test-edge-delete-account.cjs` (15): função real no Deno — 401, 200, 409, 503, origem no log sem valores, só legadas → 200, **nova recusada + legada → 200**, **nova recusada sem legada → 500 com usuário preservado** | Supabase local + Deno | aprovado |
+| `apps/worker/test/supabase-keys.test.ts` (20): JSON, nomes, fallback por ausência/formato, erro sem valores, **recusa 401/403/400-com-403**, escolha `ok`/`degraded`/`rejected`/`unverified`/`legacy_only`, **legada proibida**, cabeçalhos (`sb_` só `apikey`; JWT com Bearer), `apikeyOnlyFetch` | CI | aprovado |
+| `storage-new-keys.local.test.ts` (5): Storage do worker com `sb_secret_` só em `apikey` (enviar, listar, link, baixar, remover); recusada; **válida → `secret_keys`**; formato inválido → legada; **revogada/recusada → legada só se permitido**; **indisponibilidade → `unverified`** | Supabase local | aprovado |
+| `scripts/test-edge-delete-account.cjs` (16): função real no Deno — 401, 200, 409, 503, origem no log sem valores, só legadas → 200, **nova recusada + legada → 200**, **nova recusada sem legada → 500 com usuário preservado**, **legada proibida → 500 sem nova tentativa** | Supabase local + Deno | aprovado |
 | `deno check` de `worker-tick` e `delete-account` | local | aprovado |
 
 Não coberto localmente: `worker-tick` completo no runtime do Supabase com a chave nova (o Storage usa a mesma

@@ -60,9 +60,9 @@ export const isJwtKey = (key: string) => key.split(".").length === 3 && key.star
 export type ProbeResult = "ok" | "unauthorized" | "error";
 export async function probeStorageKey(url: string, key: string, fetchFn: typeof fetch = fetch, bucket = "media"): Promise<ProbeResult> {
   try {
-    // Mesmos cabeçalhos que o supabase-js envia sem sessão (apikey + Bearer com a própria chave): o teste
-    // reproduz exatamente o caminho que o Storage do worker usa.
-    const headers: Record<string, string> = { apikey: key, authorization: `Bearer ${key}` };
+    // Mesmos cabeçalhos do cliente de Storage do worker (ver `apikeyOnlyFetch`): chave nova (sb_) SÓ em
+    // `apikey`, como recomenda a documentação; chave legada (JWT) em `apikey` + Bearer, como sempre.
+    const headers: Record<string, string> = isJwtKey(key) ? { apikey: key, authorization: `Bearer ${key}` } : { apikey: key };
     const res = await fetchFn(`${url.replace(/\/$/, "")}/storage/v1/bucket/${encodeURIComponent(bucket)}`, { headers, signal: AbortSignal.timeout(5000) });
     if (res.status === 401 || res.status === 403) {
       await res.body?.cancel().catch(() => {});
@@ -83,13 +83,36 @@ export async function probeStorageKey(url: string, key: string, fetchFn: typeof 
 }
 
 export type KeyChoice = ResolvedKey & { status: "ok" | "degraded" | "rejected" | "unverified" | "legacy_only" };
+/**
+ * `SUPABASE_KEYS_ALLOW_LEGACY=false` (fase final, após desativar as legadas) proíbe qualquer uso da legada:
+ * nem como fallback de ausência, nem como fallback de recusa.
+ */
 export async function chooseServiceKey(env: EnvGet, probe: (key: string) => Promise<ProbeResult>): Promise<KeyChoice> {
-  const resolved = resolveKey(env, "secret");
+  const allowLegacy = env("SUPABASE_KEYS_ALLOW_LEGACY") !== "false";
+  const resolved = resolveKey(env, "secret", { allowLegacy });
   if (resolved.source === "legacy") return { ...resolved, status: "legacy_only" };
   const r = await probe(resolved.key);
   if (r === "ok") return { ...resolved, status: "ok" };
   if (r === "error") return { ...resolved, status: "unverified" };
-  const legacy = env(LEGACY_VAR.secret);
+  const legacy = allowLegacy ? env(LEGACY_VAR.secret) : undefined;
   if (legacy) return { key: legacy, source: "legacy", name: LEGACY_VAR.secret, status: "degraded" };
   return { ...resolved, status: "rejected" };
+}
+
+/**
+ * `fetch` para clientes supabase-js com chave nova: o supabase-js copia a chave em `Authorization: Bearer`
+ * quando não há sessão. A documentação aceita isso só quando o valor é idêntico ao `apikey`; para não depender
+ * dessa exceção, removemos o Bearer quando ele é a própria chave `sb_`. Tokens de usuário (JWT) e chaves legadas
+ * passam intactos.
+ */
+export function apikeyOnlyFetch(base: typeof fetch = fetch): typeof fetch {
+  return ((input: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const apikey = headers.get("apikey");
+    if (apikey && apikey.startsWith("sb_") && headers.get("authorization") === `Bearer ${apikey}`) {
+      headers.delete("authorization");
+      return base(input, { ...init, headers });
+    }
+    return base(input, init);
+  }) as typeof fetch;
 }
