@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { apikeyOnlyFetch } from "../../../supabase/functions/_shared/keys";
 
 /** Abstração do storage para o worker; o adaptador local é usado nos testes. */
 export interface StorageAdapter {
@@ -20,7 +21,9 @@ export interface StorageAdapter {
 export class SupabaseStorage implements StorageAdapter {
   private readonly client: SupabaseClient;
   constructor(url: string, serviceKey: string, private readonly bucket = "media") {
-    this.client = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    // Chave nova (sb_secret_) só no cabeçalho `apikey`; legada (JWT) como sempre. O teste de autorização
+    // (probeStorageKey) envia exatamente os mesmos cabeçalhos.
+    this.client = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: apikeyOnlyFetch() } });
   }
 
   async download(objectPath: string, destFile: string) {

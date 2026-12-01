@@ -4,6 +4,7 @@
 // o cron o lê de vault.decrypted_secrets e a função o lê pela própria conexão ao banco.
 import postgres from "npm:postgres@3.4.9";
 import { runEdgeTick } from "./worker.bundle.js";
+import { chooseServiceKey, type KeyChoice, probeStorageKey } from "../_shared/keys.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -17,6 +18,39 @@ function safeEqual(a: string, b: string) {
 }
 
 let cachedSecret: string | null = null;
+let keyChoice: KeyChoice | null = null;
+
+/**
+ * Escolhe a chave de serviço uma vez por instância: a nova (SUPABASE_SECRET_KEYS) se o Storage a aceitar;
+ * se for RECUSADA (401/403) e a legada ainda existir, usa a legada e abre um alerta operacional — assim uma
+ * chave nova com problema de autorização não derruba links de vídeo nem publicações. Nunca registra valores.
+ */
+async function serviceKeyFor(dbUrl: string, supabaseUrl: string): Promise<KeyChoice | null> {
+  if (keyChoice) return keyChoice;
+  try {
+    keyChoice = await chooseServiceKey((n) => Deno.env.get(n), (k) => probeStorageKey(supabaseUrl, k));
+  } catch {
+    return null;
+  }
+  const sql = postgres(dbUrl, { prepare: false, max: 1 });
+  try {
+    if (keyChoice.status === "degraded" || keyChoice.status === "rejected") {
+      await sql`select app.raise_ops_alert('supabase_key_rejected', ${keyChoice.status === "rejected" ? "critical" : "error"}, null,
+        ${keyChoice.status === "rejected"
+          ? "A chave secreta nova do Supabase foi recusada e não há chave legada: o worker não acessa o Storage."
+          : "A chave secreta nova do Supabase foi recusada (401/403); o worker voltou a usar a chave legada."},
+        ${JSON.stringify({ status: keyChoice.status })}::jsonb, 'supabase_key_rejected')`;
+    } else if (keyChoice.status === "ok") {
+      await sql`select app.resolve_ops_alert('supabase_key_rejected')`;
+    }
+  } catch {
+    // alerta é melhor esforço; o log abaixo registra a situação
+  } finally {
+    await sql.end({ timeout: 2 });
+  }
+  console.log(JSON.stringify({ level: keyChoice.status === "degraded" || keyChoice.status === "rejected" ? "error" : "info", msg: "tick key choice", key_source: keyChoice.source, key_status: keyChoice.status }));
+  return keyChoice;
+}
 async function tickSecret(dbUrl: string): Promise<string | null> {
   if (cachedSecret) return cachedSecret;
   const sql = postgres(dbUrl, { prepare: false, max: 1 });
@@ -38,10 +72,12 @@ Deno.serve(async (req) => {
   if (!safeEqual(req.headers.get("x-worker-secret") ?? "", secret)) {
     return new Response("forbidden", { status: 403 });
   }
+  const serviceKey = await serviceKeyFor(dbUrl, Deno.env.get("SUPABASE_URL") ?? "");
   const env = {
     databaseUrl: dbUrl,
     supabaseUrl: Deno.env.get("SUPABASE_URL")!,
-    serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    // Chave nova (SUPABASE_SECRET_KEYS["default"]) com fallback para a legada (ausente, inválida ou recusada).
+    serviceRoleKey: serviceKey?.key ?? "",
     tokenEncryptionKey: Deno.env.get("TOKEN_ENCRYPTION_KEY") || undefined,
     graphVersion: Deno.env.get("META_GRAPH_VERSION") || undefined,
     simulatedAccounts: Deno.env.get("ENABLE_SIMULATED_ACCOUNTS") !== "false",
