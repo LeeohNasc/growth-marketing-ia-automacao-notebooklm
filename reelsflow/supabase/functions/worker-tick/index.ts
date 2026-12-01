@@ -4,6 +4,7 @@
 // o cron o lê de vault.decrypted_secrets e a função o lê pela própria conexão ao banco.
 import postgres from "npm:postgres@3.4.9";
 import { runEdgeTick } from "./worker.bundle.js";
+import { resolveKey } from "../_shared/keys.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -17,6 +18,7 @@ function safeEqual(a: string, b: string) {
 }
 
 let cachedSecret: string | null = null;
+let keySourceLogged = false;
 async function tickSecret(dbUrl: string): Promise<string | null> {
   if (cachedSecret) return cachedSecret;
   const sql = postgres(dbUrl, { prepare: false, max: 1 });
@@ -38,10 +40,17 @@ Deno.serve(async (req) => {
   if (!safeEqual(req.headers.get("x-worker-secret") ?? "", secret)) {
     return new Response("forbidden", { status: 403 });
   }
+  let serviceKey: ReturnType<typeof resolveKey> | null = null;
+  try {
+    serviceKey = resolveKey((n) => Deno.env.get(n), "secret");
+  } catch {
+    serviceKey = null;
+  }
   const env = {
     databaseUrl: dbUrl,
     supabaseUrl: Deno.env.get("SUPABASE_URL")!,
-    serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    // Chave nova (SUPABASE_SECRET_KEYS["default"]) com fallback para a legada durante a migração.
+    serviceRoleKey: serviceKey?.key ?? "",
     tokenEncryptionKey: Deno.env.get("TOKEN_ENCRYPTION_KEY") || undefined,
     graphVersion: Deno.env.get("META_GRAPH_VERSION") || undefined,
     simulatedAccounts: Deno.env.get("ENABLE_SIMULATED_ACCOUNTS") !== "false",
@@ -56,6 +65,11 @@ Deno.serve(async (req) => {
     return new Response("missing runtime env", { status: 500 });
   }
   const id = crypto.randomUUID();
+  // Só a ORIGEM da chave (secret_keys | legacy), nunca o valor; uma vez por instância.
+  if (!keySourceLogged) {
+    keySourceLogged = true;
+    console.log(JSON.stringify({ level: "info", msg: "tick key source", invocation: id, key_source: serviceKey?.source }));
+  }
   const work = runEdgeTick(env, postgres, id).catch((e) => {
     console.error(JSON.stringify({ level: "error", msg: "tick failed", invocation: id, error: String(e) }));
   });
