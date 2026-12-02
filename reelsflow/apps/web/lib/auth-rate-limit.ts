@@ -1,25 +1,28 @@
 import "server-only";
-import { createHash } from "node:crypto";
-import { headers } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { createHash, createHmac } from "node:crypto";
+import { createClient, visitorIp } from "@/lib/supabase/server";
 
 export type AuthBucket = "login" | "signup" | "forgot" | "resend";
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
-
-/** IP do visitante. Na Vercel, `x-forwarded-for` é definido pela borda (o primeiro valor é o cliente). */
-export async function clientIp(): Promise<string> {
-  const h = await headers();
-  return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "").trim() || "desconhecido";
+/**
+ * Hash das chaves. Com AUTH_RATE_SECRET (≥ 32 caracteres, só servidor) usa HMAC: quem chama a função do banco
+ * direto não consegue calcular a chave de um e-mail e, portanto, não consegue esgotar o limite de outra pessoa.
+ * Sem o segredo, usa SHA-256 simples e DESLIGA o limite só-por-e-mail (que seria abusável).
+ */
+function keyed(): { hash: (s: string) => string; protectedIdentity: boolean } {
+  const secret = process.env.AUTH_RATE_SECRET ?? "";
+  if (secret.length >= 32) return { hash: (s) => createHmac("sha256", secret).update(s).digest("hex"), protectedIdentity: true };
+  return { hash: (s) => createHash("sha256").update(s).digest("hex"), protectedIdentity: false };
 }
 
 /** Chaves (só hashes) para cada bucket. O e-mail é normalizado (minúsculas, sem espaços). */
-export function rateKeys(bucket: AuthBucket, ip: string, email?: string): string[] {
+export function rateKeys(bucket: AuthBucket, ip: string, email?: string, k = keyed()): string[] {
   const e = (email ?? "").trim().toLowerCase();
-  const ipKey = `ip:${sha256(`ip|${ip}`)}`;
-  if (bucket === "login") return e ? [ipKey, `ipemail:${sha256(`ipemail|${ip}|${e}`)}`] : [ipKey];
+  const ipKey = `ip:${k.hash(`ip|${ip}`)}`;
+  if (bucket === "login") return e ? [ipKey, `ipemail:${k.hash(`ipemail|${ip}|${e}`)}`] : [ipKey];
   if (bucket === "signup") return [ipKey];
-  return e ? [ipKey, `email:${sha256(`email|${e}`)}`] : [ipKey];
+  // recuperação/reenvio: o limite por e-mail (protege a caixa da pessoa contra enxurrada) só com HMAC.
+  return e && k.protectedIdentity ? [ipKey, `email:${k.hash(`email|${e}`)}`] : [ipKey];
 }
 
 /**
@@ -31,7 +34,7 @@ export async function checkAuthRate(bucket: AuthBucket, email?: string): Promise
     const supabase = await createClient();
     const { data, error } = await (supabase.rpc as unknown as (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string } | null }>)(
       "auth_rate_check",
-      { p_bucket: bucket, p_keys: rateKeys(bucket, await clientIp(), email) },
+      { p_bucket: bucket, p_keys: rateKeys(bucket, (await visitorIp()) ?? "desconhecido", email) },
     );
     if (error || !data) {
       console.warn("[auth-rate] indisponível, liberando", { bucket, code: error?.code });

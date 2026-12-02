@@ -6,9 +6,9 @@
 -- Desenho:
 -- - O servidor envia só HASHES (sha256) do IP e do e-mail; nada em claro fica no banco.
 -- - Buckets e limites fixos aqui (lista branca); o chamador não escolhe limite nem janela.
--- - Executável por anon/authenticated (o app não tem service role em produção). Abuso possível: alguém chamar
---   direto e esgotar o bucket de um e-mail em "recuperação/reenvio" (adiar e-mails dessa pessoa por até 1 h).
---   O login só trava por IP+e-mail juntos, então não dá para bloquear o login de terceiros sem o IP deles.
+-- - Executável por anon/authenticated (o app não tem service role em produção). Chamar direto não permite mirar
+--   outra pessoa: com AUTH_RATE_SECRET o servidor usa HMAC nas chaves; sem o segredo o app nem envia a chave
+--   só-por-e-mail. O login só trava por IP+e-mail juntos.
 -- - Linhas antigas são apagadas aos poucos a cada chamada.
 
 create table public.auth_rate_limits (
@@ -31,7 +31,8 @@ returns table (max_hits integer, window_seconds integer) language sql immutable 
     ('forgot', 'ip',      10, 3600),
     ('forgot', 'email',    5, 3600),
     ('resend', 'ip',      10, 3600),
-    ('resend', 'email',    5, 3600)
+    ('resend', 'email',    5, 3600),
+    ('export', 'user',     5, 3600)
   ) p(b, k, m, w) where p.b = p_bucket and p.k = p_kind
 $$;
 
@@ -41,7 +42,7 @@ returns jsonb language plpgsql volatile security definer set search_path = '' as
 declare k text; v_kind text; v_hash text; pol record; v_start timestamptz; v_hits integer;
         v_allowed boolean := true; v_retry integer := 0; v_seen integer := 0;
 begin
-  if p_bucket not in ('login', 'signup', 'forgot', 'resend') or p_keys is null or cardinality(p_keys) = 0 or cardinality(p_keys) > 3 then
+  if p_bucket not in ('login', 'signup', 'forgot', 'resend', 'export') or p_keys is null or cardinality(p_keys) = 0 or cardinality(p_keys) > 3 then
     raise exception 'invalid rate limit request' using errcode = '22023';
   end if;
   foreach k in array p_keys loop
