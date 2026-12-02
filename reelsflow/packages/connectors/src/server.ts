@@ -8,3 +8,4 @@ export * from "./meta/signed-request";
 export * from "./meta/instagram-login";
 export * from "./zernio/client";
 export * from "./zernio/connector";
+export * from "./zernio/connect-flow";
