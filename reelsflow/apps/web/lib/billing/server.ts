@@ -2,7 +2,8 @@ import "server-only";
 import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { timingSafeEqual } from "node:crypto";
-import type { BillingDb, StripeGateway } from "./core";
+import type { BillingDb } from "./core";
+import type { ManageDb, ManageGateway } from "./manage";
 import { pgStyleBillingDb, type Rpc } from "./db";
 
 /**
@@ -24,6 +25,19 @@ export function billingConfig() {
   };
 }
 
+/** STRIPE_API_BASE=http://127.0.0.1:PORT — aceito SOMENTE com chave de teste e host local (nunca em produção). */
+function localStripeHost(secret: string): { host?: string; port?: number; protocol?: "http" | "https" } {
+  const raw = process.env.STRIPE_API_BASE;
+  if (!raw || !/^(sk|rk)_test_/.test(secret)) return {};
+  try {
+    const u = new URL(raw);
+    if (!["127.0.0.1", "localhost"].includes(u.hostname)) return {};
+    return { host: u.hostname, port: Number(u.port || 80), protocol: u.protocol === "https:" ? "https" : "http" };
+  } catch {
+    return {};
+  }
+}
+
 let client: Stripe | null = null;
 export function stripeClient(): Stripe {
   const secret = process.env.STRIPE_SECRET_KEY ?? "";
@@ -31,13 +45,15 @@ export function stripeClient(): Stripe {
   client ??= new Stripe(secret, {
     appInfo: { name: "CriaFlow" },
     maxNetworkRetries: 2,
+    // Teste local ponta a ponta: Stripe simulada em localhost (só com chave de teste e host local).
+    ...localStripeHost(secret),
     // Ambientes atrás de proxy HTTP: STRIPE_HTTP_CLIENT=fetch (padrão: cliente https do SDK).
     ...(process.env.STRIPE_HTTP_CLIENT === "fetch" ? { httpClient: Stripe.createFetchHttpClient() } : {}),
   });
   return client;
 }
 
-export function stripeGateway(stripe: Stripe = stripeClient()): StripeGateway {
+export function stripeGateway(stripe: Stripe = stripeClient()): ManageGateway {
   return {
     retrievePrice: async (id) => {
       const p = await stripe.prices.retrieve(id);
@@ -98,18 +114,43 @@ export function stripeGateway(stripe: Stripe = stripeClient()): StripeGateway {
     expireCheckoutSession: async (id) => {
       await stripe.checkout.sessions.expire(id);
     },
+      setCancelAtPeriodEnd: async (id, cancel, idempotencyKey) => {
+      await stripe.subscriptions.update(id, { cancel_at_period_end: cancel }, { idempotencyKey });
+    },
+    createPortalSession: async ({ customer, returnUrl, flow }) => {
+      const s = await stripe.billingPortal.sessions.create({
+        customer,
+        return_url: returnUrl,
+        locale: "pt-BR",
+        configuration: process.env.STRIPE_PORTAL_CONFIGURATION || undefined,
+        ...(flow
+          ? {
+              flow_data:
+                flow.type === "subscription_update"
+                  ? { type: "subscription_update", subscription_update: { subscription: flow.subscription }, after_completion: { type: "redirect", redirect: { return_url: returnUrl } } }
+                  : { type: "subscription_cancel", subscription_cancel: { subscription: flow.subscription }, after_completion: { type: "redirect", redirect: { return_url: returnUrl } } },
+            }
+          : {}),
+      });
+      return s.url;
+    },
+    listInvoices: async (customer, limit) => {
+      const list = await stripe.invoices.list({ customer, limit });
+      return list.data.map((i) => ({
+        id: i.id ?? "",
+        number: i.number,
+        created: i.created,
+        status: i.status,
+        total: i.total,
+        currency: i.currency,
+        hosted_invoice_url: i.hosted_invoice_url ?? null,
+      }));
+    },
   };
 }
 
-/** Cria o portal de gerenciamento da assinatura (trocar cartão, cancelar). */
-export async function createPortalUrl(customerId: string, returnUrl: string): Promise<string> {
-  const configuration = process.env.STRIPE_PORTAL_CONFIGURATION || undefined;
-  const s = await stripeClient().billingPortal.sessions.create({ customer: customerId, return_url: returnUrl, locale: "pt-BR", configuration });
-  return s.url;
-}
-
 /** Banco via service role (funções billing_*; nenhuma é executável pelo navegador). */
-export function supabaseBillingDb(): BillingDb {
+export function supabaseBillingDb(): BillingDb & ManageDb {
   const admin = createAdminClient();
   if (!admin) throw new Error("SUPABASE_SERVICE_ROLE_KEY ausente.");
   const rpc: Rpc = async (fn, args) => {

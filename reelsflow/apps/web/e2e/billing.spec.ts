@@ -37,3 +37,19 @@ test("webhook sem configuração responde 503; status exige login; reconciliaç�
   const rc2 = await request.post("/api/billing/reconcile", { headers: { authorization: "Bearer curto" } });
   expect(rc2.status()).toBe(401);
 });
+
+test("portal e cancelamento: outra origem recusada; ação inválida 400; deslogado vai ao login", async ({ request, baseURL }) => {
+  for (const path of ["/api/billing/portal", "/api/billing/subscription"]) {
+    const evil = await request.post(path, { headers: { origin: "https://evil.example" }, form: { workspace: "x", action: "cancel" }, maxRedirects: 0 });
+    expect(evil.status()).toBe(403);
+  }
+  const bad = await request.post("/api/billing/subscription", { headers: { origin: baseURL! }, form: { workspace: "x", action: "apagar" }, maxRedirects: 0 });
+  expect(bad.status()).toBe(400);
+  const anon = await request.post("/api/billing/subscription", {
+    headers: { origin: baseURL! },
+    form: { workspace: "00000000-0000-0000-0000-000000000000", action: "cancel" },
+    maxRedirects: 0,
+  });
+  expect(anon.status()).toBe(303);
+  expect(anon.headers()["location"]).toMatch(/\/login$/);
+});

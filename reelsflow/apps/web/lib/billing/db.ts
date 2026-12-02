@@ -1,9 +1,10 @@
 import type { BillingDb, PriceRow } from "./core";
+import type { ManageContext, ManageDb } from "./manage";
 
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
 
 /** Mapeamento das funções SQL billing_* (servidor via service role; testes via `pg`). */
-export function pgStyleBillingDb(rpc: Rpc): BillingDb {
+export function pgStyleBillingDb(rpc: Rpc): BillingDb & ManageDb {
   return {
     beginCheckout: async (a) =>
       (await rpc("billing_begin_checkout", { p_workspace: a.workspaceId, p_user: a.userId, p_plan: a.plan, p_interval: a.interval, p_livemode: a.livemode })) as never,
@@ -29,6 +30,7 @@ export function pgStyleBillingDb(rpc: Rpc): BillingDb {
         p_trial_end: a.trialEnd,
       })) as string,
     workspaceForCustomer: async (c) => ((await rpc("billing_workspace_for_customer", { p_customer: c })) as string | null) ?? null,
+    manageContext: async (ws, user) => (await rpc("billing_manage_context", { p_workspace: ws, p_user: user })) as ManageContext,
     reconcileCandidates: async (limit) =>
       ((await rpc("billing_reconcile_candidates", { p_limit: limit })) as { workspace_id: string; stripe_subscription_id: string }[] | null) ?? [],
   };

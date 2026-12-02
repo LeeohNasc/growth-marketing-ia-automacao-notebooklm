@@ -10,6 +10,7 @@ import {
   type SubscriptionLike,
 } from "../../../apps/web/lib/billing/core";
 import { pgStyleBillingDb, type Rpc } from "../../../apps/web/lib/billing/db";
+import { listInvoices, portalUrl, setRenewal, type InvoiceLike, type ManageGateway } from "../../../apps/web/lib/billing/manage";
 import { verifyStripeEvent } from "../../../apps/web/lib/billing/verify";
 import { DENIED, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, uniqueEmail } from "./helpers";
 
@@ -569,5 +570,109 @@ describe("recuperação, período de teste e grandfathering", () => {
     await expect(
       pool.query("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'instagram','i2','x')", [a.ws]),
     ).rejects.toThrow("plan limit");
+  });
+});
+
+describe("gestão da assinatura (portal, cancelamento, reativação, faturas)", () => {
+  class FakeManage extends FakeStripe implements ManageGateway {
+    portals: { customer: string; flow?: { type: string; subscription: string } }[] = [];
+    updates: { id: string; cancel: boolean }[] = [];
+    failUpdate = false;
+    invoices: InvoiceLike[] = [];
+    async setCancelAtPeriodEnd(id: string, cancel: boolean) {
+      if (this.failUpdate) throw new Error("Stripe indisponível (simulado)");
+      this.updates.push({ id, cancel });
+      this.subs.get(id)!.cancel_at_period_end = cancel;
+    }
+    async createPortalSession(a: { customer: string; returnUrl: string; flow?: { type: "subscription_update" | "subscription_cancel"; subscription: string } }) {
+      this.portals.push({ customer: a.customer, flow: a.flow });
+      return `https://billing.stripe.test/p/${this.portals.length}`;
+    }
+    async listInvoices(customer: string) {
+      return this.invoices.filter((i) => i.id.startsWith(customer));
+    }
+  }
+  const stripe = new FakeManage();
+  const deps = { stripe, db, livemode: false };
+
+  async function paid(name: string) {
+    const a = await newWs(name);
+    const { subId } = await buy(stripe, a, "tbusiness");
+    await deliver(stripe, event("customer.subscription.created", { id: subId }));
+    return { ...a, subId, customer: (await sub(a.ws)).stripe_customer_id as string };
+  }
+
+  it("portal: só owner/admin; cliente e assinatura vêm do banco; troca de plano abre o fluxo da assinatura vigente", async () => {
+    const a = await paid("Portal");
+    const editor = await createUser({ email: uniqueEmail("pe") });
+    const outsider = (await newWs("Fora portal")).owner;
+    await pool.query("update public.subscriptions set limits = '{\"seats\": 10}' where workspace_id = $1", [a.ws]);
+    await addMember(a.ws, editor, "editor");
+    for (const u of [editor, outsider]) {
+      await expect(portalUrl(deps, { workspaceId: a.ws, userId: u, intent: "manage", returnUrl: SITE })).rejects.toMatchObject({ code: "forbidden" });
+    }
+    await portalUrl(deps, { workspaceId: a.ws, userId: a.owner, intent: "change_plan", returnUrl: SITE });
+    await portalUrl(deps, { workspaceId: a.ws, userId: a.owner, intent: "payment_method", returnUrl: SITE });
+    expect(stripe.portals).toEqual([
+      { customer: a.customer, flow: { type: "subscription_update", subscription: a.subId } },
+      { customer: a.customer, flow: undefined },
+    ]);
+    const none = await newWs("Sem cliente");
+    await expect(portalUrl(deps, { workspaceId: none.ws, userId: none.owner, intent: "manage", returnUrl: SITE })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("cancelar ao fim do período e reativar: estado relido e aplicado na hora; repetir não chama a Stripe de novo", async () => {
+    const a = await paid("Cancelar");
+    expect(await setRenewal(deps, { workspaceId: a.ws, userId: a.owner, cancel: true })).toBe("done");
+    expect(await sub(a.ws)).toMatchObject({ plan: "tbusiness", cancel_at_period_end: true });
+    expect(await setRenewal(deps, { workspaceId: a.ws, userId: a.owner, cancel: true })).toBe("unchanged");
+    expect(await setRenewal(deps, { workspaceId: a.ws, userId: a.owner, cancel: false })).toBe("done");
+    expect(await sub(a.ws)).toMatchObject({ plan: "tbusiness", cancel_at_period_end: false });
+    expect(stripe.updates.filter((u) => u.id === a.subId)).toEqual([{ id: a.subId, cancel: true }, { id: a.subId, cancel: false }]);
+  });
+
+  it("cancelar: editor/leitor recusados; sem assinatura ativa: erro claro; Stripe fora: nada muda", async () => {
+    const a = await paid("Cancelar perm");
+    const viewer = await createUser({ email: uniqueEmail("cv") });
+    await pool.query("update public.subscriptions set limits = '{\"seats\": 10}' where workspace_id = $1", [a.ws]);
+    await addMember(a.ws, viewer, "viewer");
+    await expect(setRenewal(deps, { workspaceId: a.ws, userId: viewer, cancel: true })).rejects.toMatchObject({ code: "forbidden" });
+    stripe.failUpdate = true;
+    await expect(setRenewal(deps, { workspaceId: a.ws, userId: a.owner, cancel: true })).rejects.toMatchObject({ code: "provider" });
+    stripe.failUpdate = false;
+    expect((await sub(a.ws)).cancel_at_period_end).toBe(false);
+    const free = await newWs("Grátis");
+    await expect(setRenewal(deps, { workspaceId: free.ws, userId: free.owner, cancel: true })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("troca de plano feita no portal (upgrade e downgrade) chega pelo webhook e muda limites; contas acima ficam", async () => {
+    const a = await paid("Troca portal");
+    const s = stripe.subs.get(a.subId)!;
+    s.items.data[0]!.price = structuredClone(PRICES.price_tpremiumM!); // upgrade
+    await deliver(stripe, event("customer.subscription.updated", { id: a.subId }));
+    expect((await sub(a.ws)).plan).toBe("tpremium");
+    expect((await limits(a.ws)).social_accounts).toBe(25);
+    for (let i = 0; i < 6; i++) {
+      await pool.query("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'instagram',$2,'x')", [a.ws, `up${i}`]);
+    }
+    s.items.data[0]!.price = structuredClone(PRICES.price_tbusinessY!); // downgrade + periodicidade anual
+    await deliver(stripe, event("customer.subscription.updated", { id: a.subId }));
+    const after = (await pool.query("select plan, billing_interval from public.subscriptions where workspace_id = $1", [a.ws])).rows[0];
+    expect(after).toEqual({ plan: "tbusiness", billing_interval: "year" });
+    expect((await pool.query("select count(*)::int n from public.social_accounts where workspace_id = $1 and status = 'active'", [a.ws])).rows[0].n).toBe(6);
+    const e = (await asUser(a.owner, (d) => d.query("select public.workspace_entitlements($1) as e", [a.ws]))).rows[0].e;
+    expect(e.over_limit).toEqual(expect.arrayContaining([expect.objectContaining({ key: "social_accounts", used: 6, limit: 4 })]));
+  });
+
+  it("faturas: só do cliente deste workspace", async () => {
+    const a = await paid("Faturas");
+    const b = await paid("Faturas B");
+    stripe.invoices = [
+      { id: `${a.customer}_in1`, number: "A-1", created: 1, status: "paid", total: 1111, currency: "brl", hosted_invoice_url: "https://invoice.stripe.test/a1" },
+      { id: `${b.customer}_in1`, number: "B-1", created: 1, status: "paid", total: 1111, currency: "brl", hosted_invoice_url: "https://invoice.stripe.test/b1" },
+    ];
+    const got = await listInvoices(deps, { workspaceId: a.ws, userId: a.owner });
+    expect(got.map((i) => i.number)).toEqual(["A-1"]);
+    await expect(listInvoices(deps, { workspaceId: a.ws, userId: b.owner })).rejects.toMatchObject({ code: "forbidden" });
   });
 });
