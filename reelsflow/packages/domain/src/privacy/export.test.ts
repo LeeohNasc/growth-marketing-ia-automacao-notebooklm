@@ -170,7 +170,7 @@ describe("exportação de dados pessoais (LGPD art. 18, V)", () => {
           url: "https://x.example/cb?code=SEGREDO&state=1", note: "Bearer abcdefghijklmnop123 e sk_live_ABCDEFGH12345678 e eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLWRl" },
       },
     ];
-    data.workspaces[0]!.settings = { webhook_secret: "s", default_caption: "contato: outra@pessoa.com", Authorization: "x" };
+    data.workspaces![0]!.settings = { webhook_secret: "s", default_caption: "contato: outra@pessoa.com", Authorization: "x" };
     const { reader } = fakeReader(data);
     const out = await buildPersonalDataExport(reader, subject);
     const json = JSON.stringify(out);
