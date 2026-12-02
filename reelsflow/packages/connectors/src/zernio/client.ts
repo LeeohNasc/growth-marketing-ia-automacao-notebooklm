@@ -149,14 +149,17 @@ export class ZernioClient {
       /* corpo não-JSON */
     }
     if (!res.ok) {
-      const e = (json ?? {}) as { error?: string; type?: string; code?: string; details?: Record<string, unknown> };
+      const e = (json && typeof json === "object" ? json : {}) as { error?: unknown; message?: unknown; type?: unknown; code?: unknown; details?: unknown };
+      // Formato documentado: { error: "texto" }. Tolera { error: { message } } e { message } sem quebrar.
+      const nested = e.error && typeof e.error === "object" ? (e.error as { message?: unknown }).message : undefined;
+      const message = typeof e.error === "string" ? e.error : typeof nested === "string" ? nested : typeof e.message === "string" ? e.message : `HTTP ${res.status}`;
       const retryAfter = Number(res.headers.get("retry-after"));
       throw new ZernioApiError(
-        redact(e.error ?? `HTTP ${res.status}`, this.apiKey),
+        redact(message, this.apiKey),
         res.status,
-        e.type ?? null,
-        e.code ?? null,
-        e.details ?? null,
+        typeof e.type === "string" ? e.type : null,
+        typeof e.code === "string" ? e.code : null,
+        e.details && typeof e.details === "object" ? (e.details as Record<string, unknown>) : null,
         res.headers.get("x-request-id"),
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
       );

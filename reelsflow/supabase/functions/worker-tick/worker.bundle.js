@@ -631,14 +631,16 @@ var ZernioClient = class _ZernioClient {
     } catch {
     }
     if (!res.ok) {
-      const e = json ?? {};
+      const e = json && typeof json === "object" ? json : {};
+      const nested = e.error && typeof e.error === "object" ? e.error.message : void 0;
+      const message = typeof e.error === "string" ? e.error : typeof nested === "string" ? nested : typeof e.message === "string" ? e.message : `HTTP ${res.status}`;
       const retryAfter = Number(res.headers.get("retry-after"));
       throw new ZernioApiError(
-        redact(e.error ?? `HTTP ${res.status}`, this.apiKey),
+        redact(message, this.apiKey),
         res.status,
-        e.type ?? null,
-        e.code ?? null,
-        e.details ?? null,
+        typeof e.type === "string" ? e.type : null,
+        typeof e.code === "string" ? e.code : null,
+        e.details && typeof e.details === "object" ? e.details : null,
         res.headers.get("x-request-id"),
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null
       );
