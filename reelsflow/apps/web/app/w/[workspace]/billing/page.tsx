@@ -192,7 +192,7 @@ export default async function BillingPage({
                 <span className="font-medium">Recursos do plano:</span> {included.join(", ")}.
               </p>
             )}
-            <p className="text-xs text-muted-foreground">Contas simuladas não contam no limite. Vídeos na lixeira contam no armazenamento até serem apagados.</p>
+            <p className="text-xs text-muted-foreground">Contas simuladas e vídeos na lixeira não contam nos limites (o bloqueio de envio usa a mesma regra).</p>
           </CardContent>
         </Card>
       )}
