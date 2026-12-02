@@ -366,6 +366,15 @@ end $$;
 create trigger publication_jobs_quota after insert or update of status, scheduled_at on public.publication_jobs
   for each row execute function app.track_publication_quota();
 
+-- Backfill: publicações já agendadas/em andamento antes desta migration passam a ocupar a quota do mês delas
+-- (sem isso, só seriam contadas ao publicar). Idempotente pela chave.
+insert into public.usage_ledger (workspace_id, metric, period_start, quantity, state, idempotency_key, expires_at)
+select j.workspace_id, 'publications_month', date_trunc('month', j.local_date)::date, 1, 'reserved', 'job:' || j.id::text,
+       greatest(j.scheduled_at, now()) + interval '3 days'
+  from public.publication_jobs j
+ where j.status in ('scheduled', 'queued', 'preparing', 'uploading', 'processing_remote', 'publishing', 'failed_retryable', 'uncertain', 'needs_review')
+on conflict (workspace_id, metric, idempotency_key) do nothing;
+
 -- Publicação apagada (ex.: campanha recalculada) não pode deixar reserva presa.
 create or replace function app.release_publication_quota()
 returns trigger language plpgsql security definer set search_path = '' as $$

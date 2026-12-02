@@ -285,6 +285,27 @@ describe("quotas ligadas a publicações e uploads", () => {
   });
 });
 
+describe("backfill da migration 21", () => {
+  it("reserva criada pela migration para jobs que já estavam agendados é a mesma chave do gatilho (não duplica ao publicar)", async () => {
+    const u = await createUser({ email: uniqueEmail("bf") });
+    const ws = (await createWorkspaceAs(u, "Backfill")).id;
+    const id = (await q<{ id: string }>(
+      `insert into public.publication_jobs (workspace_id, local_date, local_time, timezone, scheduled_at, status)
+       values ($1, '2031-09-10', '10:00', 'America/Sao_Paulo', '2031-09-10 13:00Z', 'draft') returning id`, [ws]))[0]!.id;
+    // simula o estado anterior à migration: job agendado sem linha no ledger, e reaplica o backfill
+    await q("update public.publication_jobs set status = 'scheduled' where id = $1", [id]);
+    await q("delete from public.usage_ledger where idempotency_key = $1", [`job:${id}`]);
+    await q(`insert into public.usage_ledger (workspace_id, metric, period_start, quantity, state, idempotency_key, expires_at)
+             select j.workspace_id, 'publications_month', date_trunc('month', j.local_date)::date, 1, 'reserved', 'job:' || j.id::text, greatest(j.scheduled_at, now()) + interval '3 days'
+               from public.publication_jobs j where j.id = $1 on conflict (workspace_id, metric, idempotency_key) do nothing`, [id]);
+    for (const s of ["queued", "preparing", "uploading", "publishing", "published"]) {
+      await q("update public.publication_jobs set status = $2::public.job_status where id = $1", [id, s]);
+    }
+    const rows = await q("select state from public.usage_ledger where idempotency_key = $1", [`job:${id}`]);
+    expect(rows).toEqual([{ state: "committed" }]);
+  });
+});
+
 describe("contas sociais e assentos: limite total à prova de concorrência", () => {
   it("com social_accounts = 2, 6 conexões simultâneas em redes diferentes: só 2 passam", async () => {
     const u = await createUser({ email: uniqueEmail("acc") });
