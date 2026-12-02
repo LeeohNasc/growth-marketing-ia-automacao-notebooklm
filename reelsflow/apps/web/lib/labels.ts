@@ -37,6 +37,7 @@ export const EMAIL_NOTIFICATION_TYPES = [
 export const REVIEW_REASONS: Record<string, string> = {
   late: "Passou do horário além da tolerância (ex.: sistema indisponível).",
   uncertain_unresolved: "Não foi possível confirmar na plataforma se foi publicado.",
+  reconcile_failed: "Não foi possível consultar a plataforma para confirmar se foi publicado. Verifique na rede antes de tentar de novo.",
   scheduled_time_passed_before_activation: "O horário passou antes da ativação da campanha.",
 };
 
