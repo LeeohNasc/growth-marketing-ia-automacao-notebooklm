@@ -48,6 +48,7 @@ Regras de quota:
 - Reserva expira (TTL) e deixa de ocupar a quota; `commit` sempre grava (o trabalho já foi feito).
 - Consumo confirmado só é estornado com `p_refund = true` (estorno explícito).
 - Período = mês no fuso do workspace.
+- Backfill na própria migration: publicações já agendadas ou em andamento ganham reserva no mês delas (mesma chave do gatilho; não duplica ao publicar).
 - Atingido o limite: erro `plan limit: <métrica>`; a interface mostra a mensagem de `lib/limits-messages.ts`.
 
 ## Downgrade (política implementada; sujeita a aprovação)
@@ -55,7 +56,7 @@ Nada é apagado nem desconectado. Acima do limite, só **novas** criações fica
 `workspace_entitlements()` devolve `over_limit` para a tela mostrar o que o cliente precisa ajustar.
 
 ## Testes
-`supabase/tests/src/billing-catalog.test.ts` (20): comportamento preservado, validação e imutabilidade de versões,
+`supabase/tests/src/billing-catalog.test.ts` (21): comportamento preservado, validação e imutabilidade de versões,
 grandfathering, auditoria, permissões (dono, leitor, de fora), quota dentro/no/acima do limite, 20 reservas
 simultâneas, isolamento entre workspaces, retentativas, expiração, estorno, upgrade/downgrade, publicações e uploads ligados ao ledger,
 contas simultâneas. Suíte completa: banco 148/148, worker 128 + 5 skipped.
