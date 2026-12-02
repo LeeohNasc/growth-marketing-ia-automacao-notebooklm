@@ -11,7 +11,8 @@ import type { ActionState } from "@/lib/action-state";
 export function SubmitButton({ children, pendingText, ...props }: ButtonProps & { pendingText?: string }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending || props.disabled} aria-busy={pending} {...props}>
+    // {...props} antes de disabled: um disabled={false} vindo de fora não pode liberar o botão durante o envio.
+    <Button type="submit" {...props} disabled={pending || props.disabled} aria-busy={pending}>
       {pending && <Loader2 className="animate-spin" aria-hidden />}
       {pending ? (pendingText ?? children) : children}
     </Button>
