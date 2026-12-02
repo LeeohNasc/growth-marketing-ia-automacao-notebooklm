@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { AccountRow, CreateSimulatedForm } from "./accounts-client";
+import { ZernioConnect } from "./zernio-connect";
 
 export const metadata: Metadata = { title: "Contas Conectadas" };
 
@@ -35,7 +36,7 @@ const IG_NOTICES: Record<string, { text: string; ok?: boolean }> = {
   forbidden: { text: "Somente administradores podem conectar contas." },
 };
 
-export default async function AccountsPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ meta?: string; ig?: string; connected?: string }> }) {
+export default async function AccountsPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ meta?: string; ig?: string; connected?: string; zernio?: string; error?: string }> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
   const { workspace, role } = await requireWorkspace(slug);
@@ -50,6 +51,8 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const igNotice = sp.ig ? IG_NOTICES[sp.ig] : undefined;
   const canManage = can(role, "editWorkspaceSettings");
   const simulated = simulatedAccountsEnabled(process.env.ENABLE_SIMULATED_ACCOUNTS);
+  // Conexão pelo próprio cliente (Zernio): padrão desligado até a confirmação comercial e o deploy da função.
+  const zernioSelfConnect = process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
 
   return (
     <div className="mx-auto grid max-w-4xl gap-6">
@@ -60,7 +63,21 @@ export default async function AccountsPage({ params, searchParams }: { params: P
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
       {igNotice && <Alert variant={igNotice.ok ? "success" : "destructive"}>{igNotice.text}</Alert>}
-      {sp.connected && <Alert variant="success">{sp.connected} conta(s) conectada(s).</Alert>}
+      {sp.connected && sp.zernio !== "retorno" && <Alert variant="success">{sp.connected} conta(s) conectada(s).</Alert>}
+
+      {zernioSelfConnect && canManage && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Conectar uma rede</CardTitle>
+            <CardDescription>
+              Escolha a rede e autorize na própria plataforma. Você volta para cá e a conta aparece na lista. O ReelsFlow nunca vê a sua senha.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ZernioConnect slug={slug} returned={sp.zernio === "retorno"} returnError={sp.zernio === "retorno" ? (sp.error?.slice(0, 40) ?? null) : null} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

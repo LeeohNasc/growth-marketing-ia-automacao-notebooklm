@@ -22,6 +22,17 @@ function mockFetch(handler: (c: Call) => { status?: number; body?: unknown; head
 }
 
 describe("ZernioClient", () => {
+  it("erro em qualquer formato vira ZernioApiError (nunca TypeError), com a chave mascarada", async () => {
+    for (const body of [{ error: "texto" }, { error: { message: `falhou com ${KEY}` } }, { message: "só message" }, { error: 42 }, "não-json", null]) {
+      const { fetchImpl } = mockFetch(() => ({ status: 500, body }));
+      const c = new ZernioClient({ apiKey: KEY, fetchImpl });
+      const err = await c.listProfiles().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ZernioApiError);
+      expect((err as ZernioApiError).status).toBe(500);
+      expect((err as ZernioApiError).message).not.toContain(KEY);
+    }
+  });
+
   it("lê a chave de ZERNIO_API_KEY e recusa ambiente sem chave", () => {
     expect(() => ZernioClient.fromEnv({})).toThrow("ZERNIO_API_KEY");
     expect(ZernioClient.fromEnv({ ZERNIO_API_KEY: KEY })).toBeInstanceOf(ZernioClient);
