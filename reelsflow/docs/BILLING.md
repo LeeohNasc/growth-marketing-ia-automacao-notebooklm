@@ -89,7 +89,7 @@ Depois de qualquer troca, o webhook relê a assinatura e aplica plano e versão;
 (`over_limit` na tela, com atalhos para Contas e Equipe).
 
 ### Evidências
-- `billing-stripe.test.ts`: 31/31 (inclui portal, cancelar/reativar, permissões, Stripe fora, upgrade+downgrade
+- `billing-stripe.test.ts`: 33/33 (inclui portal, cancelar/reativar, permissões, Stripe fora, upgrade+downgrade
   pelo portal com contas acima do limite, faturas isoladas por workspace).
 - Ponta a ponta local (`apps/web/test-homolog/billing`): 20/20 — escolha de plano, voltar do checkout, compra,
   "Confirmando pagamento…" até o webhook assinado chegar, plano ativo com renovação e limites, fatura, portal no
