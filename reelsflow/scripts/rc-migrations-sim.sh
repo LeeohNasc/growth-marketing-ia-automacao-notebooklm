@@ -31,7 +31,7 @@ echo "== 5. comportamento: limites efetivos por plano depois das migrations"
 q -c "select s.plan, count(*), min((app.workspace_limits(s.workspace_id))::text) from public.subscriptions s group by 1 order by 1" | sed 's/^/   /'
 echo "== 6. mesmas transições com os gatilhos de quota da 21 (transação desfeita, 3 execuções)"
 for i in 1 2 3; do echo "   $(bench)"; done
-echo "   linhas no usage_ledger depois do teste (deve ser o mesmo de antes; tudo desfeito): $(q -c 'select count(*) from public.usage_ledger')"
+echo "   reservas no usage_ledger após o teste (= backfill da 21; o teste foi desfeito): $(q -c 'select count(*) from public.usage_ledger')"
 echo "== 7. rollback completo (24 → 19 não tem rollback próprio: 24, 23, 22, 21, 20)"
 for n in 24 23 22 21 20; do f="$RB/2026120${n:0:1}0000${n}_down.sql"; f=$(ls "$RB"/*0000${n}_down.sql); q -f "$f" >/dev/null 2>"$T/err" && echo "   ok $(basename "$f")" || { echo "   FALHOU $(basename "$f")"; cat "$T/err"; }; done
 q -f "$RC/integrity.sql" > "$T/rollback.txt"
