@@ -53,7 +53,7 @@ export default async function AccountPage() {
             <CardTitle>Exportar meus dados</CardTitle>
             <CardDescription>
               Baixe um arquivo (JSON) com seu perfil, suas participações e todo o conteúdo dos workspaces em que você é
-              dono: contas conectadas, vídeos, campanhas, publicações e links. Os links dos vídeos valem por 24 horas.
+              dono: contas conectadas, vídeos, campanhas, publicações e links. Os links dos vídeos valem por 2 horas.
               Tokens de acesso às redes sociais não são incluídos.
             </CardDescription>
           </CardHeader>

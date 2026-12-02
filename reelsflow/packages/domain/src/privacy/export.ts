@@ -10,13 +10,61 @@
  *   campos internos do worker (lease, checkpoint) nem tabelas de operação do sistema.
  * - Conteúdo completo só dos workspaces em que o titular é DONO. Nos demais, só a participação (nome e papel):
  *   o conteúdo pertence ao dono do workspace.
- * - Cada tabela tem um teto de linhas; acima dele o arquivo marca `truncated: true` em vez de falhar.
+ * - Leitura paginada (EXPORT_PAGE_SIZE por vez, em ordem estável) até EXPORT_ROW_LIMIT por tabela; acima disso o
+ *   arquivo marca `truncated: true` em vez de falhar.
+ * - Todo valor passa por `sanitizeForExport` (recursivo): chaves sensíveis removidas em JSON aninhado; tokens,
+ *   chaves de API, JWT, parâmetros de URL sensíveis e e-mails de OUTRAS pessoas mascarados em qualquer texto.
+ * - Falhas parciais não derrubam o arquivo: ficam na tabela e em `meta.complete/meta.errors`.
  */
 
-export const EXPORT_FORMAT_VERSION = 1;
-export const EXPORT_ROW_LIMIT = 5000;
-/** Validade dos links de download das mídias (segundos). */
-export const EXPORT_MEDIA_URL_TTL_SECONDS = 24 * 3600;
+export const EXPORT_FORMAT_VERSION = 2;
+export const EXPORT_PAGE_SIZE = 1000;
+export const EXPORT_ROW_LIMIT = 50_000;
+/** Validade dos links de download das mídias (segundos). Links são "ao portador": validade curta. */
+export const EXPORT_MEDIA_URL_TTL_SECONDS = 2 * 3600;
+
+/** Ordem estável para paginar cada tabela (chave única ou combinação). */
+const ORDER: Record<string, string> = {
+  collection_items: "collection_id,media_asset_id",
+  automation_rules: "rule_key",
+  subscriptions: "created_at",
+  usage_records: "metric,period_start",
+  notification_preferences: "workspace_id",
+  workspace_members: "workspace_id",
+};
+
+// ---------------------------------------------------------------------------
+// Sanitização recursiva
+// ---------------------------------------------------------------------------
+const SENSITIVE_KEY = /(token|secret|password|passwd|cipher|api[_-]?key|authorization|cookie|code_verifier|private[_-]?key|signature|credential)/i;
+const SAFE_KEYS = new Set(["token_expires_at"]);
+const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+const KEYLIKE = /\b(sk|rk|pk)_(live|test)_[A-Za-z0-9]{8,}|\bwhsec_[A-Za-z0-9]{8,}|\bsb_secret_[A-Za-z0-9_-]{8,}|\bEAA[A-Za-z0-9]{20,}|\bIG[A-Za-z0-9]{40,}|\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/g;
+const URL_PARAM = /([?&](?:access_token|refresh_token|token|code|client_secret|signature|sig|X-Amz-Signature|apikey|api_key)=)[^&#\s"']+/gi;
+
+/** Remove chaves sensíveis e mascara segredos e e-mails de terceiros em qualquer profundidade. */
+export function sanitizeForExport(value: unknown, subjectEmail: string | null, depth = 0): unknown {
+  if (depth > 20) return "[estrutura profunda omitida]";
+  if (typeof value === "string") {
+    const me = subjectEmail?.toLowerCase() ?? null;
+    return value
+      .replace(JWT, "[token removido]")
+      .replace(KEYLIKE, "[credencial removida]")
+      .replace(URL_PARAM, "$1[removido]")
+      .replace(EMAIL, (m) => (me && m.toLowerCase() === me ? m : "[e-mail de terceiro removido]"));
+  }
+  if (Array.isArray(value)) return value.map((v) => sanitizeForExport(v, subjectEmail, depth + 1));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEY.test(k) && !SAFE_KEYS.has(k)) continue;
+      out[k] = sanitizeForExport(v, subjectEmail, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
 
 /** Colunas que nunca podem aparecer no arquivo, em nenhuma tabela. */
 export const FORBIDDEN_EXPORT_COLUMNS = [
@@ -81,7 +129,7 @@ export const EXPORT_SPEC: Record<ExportTable, readonly string[]> = {
 
 export type Row = Record<string, unknown>;
 export type ReadResult = { rows: Row[]; error?: string };
-export type ReadQuery = { table: string; columns: readonly string[]; eq: Record<string, string>; limit: number };
+export type ReadQuery = { table: string; columns: readonly string[]; eq: Record<string, string>; limit: number; offset?: number; order?: string };
 
 export interface ExportReader {
   /** Lê com a sessão do titular (RLS). Erros viram `error`, nunca exceção. */
@@ -99,6 +147,9 @@ export type PersonalDataExport = {
     format_version: number;
     generated_at: string;
     legal_basis: string;
+    /** false se alguma tabela falhou ou foi truncada, ou se algum link de mídia não foi gerado. */
+    complete: boolean;
+    errors: string[];
     notes: string[];
   };
   subject: ExportSubject;
@@ -126,10 +177,16 @@ function assertSafe(table: string, columns: readonly string[]) {
 
 async function dump(reader: ExportReader, table: string, columns: readonly string[], eq: Record<string, string>): Promise<TableDump> {
   assertSafe(table, columns);
-  // Pede uma linha a mais para saber se passou do teto sem uma contagem separada.
-  const r = await reader.read({ table, columns, eq, limit: EXPORT_ROW_LIMIT + 1 });
-  if (r.error) return { rows: [], truncated: false, error: r.error };
-  return { rows: r.rows.slice(0, EXPORT_ROW_LIMIT), truncated: r.rows.length > EXPORT_ROW_LIMIT };
+  const order = ORDER[table] ?? (columns.includes("id") ? "id" : columns[0]!);
+  const rows: Row[] = [];
+  // Páginas em ordem estável; pede uma linha além do teto para saber se passou dele.
+  for (let offset = 0; offset <= EXPORT_ROW_LIMIT; offset += EXPORT_PAGE_SIZE) {
+    const r = await reader.read({ table, columns, eq, limit: EXPORT_PAGE_SIZE, offset, order });
+    if (r.error) return { rows: rows.slice(0, EXPORT_ROW_LIMIT), truncated: rows.length > 0, error: r.error };
+    rows.push(...r.rows);
+    if (r.rows.length < EXPORT_PAGE_SIZE) break;
+  }
+  return { rows: rows.slice(0, EXPORT_ROW_LIMIT), truncated: rows.length > EXPORT_ROW_LIMIT };
 }
 
 /** Monta o arquivo de dados do titular. Não lança por falha de uma tabela: registra o erro naquela tabela. */
@@ -151,6 +208,7 @@ export async function buildPersonalDataExport(reader: ExportReader, subject: Exp
   }
 
   const owned_workspaces: PersonalDataExport["owned_workspaces"] = [];
+  const errors: string[] = [];
   for (const m of memberships.filter((x) => x.role === "owner")) {
     const scope = { workspace_id: m.workspace_id };
     const wsRow = await reader.read({ table: "workspaces", columns: ["id", "name", "slug", "default_timezone", "settings", "created_at", "updated_at"], eq: { id: m.workspace_id }, limit: 1 });
@@ -160,7 +218,14 @@ export async function buildPersonalDataExport(reader: ExportReader, subject: Exp
       tables[table] = await dump(reader, table, columns, scope);
     }
     const paths = tables.media_assets.rows.filter((r) => !r.deleted_at && typeof r.storage_path === "string").map((r) => r.storage_path as string);
-    const media_download_urls = paths.length ? await reader.signMedia(paths, EXPORT_MEDIA_URL_TTL_SECONDS) : {};
+    let media_download_urls: Record<string, string> = {};
+    try {
+      media_download_urls = paths.length ? await reader.signMedia(paths, EXPORT_MEDIA_URL_TTL_SECONDS) : {};
+    } catch {
+      media_download_urls = {};
+    }
+    const missing = paths.filter((p) => !media_download_urls[p]).length;
+    if (missing) errors.push(`${m.workspace_name ?? m.workspace_id}: ${missing} link(s) de mídia não gerado(s)`);
     owned_workspaces.push({
       workspace: wsRow.rows[0] ?? null,
       // Papéis da equipe sem identificar as outras pessoas (os dados delas não são do titular).
@@ -170,15 +235,29 @@ export async function buildPersonalDataExport(reader: ExportReader, subject: Exp
     });
   }
 
-  return {
+  const note = (label: string, d: TableDump) => {
+    if (d.error) errors.push(`${label}: não foi possível ler (${d.error.slice(0, 120)})`);
+    else if (d.truncated) errors.push(`${label}: mais de ${EXPORT_ROW_LIMIT} linhas; arquivo parcial`);
+  };
+  note("perfil", profile);
+  note("notificações", own_notifications);
+  note("preferências", own_notification_preferences);
+  note("auditoria", own_audit_entries);
+  note("participações", membersRes);
+  for (const w of owned_workspaces) for (const [t, d] of Object.entries(w.tables)) note(`${String(w.workspace?.name ?? "workspace")}/${t}`, d);
+
+  const file: PersonalDataExport = {
     meta: {
       format_version: EXPORT_FORMAT_VERSION,
       generated_at: now.toISOString(),
       legal_basis: "LGPD (Lei 13.709/2018), art. 18, V: portabilidade dos dados do titular.",
+      complete: errors.length === 0,
+      errors,
       notes: [
         "Conteúdo completo apenas dos workspaces em que você é dono; nos demais, só a sua participação.",
         `Os links de download dos vídeos expiram em ${EXPORT_MEDIA_URL_TTL_SECONDS / 3600} horas.`,
-        "Tokens de acesso às redes sociais não são exportados.",
+        "Os links são de acesso direto: não os compartilhe. Gere uma nova exportação para obter links novos.",
+        "Tokens, chaves de acesso e e-mails de outras pessoas não são exportados (mascarados quando aparecem em textos).",
         `Cada tabela traz no máximo ${EXPORT_ROW_LIMIT} linhas; "truncated: true" indica que havia mais.`,
       ],
     },
@@ -190,4 +269,12 @@ export async function buildPersonalDataExport(reader: ExportReader, subject: Exp
     own_audit_entries,
     owned_workspaces,
   };
+  // Sanitização final de TODO o conteúdo vindo do banco (meta e subject são gerados aqui). Os links assinados
+  // de mídia são gerados pelo próprio app e PRECISAM do parâmetro token: ficam fora da sanitização.
+  const clean = sanitizeForExport({ profile, memberships, own_notifications, own_notification_preferences, own_audit_entries, owned_workspaces }, subject.email) as Pick<
+    PersonalDataExport,
+    "profile" | "memberships" | "own_notifications" | "own_notification_preferences" | "own_audit_entries" | "owned_workspaces"
+  >;
+  clean.owned_workspaces.forEach((w, i) => (w.media_download_urls = owned_workspaces[i]!.media_download_urls));
+  return { ...file, ...clean };
 }

@@ -13,7 +13,7 @@ Em **Minha conta → Exportar meus dados**, o usuário baixa um arquivo JSON com
 | `own_notifications`, `own_notification_preferences` | só as do titular |
 | `own_audit_entries` | ações feitas pelo titular, nos workspaces em que ele pode ler o registro (admin ou dono) |
 | `owned_workspaces` | **só onde é dono**: dados do workspace, papéis da equipe (sem identificar ninguém), contas conectadas, vídeos, coleções, campanhas, publicações, links publicados, cards, modelos, automações, assinatura e uso |
-| `media_download_urls` | link de download de cada vídeo **fora da lixeira e com arquivo no Storage**, válido por 24 h |
+| `media_download_urls` | link de download de cada vídeo **fora da lixeira e com arquivo no Storage**, válido por 2 h |
 
 ## O que nunca entra
 
@@ -53,6 +53,18 @@ conteúdo nem e-mail de A. O usuário B e os canários foram removidos do banco 
 
 ## Limitações
 
-- Os arquivos de vídeo vão como **links** (24 h), não dentro do arquivo: um ZIP com todos os vídeos não cabe no
+- Os arquivos de vídeo vão como **links** (2 h), não dentro do arquivo: um ZIP com todos os vídeos não cabe no
   tempo de uma função da Vercel. Um ZIP assíncrono (gerado pelo worker e avisado por e-mail) é evolução futura.
 - Não foi testado em produção nem em homologação; só no ambiente local.
+
+## Revisão de segurança (03/12/2026) — formato 2
+| Achado | Correção |
+|---|---|
+| Campos JSON (`notifications.payload`, `workspaces.settings`, `automation_rules.params`, `subscriptions.limits`) e textos livres saíam sem filtro | `sanitizeForExport` recursivo: remove chaves sensíveis (token, secret, password, api_key, authorization, signature, credential…) em qualquer profundidade; mascara JWT, chaves (`sk_/rk_/pk_live|test`, `whsec_`, `sb_secret_`, tokens Meta), `Bearer …`, parâmetros de URL (`access_token`, `code`, `signature`…) e **e-mails de outras pessoas** (o do titular fica). Links assinados de mídia, gerados pelo app, ficam fora do filtro |
+| Corte seco em 5.000 linhas | leitura paginada (1.000 por página, ordem estável por chave) até 50.000 por tabela; acima disso `truncated: true` |
+| Erro parcial só visível dentro da tabela | `meta.complete` e `meta.errors` no topo; cabeçalho `x-export-complete` |
+| Links de mídia válidos por 24 h ("ao portador") | 2 h, com aviso para não compartilhar |
+| Limite só por instância | limite global no banco (bucket `export`, 5/h por usuário, via `auth_rate_check` da migration 24 do PR #18) + limite local de 1/min; sem a migration 24, vale só o local |
+
+Testes: domínio 10/10 (inclui paginação de 6.200 linhas, truncamento sem repetição, sanitização com 11 padrões de vazamento).
+**Não é parecer jurídico:** a conformidade com a LGPD (prazos, formato, canal do titular, base legal) depende de validação jurídica.

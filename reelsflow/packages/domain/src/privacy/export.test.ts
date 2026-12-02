@@ -25,7 +25,8 @@ function fakeReader(data: Record<string, Row[]>, opts: { failTable?: string } = 
       queries.push(q);
       if (q.table === opts.failTable) return { rows: [], error: "permission denied" };
       const rows = (data[q.table] ?? []).filter((r) => Object.entries(q.eq).every(([k, v]) => r[k] === v));
-      return { rows: rows.slice(0, q.limit).map((r) => Object.fromEntries(q.columns.map((c) => [c, r[c]]))) };
+      const off = q.offset ?? 0;
+      return { rows: rows.slice(off, off + q.limit).map((r) => Object.fromEntries(q.columns.map((c) => [c, r[c]]))) };
     },
     async signMedia(paths, ttl) {
       signed.push({ paths, ttl });
@@ -108,11 +109,11 @@ describe("exportação de dados pessoais (LGPD art. 18, V)", () => {
     expect(json).not.toContain("não deve sair");
   });
 
-  it("links de mídia: só itens fora da lixeira, com validade de 24 h", async () => {
+  it("links de mídia: só itens fora da lixeira, com validade curta (2 h) e intactos após a sanitização", async () => {
     const { reader, signed } = fakeReader(base());
     const out = await buildPersonalDataExport(reader, subject);
     expect(signed).toEqual([{ paths: [`${OWNED}/m1.mp4`], ttl: EXPORT_MEDIA_URL_TTL_SECONDS }]);
-    expect(EXPORT_MEDIA_URL_TTL_SECONDS).toBe(86400);
+    expect(EXPORT_MEDIA_URL_TTL_SECONDS).toBe(7200);
     expect(Object.keys(out.owned_workspaces[0]!.media_download_urls)).toEqual([`${OWNED}/m1.mp4`]);
     // o item da lixeira continua listado (é dado do titular), só sem link
     expect(out.owned_workspaces[0]!.tables.media_assets.rows).toHaveLength(2);
@@ -126,7 +127,9 @@ describe("exportação de dados pessoais (LGPD art. 18, V)", () => {
     const dump = out.owned_workspaces[0]!.tables.media_assets;
     expect(dump.rows).toHaveLength(EXPORT_ROW_LIMIT);
     expect(dump.truncated).toBe(true);
+    expect(new Set(dump.rows.map((r) => r.id)).size).toBe(EXPORT_ROW_LIMIT); // paginação sem repetir linhas
     expect(out.owned_workspaces[0]!.tables.campaigns.truncated).toBe(false);
+    expect(out.meta.complete).toBe(false);
   });
 
   it("erro numa tabela fica registrado nela e o resto do arquivo sai", async () => {
@@ -134,13 +137,49 @@ describe("exportação de dados pessoais (LGPD art. 18, V)", () => {
     const out = await buildPersonalDataExport(reader, subject);
     expect(out.owned_workspaces[0]!.tables.campaigns).toEqual({ rows: [], truncated: false, error: "permission denied" });
     expect(out.owned_workspaces[0]!.tables.social_accounts.rows).toHaveLength(1);
+    expect(out.meta.complete).toBe(false);
+    expect(out.meta.errors.join()).toContain("campaigns");
   });
 
   it("metadados: versão do formato, data e base legal", async () => {
     const { reader } = fakeReader(base());
     const out = await buildPersonalDataExport(reader, subject, new Date("2026-12-02T10:00:00Z"));
-    expect(out.meta).toMatchObject({ format_version: 1, generated_at: "2026-12-02T10:00:00.000Z" });
+    expect(out.meta).toMatchObject({ format_version: 2, generated_at: "2026-12-02T10:00:00.000Z", complete: true, errors: [] });
     expect(out.meta.legal_basis).toContain("art. 18, V");
     expect(out.subject).toEqual(subject);
+  });
+
+  it("paginação: lê em páginas com ordem estável até o fim (6.200 linhas, sem truncar)", async () => {
+    const data = base();
+    data.campaigns = Array.from({ length: 6200 }, (_, i) => ({ id: `c${i}`, workspace_id: OWNED, name: `c${i}` }));
+    const { reader, queries } = fakeReader(data);
+    const out = await buildPersonalDataExport(reader, subject);
+    expect(out.owned_workspaces[0]!.tables.campaigns.rows).toHaveLength(6200);
+    expect(out.owned_workspaces[0]!.tables.campaigns.truncated).toBe(false);
+    const pages = queries.filter((q) => q.table === "campaigns");
+    expect(pages.map((q) => q.offset)).toEqual([0, 1000, 2000, 3000, 4000, 5000, 6000]);
+    expect(pages.every((q) => q.order === "id")).toBe(true);
+  });
+
+  it("sanitização recursiva: chaves sensíveis em JSON aninhado, tokens em texto e e-mails de terceiros", async () => {
+    const data = base();
+    data.notifications = [
+      {
+        id: "n9", user_id: ME, workspace_id: OWNED, type: "invitation.accepted",
+        payload: { by: "fulano@cliente.com", me: "eu@exemplo.com", nested: [{ access_token: "abc", ok: 1, deep: { api_key: "k", refresh_token: "r" } }],
+          url: "https://x.example/cb?code=SEGREDO&state=1", note: "Bearer abcdefghijklmnop123 e sk_live_ABCDEFGH12345678 e eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLWRl" },
+      },
+    ];
+    data.workspaces[0]!.settings = { webhook_secret: "s", default_caption: "contato: outra@pessoa.com", Authorization: "x" };
+    const { reader } = fakeReader(data);
+    const out = await buildPersonalDataExport(reader, subject);
+    const json = JSON.stringify(out);
+    for (const leaked of ["fulano@cliente.com", "outra@pessoa.com", "access_token\"", "api_key", "refresh_token", "SEGREDO", "abcdefghijklmnop123", "sk_live_ABCDEFGH", "eyJhbGciOi", "webhook_secret", "Authorization"]) {
+      expect(json, leaked).not.toContain(leaked);
+    }
+    expect(json).toContain("eu@exemplo.com"); // o próprio e-mail fica
+    const p = out.own_notifications.rows.find((r) => r.id === "n9")!.payload as Record<string, unknown>;
+    expect(p.nested).toEqual([{ ok: 1, deep: {} }]);
+    expect(p.url).toBe("https://x.example/cb?code=[removido]&state=1");
   });
 });

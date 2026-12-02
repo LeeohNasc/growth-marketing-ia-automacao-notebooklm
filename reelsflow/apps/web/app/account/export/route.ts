@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { buildPersonalDataExport, type ExportReader, type ReadQuery } from "@reelsflow/domain";
 import { isAuthUnavailable } from "@/lib/supabase/auth-timeout";
 import { createClient } from "@/lib/supabase/server";
@@ -9,15 +10,18 @@ import { createClient } from "@/lib/supabase/server";
  */
 export const dynamic = "force-dynamic";
 
-// Limite simples por instância: 1 exportação por minuto por usuário (evita cliques repetidos).
-// Não é um limite global entre instâncias; ver docs/EXPORTACAO_DADOS.md.
+// Limites: (1) global entre instâncias, no banco (bucket "export": 5 por hora por usuário, migration 24);
+// (2) por instância, 1 por minuto — vale sempre e cobre o caso de o limite global ainda não existir.
 const lastExport = new Map<string, number>();
 const MIN_INTERVAL_MS = 60_000;
 
+type Q = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> & {
+  order(column: string, opts: { ascending: boolean }): Q;
+  range(from: number, to: number): Q;
+};
 type Untyped = {
-  from(table: string): {
-    select(columns: string): { match(eq: Record<string, string>): { limit(n: number): PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> } };
-  };
+  from(table: string): { select(columns: string): { match(eq: Record<string, string>): Q } };
+  rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 };
 
 export async function GET() {
@@ -38,11 +42,21 @@ export async function GET() {
     return Response.json({ error: "too_many_requests", retry_after_seconds: wait }, { status: 429, headers: { "retry-after": String(wait), "cache-control": "no-store" } });
   }
   lastExport.set(user.id, now);
+  if (lastExport.size > 10_000) lastExport.clear();
 
   const db = supabase as unknown as Untyped;
+  // Limite global (todas as instâncias). Se a função ainda não existir no banco, segue só com o limite local.
+  const g = await db.rpc("auth_rate_check", { p_bucket: "export", p_keys: [`user:${createHash("sha256").update(`user|${user.id}`).digest("hex")}`] });
+  if (!g.error && g.data && (g.data as { allowed: boolean }).allowed === false) {
+    const wait = Math.max(60, (g.data as { retry_after: number }).retry_after);
+    return Response.json({ error: "too_many_requests", retry_after_seconds: wait }, { status: 429, headers: { "retry-after": String(wait), "cache-control": "no-store" } });
+  }
   const reader: ExportReader = {
     async read(q: ReadQuery) {
-      const { data, error } = await db.from(q.table).select(q.columns.join(",")).match(q.eq).limit(q.limit);
+      let query = db.from(q.table).select(q.columns.join(",")).match(q.eq);
+      for (const col of (q.order ?? "").split(",").filter(Boolean)) query = query.order(col, { ascending: true });
+      const from = q.offset ?? 0;
+      const { data, error } = await query.range(from, from + q.limit - 1);
       return error ? { rows: [], error: error.message } : { rows: (data ?? []) as Record<string, unknown>[] };
     },
     async signMedia(paths, ttlSeconds) {
@@ -67,6 +81,7 @@ export async function GET() {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "content-disposition": `attachment; filename="reelsflow-meus-dados-${day}.json"`,
+      "x-export-complete": String(file.meta.complete),
       "cache-control": "no-store, private",
       "x-content-type-options": "nosniff",
     },
