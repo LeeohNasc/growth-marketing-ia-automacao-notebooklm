@@ -331,7 +331,8 @@ async function handleFailure(
  * Reconciliação de estados incertos: consulta a plataforma pelo checkpoint.
  * publicado → published; não recebido → retry seguro; ainda processando/indeterminado →
  * nova consulta espaçada (`reconcileDelaySeconds`); sem confirmação depois de ~24 h
- * (`RECONCILE_MAX_ATTEMPTS` consultas) → revisão humana. Nunca reenvia às cegas.
+ * (`RECONCILE_MAX_ATTEMPTS` consultas) → revisão humana. Consulta com erro: permanente → revisão na hora;
+ * passageiro → mesmo limite de consultas. Nunca reenvia às cegas.
  */
 export async function reconcileUncertain(deps: Omit<PublishDeps, "leaseSeconds">, limit = 20, minAgeSeconds = 30): Promise<number> {
   const { db, log, workerId } = deps;
@@ -390,8 +391,22 @@ export async function reconcileUncertain(deps: Omit<PublishDeps, "leaseSeconds">
       }
     } catch (e) {
       state = "error";
-      await db.query(`update public.publication_jobs set ${release} where id = $1 and lease_owner = $2`, [j.id, workerId, attemptNo]);
-      log.warn("reconcile failed", { job_id: j.id, error: String(e) });
+      // Consulta que falha também tem limite: erro permanente (ex.: conector desligado, acesso revogado) vai
+      // direto para revisão humana; erro passageiro segue espaçado até RECONCILE_MAX_ATTEMPTS. Nunca reenvia às cegas.
+      const permanent = e instanceof ConnectorError && e.errorClass === "permanent";
+      if (permanent || attemptNo >= RECONCILE_MAX_ATTEMPTS) {
+        const reason = permanent ? "reconcile_failed" : "uncertain_unresolved";
+        await db.query(
+          `update public.publication_jobs set status = 'needs_review', review_reason = $4, ${release}
+            where id = $1 and lease_owner = $2`,
+          [j.id, workerId, attemptNo, reason],
+        );
+        await notify(db, j.workspace_id, [ctx.campaign?.created_by], "publication.needs_review", { job_id: j.id, reason });
+        log.warn("reconcile gave up", { job_id: j.id, check: attemptNo, reason, error: String(e) });
+      } else {
+        await db.query(`update public.publication_jobs set ${release} where id = $1 and lease_owner = $2`, [j.id, workerId, attemptNo]);
+        log.warn("reconcile failed", { job_id: j.id, check: attemptNo, error: String(e) });
+      }
     }
     await db.query("update public.publication_attempts set finished_at = now(), outcome = $2 where id = $1", [
       att.rows[0]!.id,

@@ -2119,8 +2119,20 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
       }
     } catch (e) {
       state = "error";
-      await db.query(`update public.publication_jobs set ${release} where id = $1 and lease_owner = $2`, [j.id, workerId, attemptNo]);
-      log.warn("reconcile failed", { job_id: j.id, error: String(e) });
+      const permanent = e instanceof ConnectorError && e.errorClass === "permanent";
+      if (permanent || attemptNo >= RECONCILE_MAX_ATTEMPTS) {
+        const reason = permanent ? "reconcile_failed" : "uncertain_unresolved";
+        await db.query(
+          `update public.publication_jobs set status = 'needs_review', review_reason = $4, ${release}
+            where id = $1 and lease_owner = $2`,
+          [j.id, workerId, attemptNo, reason]
+        );
+        await notify(db, j.workspace_id, [ctx.campaign?.created_by], "publication.needs_review", { job_id: j.id, reason });
+        log.warn("reconcile gave up", { job_id: j.id, check: attemptNo, reason, error: String(e) });
+      } else {
+        await db.query(`update public.publication_jobs set ${release} where id = $1 and lease_owner = $2`, [j.id, workerId, attemptNo]);
+        log.warn("reconcile failed", { job_id: j.id, check: attemptNo, error: String(e) });
+      }
     }
     await db.query("update public.publication_attempts set finished_at = now(), outcome = $2 where id = $1", [
       att.rows[0].id,
