@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SimulatedBadge } from "@/components/platform-label";
 import { TechDetails } from "@/components/tech-details";
 import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
@@ -14,6 +15,8 @@ export const metadata: Metadata = { title: "Resultados" };
 
 type Analytics = {
   published: number;
+  /** Publicações de contas simuladas no período: ficam fora de todos os números. */
+  simulated?: number;
   failed: number;
   delay_p50_s: number | null;
   delay_p95_s: number | null;
@@ -101,6 +104,12 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
           </Card>
         ))}
       </section>
+      {(a?.simulated ?? 0) > 0 && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <SimulatedBadge />
+          {a!.simulated === 1 ? "1 publicação de conta de teste não entra" : `${a!.simulated!.toLocaleString("pt-BR")} publicações de contas de teste não entram`} nestes números.
+        </p>
+      )}
       <TechDetails label="Indicadores técnicos">
         {techKpis.map((k) => (
           <span key={k.label}>
@@ -116,7 +125,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
           <Card className="lg:col-span-3">
             <CardHeader>
               <CardTitle>Publicações realizadas por dia</CardTitle>
-              <CardDescription>Pelo dia previsto, em {tz.replaceAll("_", " ")}. Passe o mouse ou use Tab para ver falhas e pendentes.</CardDescription>
+              <CardDescription>Pelo dia previsto, em {tz.replaceAll("_", " ")}. Passe o mouse sobre um dia para ver falhas e pendentes, ou abra a tabela abaixo.</CardDescription>
             </CardHeader>
             <CardContent>
               <DailyColumns days={series} />
@@ -156,7 +165,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
       )}
 
       <p className="text-xs text-muted-foreground">
-        Métricas das redes (visualizações, curtidas, alcance) não estão disponíveis: exigem permissões de insights da Meta e aprovação no App Review. Nada aqui é estimado.
+        Métricas das redes (visualizações, curtidas, alcance) ainda não estão disponíveis: a integração está em desenvolvimento. Nada aqui é estimado.
       </p>
     </div>
   );

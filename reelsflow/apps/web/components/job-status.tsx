@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 const TONE = {
   neutral: "bg-secondary text-secondary-foreground",
-  progress: "bg-primary/15 text-primary",
+  progress: "bg-primary/15 text-primary-on-tint",
   success: "bg-success/15 text-success",
   warning: "bg-warning/15 text-warning",
   danger: "bg-destructive/15 text-destructive",

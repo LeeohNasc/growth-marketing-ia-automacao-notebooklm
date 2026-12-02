@@ -52,7 +52,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
           <p className="text-sm text-muted-foreground">Crie uma campanha para gerar o calendário automaticamente.</p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border">
+        <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de campanhas">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>

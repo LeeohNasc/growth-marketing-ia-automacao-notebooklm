@@ -1,14 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { MOCK_BEHAVIORS } from "@reelsflow/connectors";
+import { MOCK_BEHAVIORS, simulatedAccountsEnabled } from "@reelsflow/connectors";
 import type { ActionState } from "@/lib/action-state";
 import type { Json } from "@/lib/database.types";
 import { planLimitMessage } from "@/lib/limits-messages";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
-const simulatedEnabled = () => process.env.ENABLE_SIMULATED_ACCOUNTS !== "false";
+const simulatedEnabled = () => simulatedAccountsEnabled(process.env.ENABLE_SIMULATED_ACCOUNTS);
 
 export async function createSimulatedAccountAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const slug = String(formData.get("slug"));

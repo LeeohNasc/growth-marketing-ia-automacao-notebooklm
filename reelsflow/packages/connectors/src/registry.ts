@@ -9,6 +9,19 @@ export const CONNECTOR_AVAILABILITY: Record<ConnectorPlatform, { available: bool
   youtube: { available: false, reason: "Bloqueado: projetos não verificados pelo Google têm uploads restritos a privado." },
 };
 
+/**
+ * Contas simuladas (plataforma "mock") só funcionam com ENABLE_SIMULATED_ACCOUNTS=true.
+ * Padrão DESLIGADO: sem a variável, nenhuma conta simulada é criada e nenhum post simulado é
+ * marcado como publicado. Use em desenvolvimento, testes e homologação; nunca em produção real.
+ */
+export function simulatedAccountsEnabled(value: string | undefined | null): boolean {
+  return value?.trim().toLowerCase() === "true";
+}
+
+/** Mensagem exibida quando um post de conta simulada encontra o recurso desligado. */
+export const SIMULATED_DISABLED_MESSAGE =
+  "Contas simuladas estão desativadas neste ambiente. O post não foi publicado em nenhuma rede.";
+
 export class ConnectorRegistry {
   private readonly map = new Map<ConnectorKey, PublishConnector>();
   register(c: PublishConnector) {
@@ -28,6 +41,10 @@ export class ConnectorRegistry {
         code: "zernio_not_configured",
         retryAfterSeconds: 900,
       });
+    }
+    if (account.platform === "mock" && !this.map.has("mock")) {
+      // Recurso de teste desligado: falha definitiva e clara, nunca "publicada" e nunca presa na fila.
+      throw new ConnectorError("permanent", SIMULATED_DISABLED_MESSAGE, { code: "simulated_disabled" });
     }
     return this.get(account.provider === "zernio" ? "zernio" : account.platform);
   }

@@ -24,7 +24,7 @@ export type EdgeEnv = {
   graphVersion?: string;
   /** Chave da Zernio (segredo da Edge Function). Sem ela, contas via Zernio aguardam na fila. */
   zernioApiKey?: string;
-  /** Simulador de publicação ligado (padrão: sim, enquanto não houver app Meta aprovado). */
+  /** Conector simulado: só com true explícito (padrão desligado). */
   simulatedAccounts?: boolean;
   /** Avisos por e-mail via Resend: só ativos com chave E remetente verificado. */
   resendApiKey?: string;
@@ -45,7 +45,7 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
   const connectors = new ConnectorRegistry()
     .register(new InstagramConnector(graph, { pollIntervalMs: 10_000, pollBudgetMs: 40_000 }))
     .register(new FacebookConnector(graph));
-  if (env.simulatedAccounts !== false) connectors.register(new MockConnector(new PgMockStore(db)));
+  if (env.simulatedAccounts === true) connectors.register(new MockConnector(new PgMockStore(db)));
   const zernio = env.zernioApiKey ? new ZernioClient({ apiKey: env.zernioApiKey }) : null;
   // Espera curta (limite de tempo da Edge Function); se a Zernio ainda estiver publicando,
   // o próximo tick (1 min) consulta o MESMO post, sem gastar tentativa.
