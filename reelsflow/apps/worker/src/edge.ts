@@ -24,7 +24,6 @@ export type EdgeEnv = {
   graphVersion?: string;
   /** Chave da Zernio (segredo da Edge Function). Sem ela, contas via Zernio aguardam na fila. */
   zernioApiKey?: string;
-  /** Simulador de publicação ligado (padrão: sim, enquanto não houver app Meta aprovado). */
   /** Conector simulado: só com true explícito (padrão desligado). */
   simulatedAccounts?: boolean;
   /** Avisos por e-mail via Resend: só ativos com chave E remetente verificado. */

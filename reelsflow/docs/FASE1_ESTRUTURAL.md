@@ -85,7 +85,7 @@ Local, com dados fictícios: Supabase local, app em `next start` e contas simula
 | Teste | Resultado |
 | --- | --- |
 | Typecheck e lint (5 pacotes) | Passou |
-| Unidade (`connectors` 71, `domain` 90; inclui 4 novos do registro) | 161/161 |
+| Unidade (`connectors` 73, `domain` 90; inclui 6 novos do registro) | 163/163 |
 | Banco: RLS e funções, incluindo analytics sem simuladas e a **comparação com a função anterior** | 129/129 |
 | Integração do worker, incluindo **2 novos com contas simuladas desligadas** | 128 passaram, 5 pulados (preexistentes: exigem o Supabase local configurado) |
 | E2E (`apps/web/e2e`, desktop e mobile), nas condições da CI | 72/72, nenhum pulado |
@@ -120,6 +120,30 @@ simulados aparecem em `simulated`.
   A mudança só troca a cor do texto de três classes.
 - O axe cobre só parte da WCAG; não houve teste com leitor de tela nem com usuários.
 
+## Revisão da migration 20
+
+| Item | Situação |
+| --- | --- |
+| O que faz | `create or replace` de `publication_analytics`: mesma assinatura e mesmo retorno (`jsonb`), com o campo novo `simulated` |
+| Dados existentes | Nenhuma tabela nem linha é alterada; só a leitura muda |
+| Segurança | Mantém `security definer`, `search_path = ''` e o teste de membro do workspace; permissões de execução iguais às de antes (só `authenticated` e `service_role`), conferidas no banco local |
+| Compatibilidade | Web antiga com a função nova: ignora o campo `simulated`. Web nova com a função antiga: o aviso não aparece. Funciona em qualquer ordem de deploy |
+| Desempenho | Um `left join` por chave primária. Workspace local com 10.270 publicações: 15–16 ms (antes 19–20 ms, com menos linhas somadas por excluir as simuladas) |
+| Bloqueio | Só o tempo de trocar a função; sem bloqueio de tabela |
+| Dependências | Nenhuma de conteúdo. Ordem: a produção tem 13 migrations e não tem a 19; um `supabase db push` aplicaria a 19 junto (e a 18 do PR #6, se já integrado). Por isso a aplicação deve ser feita migration a migration, com autorização |
+| Rollback | `docs/rollback/20261202000020_down.sql` restaura a função exatamente como na migration 5. Testado no banco local nos dois sentidos (desfaz e refaz), com as permissões preservadas |
+| Prova de que os dados reais não mudam | Teste diferencial (`supabase/tests/src/teams.test.ts`): resultado novo = resultado da função anterior só com os dados reais |
+
+## Processamento de publicações reais
+
+- `edge.ts` e `main.ts` só mudam o registro do conector **simulado**; Instagram, Facebook e Zernio são
+  registrados como antes. O pacote `worker.bundle.js` muda 5 linhas, todas sobre o simulado.
+- `forAccount` só ganhou um desvio para `platform === "mock"` sem o conector. Testes de unidade mostram que
+  Instagram e Facebook nativos e as contas via Zernio continuam nos próprios conectores, inclusive a espera
+  (sem falha) quando a Zernio não está configurada.
+- Os 126 testes de integração do worker que já existiam (publicação, novas tentativas, limite de taxa,
+  reconciliação, sem duplicar) passaram sem mudança.
+
 ## 6. Pendências e riscos
 
 - **Token provisório `--primary-on-tint`**: precisa ser substituído pelo token equivalente do design system
@@ -129,6 +153,13 @@ simulados aparecem em `simulated`.
 - **Textos de desenvolvedor na tela de Contas** ("App Review", "painel de desenvolvedores"): dependem da
   decisão sobre a conexão via Zernio.
 - Testes de acessibilidade automáticos cobrem só parte da WCAG; falta o teste manual com leitor de tela.
+- **Função de banco de contas simuladas:** `create_simulated_account` continua chamável pela API por um dono de
+  workspace, mesmo com o recurso desligado (a variável só desliga a interface e a ação do servidor). Impacto
+  baixo: o worker recusa os posts dessas contas com `simulated_disabled`, então nunca aparece um falso
+  "publicado". Bloquear também no banco exigiria uma configuração no banco e uma migration própria.
+- **Reconciliação (comportamento anterior a este PR):** quando a consulta à rede dá erro, o post "incerto"
+  ganha nova consulta com intervalo crescente, sem limite de tentativas. Com o simulado desligado, um post
+  simulado que já estivesse "incerto" ficaria nesse laço. Hoje a produção não tem nenhum post simulado.
 - O calendário de 7 colunas continua com rolagem interna entre 640 e 720 px (área rolável e focável).
 
 ## Arquivos alterados
