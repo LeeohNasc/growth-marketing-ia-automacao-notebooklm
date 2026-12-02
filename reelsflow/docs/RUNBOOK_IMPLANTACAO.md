@@ -4,14 +4,9 @@
 Diagnóstico somente leitura para antes/depois de cada passo de banco: `scripts/rc/diagnostico-producao.sql`.
 
 ## Gate A — Código
-1. Revisão final dos PRs (ordem): **#17 → #10 → #11 → #12 → #13 → #18 → #14 → #15 → #16**.
-   - #12 e #18 tocam `app/(auth)/actions.ts`; #10 e #12 tocam `e2e/public.spec.ts`; #14/#15/#16 são empilhados
-     (após cada merge, trocar a base do seguinte para `main` e atualizar a branch). Conflitos já resolvidos na branch
-     `claude/criaflow-integracao-rc` servem de referência (blocos só acrescentados).
-   - Após #12 + #18: o reenvio de confirmação deve passar pelo limitador (bucket `resend`), como na integração.
-2. CI verde em cada merge e na `main` final. Regenerar bundles se o domínio mudar (`node apps/worker/scripts/build-edge.mjs`,
-   `build-zernio-connect.mjs`) e conferir que não há diferença.
-3. Merge não implanta nada (Vercel sem integração Git; Edge Functions e migrations são manuais).
+Checklist completo, ordem, método de merge e prova de que merge não implanta: **`docs/GATE_A_INTEGRACAO.md`**.
+Resumo: #17 → #10 → #11 → #12 → #13 → #18 (empilhado no #12) → #14 → #15 → #16 → PR de docs; "Create a merge commit";
+9/9 sem conflito na simulação; CI verde na `main` após cada merge.
 
 ## Gate B — Banco (produção `mxeazufhstmdvpvhfjhw`)
 Pré-condições: Gate A concluído; janela combinada; `diagnostico-producao.sql` salvo como "antes".
