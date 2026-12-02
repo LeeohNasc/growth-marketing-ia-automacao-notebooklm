@@ -68,7 +68,7 @@ export const NAV_ITEMS: NavItem[] = [
       { path: "accounts", label: "Contas" },
       { path: "templates", label: "Padrões de publicação" },
       { path: "automations", label: "Automações" },
-      { path: "billing", label: "Assinatura" },
+      { path: "billing", label: "Plano e faturamento" },
     ],
   },
 ];
