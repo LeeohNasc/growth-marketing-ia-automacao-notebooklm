@@ -55,9 +55,9 @@ Nada é apagado nem desconectado. Acima do limite, só **novas** criações fica
 `workspace_entitlements()` devolve `over_limit` para a tela mostrar o que o cliente precisa ajustar.
 
 ## Testes
-`supabase/tests/src/billing-catalog.test.ts` (21): comportamento preservado, validação e imutabilidade de versões,
+`supabase/tests/src/billing-catalog.test.ts` (20): comportamento preservado, validação e imutabilidade de versões,
 grandfathering, auditoria, permissões (dono, leitor, de fora), quota dentro/no/acima do limite, 20 reservas
-simultâneas, retentativas, expiração, estorno, upgrade/downgrade, publicações e uploads ligados ao ledger,
+simultâneas, isolamento entre workspaces, retentativas, expiração, estorno, upgrade/downgrade, publicações e uploads ligados ao ledger,
 contas simultâneas. Suíte completa: banco 148/148, worker 128 + 5 skipped.
 
 Rollback: `docs/rollback/20261203000021_down.sql`. Validado em Postgres efêmero: schema após (todas as migrations

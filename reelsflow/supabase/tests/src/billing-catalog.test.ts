@@ -178,6 +178,17 @@ describe("quotas: reserva, consumo, estorno", () => {
     expect(await reserve(ws, "reports_exports_month", "r2")).toMatchObject({ ok: true });
   });
 
+  it("isolamento: a mesma chave em outro workspace é outra reserva; consumo de um não afeta o outro", async () => {
+    const u = await createUser({ email: uniqueEmail("quota-b") });
+    const other = (await createWorkspaceAs(u, "Quotas B")).id;
+    await q("update public.subscriptions set limits = '{\"ai_credits_month\": 1}' where workspace_id = $1", [other]);
+    expect(await reserve(other, "ai_credits_month", "a1", 1)).toMatchObject({ ok: true, idempotent: false, used: 1 });
+    expect(await reserve(other, "ai_credits_month", "zz", 1)).toMatchObject({ ok: false });
+    // o workspace original não foi tocado pelas reservas de "other"
+    const mine = Number((await q("select count(*) n from public.usage_ledger where workspace_id = $1 and idempotency_key = 'zz'", [ws]))[0]!.n);
+    expect(mine).toBe(0);
+  });
+
   it("20 reservas simultâneas não passam do limite (3)", async () => {
     const results = await Promise.all(Array.from({ length: 20 }, (_, i) => reserve(ws, "uploads_month", `c${i}`)));
     expect(results.filter((r) => r.ok).length).toBe(3);
