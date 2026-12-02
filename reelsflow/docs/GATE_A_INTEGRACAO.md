@@ -1,6 +1,6 @@
 # Gate A — Integração definitiva (checklist de merge)
 
-Preparado em 03/12/2026. **Nenhum merge foi feito.** Cada merge exige autorização explícita; o Gate A não autoriza
+Preparado em 03/12/2026; revisão final 02/12 23:50 UTC. **Nenhum merge foi feito.** Cada merge exige autorização explícita; o Gate A não autoriza
 B–G. Base: `main` = `739f82a`.
 
 ## 1. Merge não altera produção (comprovado)
@@ -32,7 +32,7 @@ Método: **"Create a merge commit"** em todos (foi o que se simulou; squash em P
 | 7 | #14 planos e quotas | 27093ce | main | — | trocar base do #15 para `main` |
 | 8 | #15 Stripe | 0cc1559 | #14 | #14 | trocar base do #16 para `main` |
 | 9 | #16 gestão da assinatura | 5e92322 | #15 | #15 | — |
-| 10 | este PR (docs do Gate A/RC, simulação) | — | main | todos acima | — |
+| 10 | #20 docs do Gate A/RC e simulação | (último commit do #20) | main | todos acima — sozinho não contém as migrations 21–24 que a simulação usa | — |
 
 **Simulação da sequência real** (merges `--no-ff` a partir da `main`, na ordem acima): **9/9 sem conflito**; bundles
 `worker.bundle.js` e `connect.bundle.js` regenerados depois = **idênticos** ao resultado dos merges automáticos. A branch
@@ -77,3 +77,31 @@ Ao final dos 9: `pnpm typecheck && pnpm lint && pnpm test && pnpm test:db` na `m
 ## 6. Reversão do Gate A
 Merges não implantam nada; reverter = `git revert -m 1 <merge>` em ordem inversa (16 → 17). Nenhum dado ou
 configuração de produção é tocado pelo Gate A.
+
+## 7. Verificação final (02/12, 23:50 UTC)
+**SHAs finais** (último commit de cada branch): #17 `71b972d` · #10 `a5c3c4e` · #11 `3bf4843` · #12 `1e7afb0` ·
+#13 `aa020b4` · #18 `be0b78e` · #14 `27093ce` · #15 `0cc1559` · #16 `5e92322` · #20 (este) · `main` `739f82a`.
+
+**CI (workflow `verify`, push e pull_request no último commit):** #10, #11, #13–#20 verdes. #12: run de push verde
+(2m39s); o run de pull_request travou no passo `apt-get install ffmpeg` (infraestrutura do runner, sem relação com o
+código — o mesmo commit passou no run de push), foi cancelado e reexecutado.
+
+**Sequência real simulada** (`--no-ff` a partir da `main`, ordem da §2, incluindo o #20 no fim): 10/10 sem conflito;
+árvore final `efeb2dd` **idêntica** à da branch de integração #19, onde rodou a bateria da §4; rebuild dos bundles sem
+diferença.
+
+**Empilhamentos:** #14 ⊂ #15 ⊂ #16 e #12 ⊂ #18 (ancestralidade confirmada). Após o merge da base, trocar a base do PR
+seguinte para `main` antes de mesclá-lo (`PATCH /pulls/{n}` com `base=main`) e esperar o CI.
+
+## 8. Riscos remanescentes do Gate A
+| Risco | Probabilidade | Mitigação |
+|---|---|---|
+| CI instável por infraestrutura (apt) | baixa | reexecutar o job; não é critério de código |
+| Merge feito com "Squash" nos empilhados | média se não orientado | usar "Create a merge commit" (simulado); squash força rebase dos seguintes |
+| Deploy manual por terceiros após o merge (`vercel --prod`, `functions deploy`) | baixa | fora do Gate A; Gates C/D exigem autorização |
+| Código novo na `main` sem migrations aplicadas | nenhum efeito até deploy | web publicada antes do Gate B: limitador libera (falha aberta); telas de cobrança ficam indisponíveis sem segredos |
+
+## 9. Rollback do Gate A
+Nada em produção muda. Para desfazer na `main`: `git revert -m 1 <merge>` na ordem inversa (#20 → #16 → #15 → #14 →
+#18 → #13 → #12 → #11 → #10 → #17), por PR de reversão com CI verde. Branches originais são mantidas
+(`delete_branch_on_merge = false`) para reabrir se necessário.
