@@ -388,6 +388,31 @@ describe("webhook: ativação somente pelo servidor", () => {
     expect((await sub(a.ws)).plan).toBe("starter");
   });
 
+  it("o MESMO evento entregue 5 vezes ao mesmo tempo: processado uma vez, plano aplicado uma vez", async () => {
+    const a = await newWs("Simultâneo");
+    const { subId } = await buy(stripe, a, "tbusiness");
+    const e = event("customer.subscription.created", { id: subId });
+    const outs = await Promise.all(Array.from({ length: 5 }, () => deliver(stripe, e)));
+    const ok = outs.filter((o) => o.http === 200 && o.result !== "duplicate");
+    expect(ok).toHaveLength(1);
+    expect(outs.every((o) => o.http === 200 || o.http === 409)).toBe(true); // 409 = em andamento: a Stripe reenvia
+    expect((await pool.query("select attempts, status from public.billing_events where event_id = $1", [e.id])).rows[0]).toEqual({ attempts: 1, status: "processed" });
+    const audits = (await pool.query("select count(*)::int n from public.audit_logs where workspace_id = $1 and action = 'billing.plan_changed'", [a.ws])).rows[0].n;
+    expect(audits).toBe(1);
+    expect((await sub(a.ws)).plan).toBe("tbusiness");
+  });
+
+  it("eventos DIFERENTES da mesma assinatura ao mesmo tempo: estado final consistente", async () => {
+    const a = await newWs("Corrida");
+    const { subId } = await buy(stripe, a, "tpro");
+    const evs = ["customer.subscription.created", "invoice.paid", "customer.subscription.updated", "checkout.session.completed"].map((t) =>
+      event(t, t.startsWith("invoice") ? { id: "in_c", parent: { subscription_details: { subscription: subId } } } : t.startsWith("checkout") ? { id: "cs_x", subscription: subId } : { id: subId }),
+    );
+    const outs = await Promise.all(evs.map((e) => deliver(stripe, e)));
+    expect(outs.every((o) => o.http === 200)).toBe(true);
+    expect(await sub(a.ws)).toMatchObject({ plan: "tpro", provider_status: "active", stripe_subscription_id: subId });
+  });
+
   it("falha temporária: 500 para a Stripe reenviar; o reenvio conclui", async () => {
     const a = await newWs("Retry");
     const { subId } = await buy(stripe, a, "tpro");
