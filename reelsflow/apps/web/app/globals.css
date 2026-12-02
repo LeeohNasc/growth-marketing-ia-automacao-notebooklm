@@ -13,6 +13,9 @@
   --popover-foreground: #16171a;
   --primary: #c93a2f;
   --primary-foreground: #ffffff;
+  /* PROVISÓRIO (Fase 1, WCAG): texto na cor da marca sobre o fundo tingido dela (selos). 4,95:1 ou mais.
+     Não é a identidade definitiva: sai quando o design system da nova marca for aprovado. */
+  --primary-on-tint: #a8302a;
   --secondary: #f1f1f3;
   --secondary-foreground: #16171a;
   --muted: #f1f1f3;
@@ -41,6 +44,7 @@
   --popover-foreground: #f4f4f5;
   --primary: #ff5a4e;
   --primary-foreground: #160806;
+  --primary-on-tint: #ff5a4e; /* = --primary no escuro: já passa (4,6–5,3:1) */
   --secondary: #222328;
   --secondary-foreground: #f4f4f5;
   --muted: #1d1e22;
@@ -67,6 +71,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-on-tint: var(--primary-on-tint);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);

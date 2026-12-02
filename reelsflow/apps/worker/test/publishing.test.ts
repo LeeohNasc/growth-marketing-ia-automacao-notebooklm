@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type pg from "pg";
-import { ConnectorRegistry, MockConnector } from "@reelsflow/connectors";
+import { ConnectorRegistry, MockConnector, SIMULATED_DISABLED_MESSAGE } from "@reelsflow/connectors";
 import { makeDb } from "./db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { silentLogger } from "../src/log";
@@ -422,5 +422,40 @@ describe("automações", () => {
     expect(c.status).toBe("completed");
     expect(c.summary).toEqual({ published: 1 });
     expect((await q("select 1 from public.notifications where type = 'campaign.completed' and payload->>'campaign_id' = $1", [camp])).length).toBe(1);
+  });
+});
+
+describe("contas simuladas desligadas (ENABLE_SIMULATED_ACCOUNTS ausente)", () => {
+  // Worker sem o conector simulado: é o que main.ts/edge.ts montam quando a variável não é "true".
+  const depsNoSim: WorkerDeps = { ...deps, connectors: new ConnectorRegistry() };
+  const runNoSim = () => tick(depsNoSim, opts("w-nosim"), { lastMaintenance: Date.now() });
+
+  it("publicação já agendada em conta simulada: falha definitiva e clara, nada publicado, sem novas tentativas", async () => {
+    const acc = await account("success");
+    const id = await job({ account: acc });
+    await runNoSim();
+    const j = await jobRow(id);
+    expect(j.status).toBe("failed_permanent");
+    expect(j.last_error_message).toBe(SIMULATED_DISABLED_MESSAGE);
+    expect(j.attempt_count).toBe(1);
+    // nenhum efeito externo: nenhum post simulado, nenhuma publicação externa registrada
+    expect(await remotePosts(acc)).toBe(0);
+    expect((await q("select 1 from public.external_publications where job_id = $1", [id])).length).toBe(0);
+    const att = await q<{ outcome: string; error_code: string | null }>("select outcome, error_code from public.publication_attempts where job_id = $1", [id]);
+    expect(att).toHaveLength(1);
+    expect(att[0]!.error_code).toBe("simulated_disabled");
+    // outro ciclo não tenta de novo
+    await makeDue(id);
+    await runNoSim();
+    expect((await jobRow(id)).attempt_count).toBe(1);
+  });
+
+  it("publicação agendada para o futuro em conta simulada: continua agendada até o horário", async () => {
+    const acc = await account("success");
+    const id = await job({ account: acc, at: new Date(Date.now() + 3600_000).toISOString() });
+    await runNoSim();
+    const j = await jobRow(id);
+    expect(j.status).toBe("scheduled");
+    expect(j.attempt_count).toBe(0);
   });
 });

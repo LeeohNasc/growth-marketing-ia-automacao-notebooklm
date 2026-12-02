@@ -73,6 +73,7 @@ formulário de criação some.
 | Regiões roláveis sem foco | `tabIndex=0`, `role="region"` e rótulo em fila, histórico, campanhas, biblioteca e calendário |
 | Sem `h1` em Escolher contas (erro) e na criação de workspace | `h1` nas duas |
 | Contraste de sucesso e alerta no tema claro (3,8–4,4:1) | `--success #166534` e `--warning #92400e` no claro (5,1:1 ou mais, também sobre o fundo tingido) |
+| Contraste do selo na cor da marca (`bg-primary/15 text-primary`, 3,7–4,1:1 no claro) | Token **provisório** `--primary-on-tint` (`#a8302a` no claro, 4,95:1 ou mais; no escuro igual a `--primary`) em selos, "Em andamento" e números de etapa. A cor da marca (`--primary`) não muda |
 
 Texto corrigido por estar desatualizado: o rodapé do analytics citava o "App Review" da Meta; agora diz que a
 integração de métricas está em desenvolvimento.
@@ -85,16 +86,44 @@ Local, com dados fictícios: Supabase local, app em `next start` e contas simula
 | --- | --- |
 | Typecheck e lint (5 pacotes) | Passou |
 | Unidade (`connectors` 71, `domain` 90; inclui 4 novos do registro) | 161/161 |
-| Banco (RLS e funções; inclui analytics sem simuladas) | 128/128 |
-| Integração do worker | 126 passaram, 5 pulados (preexistentes: exigem o Supabase local configurado) |
-| axe WCAG 2.2 AA + rolagem lateral: 29 rotas × 5 larguras (1440, 1280, 834, 390, 320) × 2 temas = 290 páginas | Ver seção 6 |
+| Banco: RLS e funções, incluindo analytics sem simuladas e a **comparação com a função anterior** | 129/129 |
+| Integração do worker, incluindo **2 novos com contas simuladas desligadas** | 128 passaram, 5 pulados (preexistentes: exigem o Supabase local configurado) |
+| E2E (`apps/web/e2e`, desktop e mobile), nas condições da CI | 72/72, nenhum pulado |
+| E2E de renderização do Card Editorial (fora da CI) | 33/33 |
+| axe WCAG 2.2 AA + rolagem lateral, bateria completa: 29 rotas × 5 larguras (1440, 1280, 834, 390, 320) × 2 temas = 290 páginas | Antes: 50 violações e 10 páginas com rolagem. Depois: 5 violações (todas do selo da marca) e 0 páginas com rolagem |
+| axe depois do token do selo: 29 rotas × 2 larguras (1440, 390) × 2 temas = 116 páginas | **0 violações**, 0 páginas com rolagem, 0 erros |
 | Teclado: Tab em 5 telas × 2 temas (388 focos) | Todos com indicador visível; primeiro foco = "Pular para o conteúdo" |
-| Contas simuladas: sem a variável / com `true` | Formulário oculto / visível; 50 selos na fila, 96 no calendário; analytics avisa 31 posts de teste fora dos números |
+| Contas simuladas no app: sem a variável / com `true` | Formulário oculto / visível; 50 selos na fila, 96 no calendário; analytics avisa 31 posts de teste fora dos números |
+| Comparação visual com a main (1440 px, escuro: biblioteca, calendário, analytics, Início) | Sem regressão de layout; Início ganhou os primeiros passos e a atividade recente não vaza mais |
+
+### Worker com contas simuladas desligadas (teste de integração)
+
+- Publicação **já vencida** em conta simulada: vira `failed_permanent` na 1ª tentativa, com a mensagem clara e o
+  código `simulated_disabled`. Não cria post simulado nem publicação externa, e outro ciclo não tenta de novo.
+- Publicação **agendada para o futuro**: continua `scheduled`, sem tentativa, até o horário dela. Nesse
+  horário, segue o caso anterior.
+
+### Analytics: só o simulado sai, o real fica idêntico
+
+Teste diferencial no mesmo banco. Num workspace com 2 contas reais e 1 simulada (vários status, atrasos,
+tentativas e motivos de falha), o resultado da nova função, sem o campo `simulated`, é **idêntico** ao da
+função anterior (copiada literalmente da migration 5) depois de remover só os posts simulados. Os 4 posts
+simulados aparecem em `simulated`.
+
+### Limitações
+
+- No primeiro rodar local, a E2E deu 4 falhas ("login com Auth indisponível" e "callback da Meta 503", em
+  desktop e mobile). A causa era o ambiente: o build local apontava para o Supabase local, que estava no ar, e
+  esses testes pressupõem o Supabase inacessível. Com o build igual ao da CI
+  (`NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:9`), os 72 passaram.
+- A bateria completa de 290 páginas rodou antes do token do selo; depois dele rodou a versão de 116 páginas.
+  A mudança só troca a cor do texto de três classes.
+- O axe cobre só parte da WCAG; não houve teste com leitor de tela nem com usuários.
 
 ## 6. Pendências e riscos
 
-- **Contraste do selo padrão** (`bg-primary/15 text-primary`, 4,06:1 no tema claro, em Configurações). Usa a
-  cor da marca; a correção fica para o design system, depois da decisão sobre a CriaFlow.
+- **Token provisório `--primary-on-tint`**: precisa ser substituído pelo token equivalente do design system
+  da nova marca, quando ela for aprovada.
 - **Reenvio do e-mail de confirmação** na tela "Verifique seu e-mail": não implementado. Mexe no envio de
   e-mails do Auth em produção e pede uma decisão própria.
 - **Textos de desenvolvedor na tela de Contas** ("App Review", "painel de desenvolvedores"): dependem da
@@ -108,8 +137,9 @@ Local, com dados fictícios: Supabase local, app em `next start` e contas simula
   `apps/worker/src/edge.ts`, `apps/worker/src/main.ts`, `supabase/functions/worker-tick/index.ts`,
   `worker.bundle.js` (regenerado; 5 linhas mudam).
 - Banco: `supabase/migrations/20261202000020_analytics_exclude_simulated.sql` (nova),
-  `supabase/tests/src/teams.test.ts`.
-- Web: `components/platform-label.tsx` (novo), `components/job-sheet.tsx`, `components/ui/input.tsx`,
+  `supabase/tests/src/teams.test.ts`; worker: `apps/worker/test/publishing.test.ts`.
+- Web: `components/platform-label.tsx` (novo), `components/job-sheet.tsx`, `components/job-status.tsx`,
+  `components/ui/input.tsx`, `components/ui/badge.tsx`, `create/quick/quick-publish.tsx`,
   `app/globals.css`, `app/page.tsx`, `app/onboarding/page.tsx` e as telas de `w/[workspace]`: overview,
   accounts, accounts/connect, analytics, calendar, campaigns, campaigns/new, create/quick, history, library,
   notifications e queue.

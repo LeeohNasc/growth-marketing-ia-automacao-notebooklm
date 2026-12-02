@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DENIED, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, uniqueEmail } from "./helpers";
 
@@ -176,5 +177,69 @@ describe("analytics interno", () => {
 
     await expectPgError(asUser(outsider, (db) => db.query("select public.publication_analytics($1, now() - interval '1 day', now())", [ws])), DENIED);
     await expectPgError(asUser(o, (db) => db.query("select public.publication_analytics($1, now(), now() - interval '1 day')", [ws])), ["22023"]);
+  });
+});
+
+describe("analytics: só os dados simulados saem; os reais ficam idênticos", () => {
+  it("nova função com dados mistos = função anterior (migration 5) com só os dados reais", async () => {
+    // Função anterior, copiada literalmente da migration 5 com outro nome: referência para a comparação.
+    const src = readFileSync(new URL("../../migrations/20261119000005_teams_limits_analytics.sql", import.meta.url), "utf8");
+    const start = src.indexOf("create or replace function public.publication_analytics(");
+    const end = src.indexOf("end $$;", start) + "end $$;".length;
+    await pool.query(src.slice(start, end).replace("public.publication_analytics(", "public.publication_analytics_v1_ref("));
+    await pool.query("grant execute on function public.publication_analytics_v1_ref(uuid, timestamptz, timestamptz) to authenticated");
+
+    const o = await createUser({ email: uniqueEmail("an-diff") });
+    const ws = (await createWorkspaceAs(o, "Analytics diff")).id;
+    const acc = async (platform: string, ext: string, name: string) =>
+      (await pool.query("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,$2,$3,$4) returning id", [ws, platform, ext, name])).rows[0].id as string;
+    const ig = await acc("instagram", "ig-1", "Conta IG");
+    const fb = await acc("facebook", "fb-1", "Conta FB");
+    const sim = await acc("mock", "sim-1", "Conta de teste");
+    const mk = async (account: string, status: string, offsetH: number, delayS: number | null, attempts = 1, errClass: string | null = null) => {
+      const at = new Date(Date.now() - offsetH * 3600_000);
+      const id = (
+        await pool.query(
+          `insert into public.publication_jobs (workspace_id, social_account_id, local_date, local_time, timezone, scheduled_at, status, published_at, attempt_count, last_error_class)
+           values ($1,$2,current_date,'09:00','UTC',$3,'draft',$4,$5,$6) returning id`,
+          [ws, account, at, delayS === null ? null : new Date(at.getTime() + delayS * 1000), attempts, errClass],
+        )
+      ).rows[0].id;
+      await pool.query("alter table public.publication_jobs disable trigger publication_jobs_guard_status");
+      await pool.query("update public.publication_jobs set status = $2 where id = $1", [id, status]);
+      await pool.query("alter table public.publication_jobs enable trigger publication_jobs_guard_status");
+      return id as string;
+    };
+    // dados reais: vários status, atrasos, tentativas e motivos de falha
+    await mk(ig, "published", 50, 12);
+    await mk(ig, "published", 30, 40, 2);
+    await mk(fb, "published", 20, 95, 3);
+    await mk(fb, "failed_permanent", 10, null, 6, "permanent");
+    await mk(ig, "failed_permanent", 8, null, 2, "auth");
+    await mk(ig, "needs_review", 4, null);
+    await mk(fb, "scheduled", -6, null);
+    // dados simulados no mesmo período, inclusive no mesmo dia dos reais
+    await mk(sim, "published", 50, 1);
+    await mk(sim, "published", 30, 2);
+    await mk(sim, "failed_permanent", 10, null, 1, "permanent");
+    await mk(sim, "scheduled", -6, null);
+
+    const range = [ws, new Date(Date.now() - 7 * 86400_000).toISOString(), new Date(Date.now() + 86400_000).toISOString()];
+    const call = (fn: string) => asUser(o, async (db) => (await db.query(`select public.${fn}($1, $2, $3) as a`, range)).rows[0].a);
+
+    const nova = await call("publication_analytics");
+    expect(nova.simulated).toBe(4);
+
+    // remove só os dados simulados e roda a função ANTERIOR: tem de dar exatamente o mesmo resultado
+    await pool.query("delete from public.publication_jobs where social_account_id = $1", [sim]);
+    const anteriorSoReais = await call("publication_analytics_v1_ref");
+    const { simulated, ...novaSemCampoNovo } = nova;
+    expect(simulated).toBe(4);
+    expect(novaSemCampoNovo).toEqual(anteriorSoReais);
+    // e os números reais conferem com os dados inseridos
+    expect(anteriorSoReais).toMatchObject({ published: 3, failed: 2 });
+    expect(anteriorSoReais.by_account.map((a: { account: string }) => a.account).sort()).toEqual(["Conta FB", "Conta IG"]);
+
+    await pool.query("drop function public.publication_analytics_v1_ref(uuid, timestamptz, timestamptz)");
   });
 });

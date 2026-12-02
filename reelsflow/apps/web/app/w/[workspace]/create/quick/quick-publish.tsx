@@ -19,7 +19,7 @@ export type QuickAccount = { id: string; name: string; platform: string; usernam
 
 const step = "grid gap-3 rounded-xl border bg-card p-4";
 const stepTitle = "flex items-center gap-2 font-medium";
-const num = "grid size-6 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary";
+const num = "grid size-6 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary-on-tint";
 
 /**
  * Publicação rápida em UMA tela: 1. Vídeo · 2. Personalizar · 3. Quando · 4. Revisar e agendar.
