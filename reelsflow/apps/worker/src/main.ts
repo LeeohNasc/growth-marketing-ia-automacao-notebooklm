@@ -1,5 +1,5 @@
 import pg from "pg";
-import { ConnectorRegistry, MockConnector } from "@reelsflow/connectors";
+import { ConnectorRegistry, MockConnector, simulatedAccountsEnabled } from "@reelsflow/connectors";
 import { FacebookConnector, GraphClient, InstagramConnector, TokenCipher, ZernioClient, ZernioConnector } from "@reelsflow/connectors/server";
 import { PgCredentialProvider } from "./publishing/credentials";
 import { PgMockStore } from "./publishing/store";
@@ -14,10 +14,9 @@ const db = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.WORK
 const storage = new SupabaseStorage(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 const controller = new AbortController();
 const graph = new GraphClient({ version: process.env.META_GRAPH_VERSION });
-const connectors = new ConnectorRegistry()
-  .register(new MockConnector(new PgMockStore(db)))
-  .register(new InstagramConnector(graph))
-  .register(new FacebookConnector(graph));
+const connectors = new ConnectorRegistry().register(new InstagramConnector(graph)).register(new FacebookConnector(graph));
+// Contas simuladas: só com ENABLE_SIMULATED_ACCOUNTS=true (padrão desligado).
+if (simulatedAccountsEnabled(process.env.ENABLE_SIMULATED_ACCOUNTS)) connectors.register(new MockConnector(new PgMockStore(db)));
 // Zernio: só com ZERNIO_API_KEY (somente servidor). Sem ela, contas via Zernio aguardam na fila.
 const zernio = process.env.ZERNIO_API_KEY ? ZernioClient.fromEnv() : null;
 if (zernio) connectors.register(new ZernioConnector(zernio));

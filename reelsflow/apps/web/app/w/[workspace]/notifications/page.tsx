@@ -59,7 +59,8 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         <ul className="divide-y rounded-xl border bg-card">
           {items!.map((n) => (
             <li key={n.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-              <span className={cn("size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-primary")} aria-label={n.read_at ? "lida" : "não lida"} />
+              <span className={cn("size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-primary")} aria-hidden="true" />
+              <span className="sr-only">{n.read_at ? "Lida: " : "Não lida: "}</span>
               <span className="flex-1">
                 {TYPE_LABELS[n.type] ?? n.type}
                 {n.email_status && EMAIL_NOTE[n.email_status] && <span className="ml-2 text-xs text-muted-foreground">· {EMAIL_NOTE[n.email_status]}</span>}

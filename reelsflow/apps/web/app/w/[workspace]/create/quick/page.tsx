@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
 import { can } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
@@ -54,7 +56,20 @@ export default async function QuickPublishPage({ params, searchParams }: { param
       {!canEdit ? (
         <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para agendar.</Alert>
       ) : accs.length === 0 ? (
-        <Alert variant="warning">Conecte uma conta em Configurações → Contas para agendar publicações.</Alert>
+        <div className="grid gap-3 rounded-xl border border-dashed p-6">
+          <h2 className="font-semibold">Nenhuma conta conectada ainda</h2>
+          <p className="text-sm text-muted-foreground">
+            Para agendar, este workspace precisa de pelo menos uma rede social conectada. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do ReelsFlow. Enquanto isso, você pode enviar os vídeos para a biblioteca.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <Link href={`/w/${slug}/accounts`}>Ver contas</Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/w/${slug}/library?enviar=1`}>Enviar vídeos</Link>
+            </Button>
+          </div>
+        </div>
       ) : (
         <QuickPublish
           slug={slug}

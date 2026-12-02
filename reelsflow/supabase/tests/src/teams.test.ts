@@ -136,17 +136,18 @@ describe("limites de plano (provisórios)", () => {
 });
 
 describe("analytics interno", () => {
-  it("taxas, atrasos, por dia e por conta — somente membros", async () => {
+  it("taxas, atrasos, por dia e por conta — sem contas simuladas — somente membros", async () => {
     const o = await createUser({ email: uniqueEmail("an") });
     const outsider = await createUser({ email: uniqueEmail("an-x") });
     const ws = (await createWorkspaceAs(o, "Analytics")).id;
-    const acc = (await pool.query("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'mock','a1','Conta A') returning id", [ws])).rows[0].id;
-    const mk = async (status: string, offsetH: number, delayS: number | null, attempts = 1) => {
+    const acc = (await pool.query("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'instagram','a1','Conta A') returning id", [ws])).rows[0].id;
+    const sim = (await pool.query("insert into public.social_accounts (workspace_id, platform, external_account_id, display_name) values ($1,'mock','s1','Conta de teste') returning id", [ws])).rows[0].id;
+    const mk = async (status: string, offsetH: number, delayS: number | null, attempts = 1, account = acc) => {
       const at = new Date(Date.now() - offsetH * 3600_000);
       await pool.query(
         `insert into public.publication_jobs (workspace_id, social_account_id, local_date, local_time, timezone, scheduled_at, status, published_at, attempt_count, last_error_class)
          values ($1,$2,current_date,'09:00','UTC',$3,'draft',$4,$5,$6)`,
-        [ws, acc, at, delayS === null ? null : new Date(at.getTime() + delayS * 1000), attempts, status === "failed_permanent" ? "permanent" : null],
+        [ws, account, at, delayS === null ? null : new Date(at.getTime() + delayS * 1000), attempts, status === "failed_permanent" ? "permanent" : null],
       );
       // força o status final ignorando a máquina de estados (dado de teste)
       await pool.query("alter table public.publication_jobs disable trigger publication_jobs_guard_status");
@@ -158,11 +159,15 @@ describe("analytics interno", () => {
     await mk("published", 2, 50, 3);
     await mk("failed_permanent", 5, null);
     await mk("scheduled", -5, null);
+    // conta simulada: fica fora de todos os números e é contada à parte
+    await mk("published", 3, 5, 1, sim);
+    await mk("failed_permanent", 4, null, 1, sim);
 
     const r = await asUser(o, async (db) =>
       (await db.query("select public.publication_analytics($1, now() - interval '7 days', now() + interval '1 day') as a", [ws])).rows[0].a,
     );
-    expect(r).toMatchObject({ published: 3, failed: 1, delay_p50_s: 30 });
+    expect(r).toMatchObject({ published: 3, failed: 1, delay_p50_s: 30, simulated: 2 });
+    expect(r.by_account).toHaveLength(1);
     expect(r.delay_p95_s).toBeCloseTo(48, 0);
     expect(r.first_attempt_rate).toBeCloseTo(0.6667, 3);
     expect(r.by_account[0]).toMatchObject({ account: "Conta A", published: 3, failed: 1, total: 5 });

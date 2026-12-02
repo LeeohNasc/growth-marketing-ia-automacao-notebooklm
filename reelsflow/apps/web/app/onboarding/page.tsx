@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DEFAULT_TIMEZONE } from "@reelsflow/domain";
 import { Logo } from "@/components/logo";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { getProfile, listMyWorkspaces, requireUser } from "@/lib/session";
 import { OnboardingForm } from "./onboarding-form";
 
 export const metadata: Metadata = { title: "Criar workspace" };
 
-const STEPS = ["Criar workspace", "Enviar vídeos", "Conectar redes sociais"];
+// Mesmos passos da lista "Primeiros passos" do Início, onde o usuário continua depois de criar o workspace.
+const STEPS = ["Criar workspace", "Conectar uma rede", "Enviar um vídeo", "Agendar a primeira publicação"];
 
 export default async function OnboardingPage() {
   const user = await requireUser();
@@ -29,7 +30,7 @@ export default async function OnboardingPage() {
           {first && (
             <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Etapas">
               {STEPS.map((s, i) => (
-                <li key={s} className={i === 0 ? "font-medium text-primary" : undefined}>
+                <li key={s} className={i === 0 ? "font-medium text-primary" : undefined} aria-current={i === 0 ? "step" : undefined}>
                   {i + 1}. {s}
                 </li>
               ))}
@@ -37,9 +38,9 @@ export default async function OnboardingPage() {
           )}
           <Card>
             <CardHeader>
-              <CardTitle className="text-xl">{first ? "Bem-vindo ao ReelsFlow" : "Novo workspace"}</CardTitle>
+              <h1 className="text-xl font-semibold leading-none tracking-tight">{first ? "Bem-vindo ao ReelsFlow" : "Novo workspace"}</h1>
               <CardDescription>
-                O workspace reúne vídeos, campanhas e contas conectadas. Dados de workspaces diferentes nunca se misturam.
+                O workspace reúne vídeos, campanhas e contas conectadas. Dados de workspaces diferentes nunca se misturam. Depois de criá-lo, os próximos passos aparecem na tela Início.
               </CardDescription>
             </CardHeader>
             <CardContent>

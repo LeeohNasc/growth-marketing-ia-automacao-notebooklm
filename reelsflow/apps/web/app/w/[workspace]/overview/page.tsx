@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { PlatformLabel } from "@/components/platform-label";
 import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
-import { CalendarClock, CheckCircle2, Film, Megaphone, SquarePen, TriangleAlert, Users } from "lucide-react";
-import { SOCIAL_PLATFORM_LABELS, can, type JobStatus, type SocialPlatform } from "@reelsflow/domain";
+import { CalendarClock, CheckCircle2, Circle, Film, Megaphone, SquarePen, TriangleAlert, Users } from "lucide-react";
+import { can, type JobStatus } from "@reelsflow/domain";
 import { JobStatusBadge } from "@/components/job-status";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +32,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
   const today = Temporal.Now.plainDateISO(tz);
   const weekEnd = today.add({ days: 7 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
 
-  const [videos, scheduled, published, problems, campaigns, accounts, needsReauth, review, next, weekJobs, notes, lastSeen] = await Promise.all([
+  const [videos, scheduled, published, problems, campaigns, accounts, needsReauth, review, next, weekJobs, notes, lastSeen, realAccounts, anyMedia, anyJob] = await Promise.all([
     supabase.from("media_assets").select("id", head).eq("workspace_id", ws).eq("status", "ready").is("deleted_at", null),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).in("status", ["scheduled", "queued"]),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).eq("status", "published"),
@@ -44,6 +45,10 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
     supabase.from("publication_jobs").select("scheduled_at").eq("workspace_id", ws).in("status", ["scheduled", "queued", "published"]).gte("scheduled_at", today.toZonedDateTime({ timeZone: tz }).toInstant().toString()).lt("scheduled_at", weekEnd),
     supabase.from("notifications").select("id, type, created_at, payload").eq("workspace_id", ws).eq("user_id", user.id).order("created_at", { ascending: false }).limit(6),
     supabase.rpc("worker_last_seen"),
+    // Primeiros passos: só contas reais contam como "rede conectada" (simuladas são de teste).
+    supabase.from("social_accounts").select("id", head).eq("workspace_id", ws).neq("platform", "mock").neq("status", "disconnected"),
+    supabase.from("media_assets").select("id", head).eq("workspace_id", ws).is("deleted_at", null),
+    supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).neq("status", "cancelled"),
   ]);
 
   const nextJob = next.items[0];
@@ -56,6 +61,25 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
   const week = Array.from({ length: 7 }, (_, i) => today.add({ days: i }));
   const max = Math.max(1, ...perDay.values());
   const workerStale = (scheduled.count ?? 0) > 0 && isStale(lastSeen.data);
+
+  const steps = [
+    { done: true, title: "Criar o workspace", hint: `${workspace.name} está pronto.`, href: null, cta: null },
+    {
+      done: (realAccounts.count ?? 0) > 0,
+      title: "Conectar uma rede social",
+      hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do ReelsFlow; enquanto isso, você pode enviar vídeos e montar rascunhos.",
+      href: "accounts",
+      cta: "Ver contas",
+    },
+    { done: (anyMedia.count ?? 0) > 0, title: "Enviar um vídeo", hint: "Arraste um ou vários arquivos para a biblioteca.", href: "library?enviar=1", cta: "Enviar vídeos" },
+    { done: (anyJob.count ?? 0) > 0, title: "Agendar a primeira publicação", hint: "Sem conta conectada, ela fica salva como rascunho.", href: "create/quick", cta: "Criar publicação" },
+    { done: (published.count ?? 0) > 0, title: "Acompanhar o resultado", hint: "O status de cada publicação aparece no calendário e no histórico.", href: "calendar", cta: "Abrir calendário" },
+  ];
+  const doneCount = steps.filter((x) => x.done).length;
+  const setupIncomplete = doneCount < steps.length;
+  // Workspace sem nada ainda: no lugar de seis indicadores zerados, só os primeiros passos.
+  const brandNew = (anyMedia.count ?? 0) === 0 && (anyJob.count ?? 0) === 0 && (accounts.count ?? 0) === 0;
+  const nextStep = steps.find((x) => !x.done);
 
   const kpis = [
     { label: "Vídeos prontos", value: videos.count ?? 0, icon: Film, href: "library" },
@@ -111,6 +135,45 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
         )}
       </div>
 
+      {setupIncomplete && (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold leading-none tracking-tight">Primeiros passos</h2>
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {doneCount} de {steps.length} concluídos
+            </span>
+          </CardHeader>
+          <CardContent className="grid gap-1">
+            <div className="mb-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Progresso dos primeiros passos">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+            </div>
+            <ol className="grid divide-y">
+              {steps.map((st, i) => {
+                const current = st === nextStep;
+                return (
+                  <li key={st.title} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3 py-3 sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] sm:items-center">
+                    {st.done ? <CheckCircle2 className="size-5 text-success" aria-hidden /> : <Circle className={current ? "size-5 text-primary" : "size-5 text-muted-foreground"} aria-hidden />}
+                    <div className="min-w-0">
+                      <p className={st.done ? "font-medium text-muted-foreground" : "font-medium"}>
+                        <span className="sr-only">{st.done ? "Concluído: " : `Passo ${i + 1}, pendente: `}</span>
+                        {st.title}
+                      </p>
+                      {!st.done && <p className="text-sm text-muted-foreground">{st.hint}</p>}
+                    </div>
+                    {!st.done && st.href && st.cta && (
+                      <Button asChild size="sm" variant={current ? "default" : "outline"} className="col-start-2 w-fit sm:col-start-auto">
+                        <Link href={`/w/${slug}/${st.href}`}>{st.cta}</Link>
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </CardContent>
+        </Card>
+      )}
+
+      {!brandNew && (
       <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {kpis.map(({ label, value, icon: Icon, href }) => (
           <Link key={label} href={`/w/${slug}/${href}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -125,9 +188,10 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
           </Link>
         ))}
       </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle>Próxima publicação</CardTitle>
           </CardHeader>
@@ -136,9 +200,9 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="text-lg font-semibold tabular-nums">{fmt.format(new Date(nextJob.scheduled_at))}</span>
                 <span className="min-w-0 flex-1 truncate">{nextJob.media ?? "—"}</span>
-                <span className="text-muted-foreground">
+                <span className="flex items-center gap-1 text-muted-foreground">
                   {nextJob.account}
-                  {nextJob.platform ? ` · ${SOCIAL_PLATFORM_LABELS[nextJob.platform as SocialPlatform]}` : ""}
+                  {nextJob.platform && <PlatformLabel platform={nextJob.platform} />}
                 </span>
                 <JobStatusBadge status={nextJob.status as JobStatus} />
               </div>
@@ -179,7 +243,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Atividade recente</CardTitle>
           </CardHeader>
@@ -189,8 +253,8 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
             ) : (
               <ul className="grid gap-2 text-sm">
                 {notes.data!.map((n) => (
-                  <li key={n.id} className="flex justify-between gap-2">
-                    <span className="truncate">{NOTIFICATION_LABELS[n.type] ?? n.type}</span>
+                  <li key={n.id} className="flex min-w-0 justify-between gap-2">
+                    <span className="min-w-0 truncate">{NOTIFICATION_LABELS[n.type] ?? n.type}</span>
                     <time className="shrink-0 text-xs text-muted-foreground" dateTime={n.created_at}>
                       {fmt.format(new Date(n.created_at))}
                     </time>

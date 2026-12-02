@@ -234,13 +234,13 @@ export function LibraryView(props: Props) {
       {items.length === 0 ? (
         <EmptyState slug={slug} canEdit={canEdit} filtered={Boolean(filters.q || filters.status || filters.collection || filters.trash)} />
       ) : filters.view === "list" ? (
-        <div className="overflow-x-auto rounded-xl border">
+        <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de vídeos">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>
                 {canEdit && (
                   <th className="w-10 px-3 py-2">
-                    <input type="checkbox" aria-label="Selecionar todos" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))} className="size-4 accent-[var(--primary)]" />
+                    <input type="checkbox" aria-label="Selecionar todos" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))} className="size-6 accent-[var(--primary)]" />
                   </th>
                 )}
                 <th className="px-3 py-2 font-medium">Vídeo</th>
@@ -258,7 +258,7 @@ export function LibraryView(props: Props) {
                 <tr key={item.id} className={cn("hover:bg-accent/40", selected.has(item.id) && "bg-primary/5")}>
                   {canEdit && (
                     <td className="px-3 py-2">
-                      <input type="checkbox" aria-label={`Selecionar ${item.name}`} checked={selected.has(item.id)} onChange={() => toggle(item.id)} className="size-4 accent-[var(--primary)]" />
+                      <input type="checkbox" aria-label={`Selecionar ${item.name}`} checked={selected.has(item.id)} onChange={() => toggle(item.id)} className="size-6 accent-[var(--primary)]" />
                     </td>
                   )}
                   <td className="px-3 py-2">
@@ -299,7 +299,8 @@ export function LibraryView(props: Props) {
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
             {items.map((item, idx) => (
               <li key={item.id} className={cn("group relative overflow-hidden rounded-xl border bg-card", selected.has(item.id) && "ring-2 ring-primary")}>
-                <button type="button" onClick={() => setOpenId(item.id)} className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Abrir ${item.name}`}>
+                <button type="button" onClick={() => setOpenId(item.id)} className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="sr-only">Abrir </span>
                   <div className="relative aspect-[9/16] bg-muted">
                     <Thumb item={item} className="absolute inset-0 h-full w-full" />
                     {item.duration_ms != null && (
@@ -327,7 +328,7 @@ export function LibraryView(props: Props) {
                     aria-label={`Selecionar ${item.name}`}
                     checked={selected.has(item.id)}
                     onChange={() => toggle(item.id)}
-                    className={cn("absolute right-2 top-2 size-5 accent-[var(--primary)] transition-opacity", selected.size ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100")}
+                    className={cn("absolute right-2 top-2 size-6 accent-[var(--primary)] transition-opacity", selected.size ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100")}
                   />
                 )}
                 {manual && canEdit && (

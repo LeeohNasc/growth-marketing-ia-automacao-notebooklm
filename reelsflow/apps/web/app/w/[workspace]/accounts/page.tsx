@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CONNECTOR_AVAILABILITY } from "@reelsflow/connectors";
+import { CONNECTOR_AVAILABILITY, simulatedAccountsEnabled } from "@reelsflow/connectors";
 import { can, SOCIAL_PLATFORM_LABELS, type SocialPlatform } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const notice = sp.meta ? NOTICES[sp.meta] : undefined;
   const igNotice = sp.ig ? IG_NOTICES[sp.ig] : undefined;
   const canManage = can(role, "editWorkspaceSettings");
-  const simulated = process.env.ENABLE_SIMULATED_ACCOUNTS !== "false";
+  const simulated = simulatedAccountsEnabled(process.env.ENABLE_SIMULATED_ACCOUNTS);
 
   return (
     <div className="mx-auto grid max-w-4xl gap-6">

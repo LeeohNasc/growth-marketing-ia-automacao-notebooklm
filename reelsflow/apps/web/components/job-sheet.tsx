@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
+import { PlatformLabel } from "@/components/platform-label";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, Loader2, Pin } from "lucide-react";
-import { EDITABLE_STATUSES, LAYER_LABELS, SOCIAL_PLATFORM_LABELS, type JobStatus, type Layer, type SocialPlatform } from "@reelsflow/domain";
+import { EDITABLE_STATUSES, LAYER_LABELS, type JobStatus, type Layer } from "@reelsflow/domain";
 import {
   cancelJobsAction,
   confirmPublishedAction,
@@ -95,7 +96,7 @@ function JobBody({ slug, d, canEdit, displayTz, onChanged }: { slug: string; d: 
         <div className="grid content-start gap-1">
           <span className="font-medium">{d.mediaName ?? "Vídeo removido"}</span>
           <span className="text-muted-foreground">
-            {d.accountName ?? "Conta removida"} {d.platform && `· ${SOCIAL_PLATFORM_LABELS[d.platform as SocialPlatform]}`}
+            {d.accountName ?? "Conta removida"} {d.platform && <PlatformLabel platform={d.platform} />}
           </span>
           {d.campaignId && (
             <Link href={`/w/${slug}/campaigns/${d.campaignId}`} className="text-primary hover:underline">
@@ -129,7 +130,7 @@ function JobBody({ slug, d, canEdit, displayTz, onChanged }: { slug: string; d: 
           Abrir publicação <ExternalLink className="size-3.5" />
         </a>
       )}
-      {d.platform === "mock" && <p className="text-xs text-warning">Conta simulada: o link não leva a uma publicação real.</p>}
+      {d.platform === "mock" && <p className="text-xs text-warning">Conta de teste: nada foi publicado em redes reais e o link não leva a uma publicação. Não conta nos resultados.</p>}
 
       {(d.lastErrorClass || d.reviewReason) && (
         <div className="rounded-md border border-warning/40 bg-warning/10 p-3">

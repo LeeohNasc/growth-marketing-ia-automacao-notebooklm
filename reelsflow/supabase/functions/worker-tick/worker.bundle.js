@@ -87,6 +87,7 @@ var MockConnector = class {
 };
 
 // ../../packages/connectors/src/registry.ts
+var SIMULATED_DISABLED_MESSAGE = "Contas simuladas est\xE3o desativadas neste ambiente. O post n\xE3o foi publicado em nenhuma rede.";
 var ConnectorRegistry = class {
   map = /* @__PURE__ */ new Map();
   register(c) {
@@ -105,6 +106,9 @@ var ConnectorRegistry = class {
         code: "zernio_not_configured",
         retryAfterSeconds: 900
       });
+    }
+    if (account.platform === "mock" && !this.map.has("mock")) {
+      throw new ConnectorError("permanent", SIMULATED_DISABLED_MESSAGE, { code: "simulated_disabled" });
     }
     return this.get(account.provider === "zernio" ? "zernio" : account.platform);
   }
@@ -2933,7 +2937,7 @@ async function runEdgeTick(env, postgres, invocationId) {
   const storage = new SupabaseStorage(env.supabaseUrl, env.serviceRoleKey);
   const graph = new GraphClient({ version: env.graphVersion });
   const connectors = new ConnectorRegistry().register(new InstagramConnector(graph, { pollIntervalMs: 1e4, pollBudgetMs: 4e4 })).register(new FacebookConnector(graph));
-  if (env.simulatedAccounts !== false) connectors.register(new MockConnector(new PgMockStore(db)));
+  if (env.simulatedAccounts === true) connectors.register(new MockConnector(new PgMockStore(db)));
   const zernio = env.zernioApiKey ? new ZernioClient({ apiKey: env.zernioApiKey }) : null;
   if (zernio) connectors.register(new ZernioConnector(zernio, { pollBudgetMs: 4e4, pollIntervalMs: 1e4 }));
   let cipher = null;

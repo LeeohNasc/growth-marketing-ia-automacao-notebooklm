@@ -80,7 +80,8 @@ Deno.serve(async (req) => {
     serviceRoleKey: serviceKey?.key ?? "",
     tokenEncryptionKey: Deno.env.get("TOKEN_ENCRYPTION_KEY") || undefined,
     graphVersion: Deno.env.get("META_GRAPH_VERSION") || undefined,
-    simulatedAccounts: Deno.env.get("ENABLE_SIMULATED_ACCOUNTS") !== "false",
+    // Contas simuladas: padrão DESLIGADO; só com ENABLE_SIMULATED_ACCOUNTS=true (testes/homologação).
+    simulatedAccounts: (Deno.env.get("ENABLE_SIMULATED_ACCOUNTS") ?? "").trim().toLowerCase() === "true",
     // Segredo da Edge Function (Supabase → Edge Functions → Secrets). Nunca no código nem no navegador.
     zernioApiKey: Deno.env.get("ZERNIO_API_KEY") || undefined,
     // Avisos por e-mail (opcionais): sem estes segredos, os avisos ficam só dentro do sistema.

@@ -15,8 +15,8 @@ function niceMax(n: number) {
 
 /**
  * Publicações realizadas por dia: série única (uma cor), colunas finas com
- * cantos de 4px no topo e 2px de espaço entre elas; tooltip ao passar o mouse
- * ou focar pelo teclado; tabela equivalente abaixo.
+ * cantos de 4px no topo e 2px de espaço entre elas; detalhe ao passar o mouse;
+ * para teclado e leitor de tela, a tabela equivalente abaixo (alvos de 24 px não cabem em 30 colunas).
  */
 export function DailyColumns({ days }: { days: Day[] }) {
   const [active, setActive] = useState<number | null>(null);
@@ -36,25 +36,18 @@ export function DailyColumns({ days }: { days: Day[] }) {
           {ticks.map((t) => (
             <div key={t} className="absolute inset-x-0 border-t border-border/60" style={{ top: `${100 - (t / max) * 100}%` }} aria-hidden />
           ))}
-          <ol className="absolute inset-0 flex items-end gap-0.5" aria-label="Publicações realizadas por dia">
+          {/* Só visual (mouse): os mesmos números estão na tabela "Ver tabela" abaixo, acessível por teclado e leitor de tela. */}
+          <ol className="absolute inset-0 flex items-end gap-0.5" aria-hidden="true">
             {days.map((d, i) => (
               <li key={d.day} className="relative flex h-full flex-1 items-end justify-center">
-                <button
-                  type="button"
-                  className="flex h-full w-full items-end justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onMouseEnter={() => setActive(i)}
-                  onMouseLeave={() => setActive(null)}
-                  onFocus={() => setActive(i)}
-                  onBlur={() => setActive(null)}
-                  aria-label={`${fmtDay(d.day)}: ${d.published} publicadas, ${d.failed} falhas, ${d.other} pendentes ou em revisão`}
-                >
+                <div className="flex h-full w-full items-end justify-center" onMouseEnter={() => setActive(i)} onMouseLeave={() => setActive(null)}>
                   <span
                     className={cn("w-full max-w-6 rounded-t bg-chart-1 transition-opacity", active !== null && active !== i && "opacity-50")}
                     style={{ height: `${(d.published / max) * 100}%`, minHeight: d.published ? 2 : 0 }}
                   />
-                </button>
+                </div>
                 {active === i && (
-                  <div role="tooltip" className="pointer-events-none absolute bottom-full z-10 mb-2 w-max rounded-md border bg-popover px-3 py-2 text-xs shadow-lg">
+                  <div className="pointer-events-none absolute bottom-full z-10 mb-2 w-max rounded-md border bg-popover px-3 py-2 text-xs shadow-lg">
                     <p className="font-medium">{fmtDay(d.day)}</p>
                     <p>
                       <span className="mr-1.5 inline-block size-2 rounded-sm bg-chart-1 align-middle" />

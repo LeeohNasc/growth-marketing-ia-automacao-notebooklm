@@ -1,8 +1,9 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PlatformLabel } from "@/components/platform-label";
 import { useState, useTransition } from "react";
 import { Pause, Play } from "lucide-react";
-import { EDITABLE_STATUSES, SOCIAL_PLATFORM_LABELS, type JobStatus, type SocialPlatform } from "@reelsflow/domain";
+import { EDITABLE_STATUSES, type JobStatus } from "@reelsflow/domain";
 import { JobSheet } from "@/components/job-sheet";
 import { JobStatusBadge } from "@/components/job-status";
 import { Alert } from "@/components/ui/alert";
@@ -117,7 +118,7 @@ export function QueueView(p: Props) {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de publicações">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-muted/50 text-left text-muted-foreground">
             <tr>
@@ -164,7 +165,7 @@ export function QueueView(p: Props) {
                   <td className="max-w-48 truncate px-3 py-2">{j.media ?? "—"}</td>
                   <td className="px-3 py-2">
                     {j.account ?? "—"}
-                    {j.platform && <span className="block text-xs text-muted-foreground">{SOCIAL_PLATFORM_LABELS[j.platform as SocialPlatform]}</span>}
+                    {j.platform && <PlatformLabel platform={j.platform} className="block w-fit text-xs text-muted-foreground" />}
                   </td>
                   <td className="max-w-40 truncate px-3 py-2">{j.campaign ?? "—"}</td>
                   <td className="px-3 py-2">

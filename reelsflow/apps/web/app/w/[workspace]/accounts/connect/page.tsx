@@ -20,6 +20,7 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   if (error || !pending || pending.workspace_id !== workspace.id) {
     return (
       <div className="mx-auto grid max-w-2xl gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Escolher contas</h1>
         <Alert variant="destructive">A sessão de conexão expirou ou é inválida. Inicie a conexão novamente.</Alert>
         <Link href={`/w/${slug}/accounts`} className="text-sm text-primary hover:underline">
           ← Contas Conectadas

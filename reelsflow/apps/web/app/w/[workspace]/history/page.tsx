@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PlatformLabel } from "@/components/platform-label";
 import Link from "next/link";
 import { SOCIAL_PLATFORM_LABELS, type JobStatus, type SocialPlatform } from "@reelsflow/domain";
 import { JobStatusBadge } from "@/components/job-status";
@@ -35,12 +36,12 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
           <p className="text-sm text-muted-foreground">O que já saiu e o que não foi possível publicar. O registro continua aqui mesmo se o vídeo for excluído.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <form action={`/w/${slug}/history`} className="flex items-center gap-2">
+          <form action={`/w/${slug}/history`} className="flex min-w-0 max-w-full items-center gap-2">
             {sp.show && <input type="hidden" name="show" value={sp.show} />}
             <label htmlFor="account" className="text-sm text-muted-foreground">
               Conta
             </label>
-            <select id="account" name="account" defaultValue={account ?? ""} className="h-9 rounded-md border border-input bg-transparent px-2 text-sm">
+            <select id="account" name="account" defaultValue={account ?? ""} className="h-9 w-36 min-w-0 max-w-full rounded-md border border-input bg-transparent px-2 text-sm sm:w-auto">
               <option value="">Todas</option>
               {(accounts ?? []).map((a) => (
                 <option key={a.id} value={a.id}>
@@ -65,7 +66,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
           ))}
         </div>
       </div>
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Histórico de publicações">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-muted/50 text-left text-muted-foreground">
             <tr>
@@ -92,7 +93,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
                   <td className="max-w-56 truncate px-3 py-2">{j.media ?? "Vídeo removido"}</td>
                   <td className="px-3 py-2">
                     {j.account ?? "—"}
-                    {j.platform && <span className="block text-xs text-muted-foreground">{SOCIAL_PLATFORM_LABELS[j.platform as SocialPlatform]}</span>}
+                    {j.platform && <PlatformLabel platform={j.platform} className="block w-fit text-xs text-muted-foreground" />}
                   </td>
                   <td className="px-3 py-2">
                     <JobStatusBadge status={j.status as JobStatus} />

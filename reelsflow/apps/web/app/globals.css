@@ -21,8 +21,8 @@
   --accent-foreground: #16171a;
   --destructive: #c81e1e;
   --destructive-foreground: #ffffff;
-  --success: #15803d;
-  --warning: #b45309;
+  --success: #166534; /* WCAG: 5,2:1 ou mais também sobre o fundo tingido (era #15803d, 3,8–4,1:1) */
+  --warning: #92400e; /* WCAG: 5,1:1 ou mais também sobre o fundo tingido (era #b45309, 3,8–4,1:1) */
   --border: #e4e4e7;
   --input: #d9d9de;
   --ring: #c93a2f;
@@ -126,4 +126,23 @@
 }
 .scrollbar-rf::-webkit-scrollbar-thumb:hover {
   background: var(--primary);
+}
+
+/*
+ * Responsividade estrutural (Fase 1): grades de página de uma coluna nunca ficam mais largas que a tela.
+ * Sem isto, a coluna implícita ("auto") cresce até o conteúdo mínimo do filho mais largo (um select com
+ * nome longo, uma linha sem quebra) e cria rolagem lateral em 320–390 px. `:where` = especificidade zero
+ * e a camada base fica abaixo dos utilitários: qualquer grid-cols-* explícito continua valendo.
+ */
+/* Em @layer base: abaixo da camada de utilitários do Tailwind 4, para que grid-cols-* sempre vença. */
+@layer base {
+  :where(#conteudo) {
+    min-width: 0;
+  }
+  :where(#conteudo .grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :where(#conteudo .grid > *) {
+    min-width: 0;
+  }
 }

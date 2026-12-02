@@ -87,7 +87,7 @@ export function CampaignWizard(props: {
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium">Publicar em</legend>
             {props.accounts.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhuma conta conectada. Conecte uma conta (ou crie uma conta simulada para testes) em Contas Conectadas.</p>
+              <p className="text-sm text-muted-foreground">Nenhuma conta conectada. Conecte uma rede em Contas para montar a campanha.</p>
             ) : (
               <ul className="grid gap-2">
                 {props.accounts.map((a) => (

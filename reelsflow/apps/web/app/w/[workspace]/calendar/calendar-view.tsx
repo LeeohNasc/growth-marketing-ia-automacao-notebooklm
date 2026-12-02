@@ -1,9 +1,10 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PlatformLabel } from "@/components/platform-label";
 import { useMemo, useState, useTransition } from "react";
 import { Temporal } from "temporal-polyfill";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { EDITABLE_STATUSES, JOB_STATUS_LABELS, JOB_STATUS_TONE, SOCIAL_PLATFORM_LABELS, type JobStatus, type SocialPlatform } from "@reelsflow/domain";
+import { EDITABLE_STATUSES, JOB_STATUS_LABELS, JOB_STATUS_TONE, type JobStatus } from "@reelsflow/domain";
 import { rescheduleJobAction } from "@/app/w/[workspace]/queue/actions";
 import { JobSheet } from "@/components/job-sheet";
 import { STATUS_DOT } from "@/components/job-status";
@@ -114,7 +115,6 @@ export function CalendarView(p: Props) {
         onDragEnd={() => setDragId(null)}
         onClick={() => setOpenId(j.id)}
         title={`${j.time} · ${j.media ?? "—"} · ${j.account ?? "—"} · ${JOB_STATUS_LABELS[j.status]}`}
-        aria-label={`${j.time}, ${j.media ?? "vídeo"}, ${j.account ?? "conta"}, ${JOB_STATUS_LABELS[j.status]}`}
         className={cn(
           "flex w-full items-center gap-1.5 rounded-md border bg-card px-1.5 py-1 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           draggable && "cursor-grab active:cursor-grabbing",
@@ -122,6 +122,8 @@ export function CalendarView(p: Props) {
         )}
       >
         <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[JOB_STATUS_TONE[j.status]])} aria-hidden />
+        {/* Nome acessível = texto visível + situação (antes um aria-label que não batia com o texto exibido). */}
+        <span className="sr-only">{JOB_STATUS_LABELS[j.status]}: </span>
         {!compact &&
           (j.thumbUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- URL assinada temporária
@@ -131,11 +133,19 @@ export function CalendarView(p: Props) {
           ))}
         <span className="min-w-0 flex-1">
           <span className="font-medium tabular-nums">{j.time}</span> <span className="truncate">{j.media ?? "—"}</span>
-          {!compact && <span className="block truncate text-muted-foreground">{j.account}{j.platform ? ` · ${SOCIAL_PLATFORM_LABELS[j.platform as SocialPlatform]}` : ""}</span>}
+          {!compact && (
+            <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+              <span className="truncate">{j.account}</span>
+              {j.platform && <PlatformLabel platform={j.platform} className="shrink-0" />}
+            </span>
+          )}
         </span>
       </button>
     );
   };
+
+  // Agenda do celular: só os dias do período (sem os de fora do mês) que têm publicações.
+  const agendaDays = days.filter((d) => byDate.has(d.toString()) && !(p.view === "month" && d.month !== anchor.month));
 
   const dayCell = (d: Temporal.PlainDate, opts: { maxItems?: number; compact?: boolean; minH: string }) => {
     const key = d.toString();
@@ -238,8 +248,24 @@ export function CalendarView(p: Props) {
         {pending ? <span className="text-muted-foreground">Salvando…</span> : msg && <span className={msg.ok ? "text-success" : "text-destructive"}>{msg.text}</span>}
       </p>
 
+      {/* Celular: mês e semana viram agenda (lista por dia); a grade de 7 colunas não cabe em 390 px. */}
+      {(p.view === "month" || p.view === "week") && (
+        <div className="grid gap-4 sm:hidden">
+          {agendaDays.length === 0 && <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nenhuma publicação neste período.</p>}
+          {agendaDays.map((d) => (
+            <section key={d.toString()} className="grid gap-2">
+              <h3 className="text-sm font-medium">
+                {new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`))}
+                {d.toString() === p.today && <span className="ml-2 text-xs font-normal text-primary">hoje</span>}
+              </h3>
+              <div className="grid gap-1">{byDate.get(d.toString())!.map((j) => chip(j))}</div>
+            </section>
+          ))}
+        </div>
+      )}
+
       {p.view === "month" && (
-        <div className="overflow-x-auto">
+        <div className="hidden overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="Calendário do mês">
           <div className="grid min-w-[720px] grid-cols-7 border-l border-t">
             {WEEK.map((w) => (
               <div key={w} className="border-b border-r bg-muted/40 px-2 py-1 text-xs font-medium text-muted-foreground">
@@ -252,7 +278,7 @@ export function CalendarView(p: Props) {
       )}
 
       {p.view === "week" && (
-        <div className="overflow-x-auto">
+        <div className="hidden overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="Calendário da semana">
           <div className="grid min-w-[840px] grid-cols-7 border-l border-t">
             {days.map((d, i) => (
               <div key={d.toString()} className="border-b border-r bg-muted/40 px-2 py-1 text-xs font-medium text-muted-foreground">
