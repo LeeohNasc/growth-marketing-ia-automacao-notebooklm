@@ -2,7 +2,7 @@
 
 Branch `claude/reelsflow-nav-homolog` = linha de produção (`1e9cb05`) + conjunto A (`796291f`, código idêntico a
 `2b60181`) + suíte de testes (`4baff13`). Conjunto B **ausente**. Prévia protegida em gru1:
-`dpl_3Gt1Fn4Qdtj52C42yQGcQCqUENtT` (`reelsflow-npowcekzu-leeohnasc.vercel.app`), sem domínio de produção.
+`dpl_3Gt1Fn4Qdtj52C42yQGcQCqUENtT` (deploy removido em 01/12/2026 — ver REGISTRO_EXCLUSAO_PREVIAS_ETAPA3.md) (`reelsflow-npowcekzu-leeohnasc.vercel.app`), sem domínio de produção.
 
 ## Testes
 | Suíte | Resultado |
@@ -34,7 +34,7 @@ carregamento; em gru1 essas páginas ficaram rápidas o bastante para o esquelet
 
 ## Ajuste: conjunto A sem os 5 esqueletos — commit `12d1009`
 Removidos os 5 `loading.tsx` e o componente `page-skeleton` (sem uso). Demais otimizações preservadas; conjunto B
-ausente. Prévia protegida em gru1: `dpl_FJonTcvBEpRhbeubZzcVWDQH1NpK` (`reelsflow-9cw7yulix-leeohnasc.vercel.app`).
+ausente. Prévia protegida em gru1: `dpl_FJonTcvBEpRhbeubZzcVWDQH1NpK` (deploy removido em 01/12/2026 — ver REGISTRO_EXCLUSAO_PREVIAS_ETAPA3.md) (`reelsflow-9cw7yulix-leeohnasc.vercel.app`).
 
 Testes: lint, typecheck (5 pacotes), build ok · unitários 147/147 · e2e 64/64 · `security.cjs` 0 falhas
 (getUser +2 s: revogada → redirecionamento após 2.044 ms sem dados; válida → dados após 2.258 ms) ·
