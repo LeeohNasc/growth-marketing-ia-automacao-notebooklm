@@ -73,3 +73,26 @@ reconciliação de evento perdido, período de teste, preço desativado depois d
 sandbox em 21/11; refazer com as rotas novas antes da homologação.
 
 Rollback da 22: `docs/rollback/20261203000022_down.sql`.
+
+## Gestão da assinatura (PR D/E)
+| Ação | Como | Quem |
+|---|---|---|
+| Mudar de plano ou periodicidade | Portal da Stripe, fluxo `subscription_update` da assinatura vigente | owner/admin |
+| Forma de pagamento, faturas | Portal da Stripe | owner/admin |
+| Cancelar no fim do período / reativar | `POST /api/billing/subscription` → `cancel_at_period_end` na Stripe → relê e aplica | owner/admin |
+| Últimas faturas | lista no servidor (`invoices.list` do cliente do workspace) com link hospedado | owner/admin |
+
+IDs da Stripe vêm de `billing_manage_context` (migration 23), que confere owner/admin no banco.
+Política de troca (configurada pelo `scripts/stripe-portal-setup.mjs`, **sujeita a aprovação**): subir cobra a diferença
+proporcional na hora; descer ou encurtar a periodicidade fica para o fim do período; cancelamento no fim do período.
+Depois de qualquer troca, o webhook relê a assinatura e aplica plano e versão; acima do novo limite nada é apagado
+(`over_limit` na tela, com atalhos para Contas e Equipe).
+
+### Evidências
+- `billing-stripe.test.ts`: 31/31 (inclui portal, cancelar/reativar, permissões, Stripe fora, upgrade+downgrade
+  pelo portal com contas acima do limite, faturas isoladas por workspace).
+- Ponta a ponta local (`apps/web/test-homolog/billing`): 20/20 — escolha de plano, voltar do checkout, compra,
+  "Confirmando pagamento…" até o webhook assinado chegar, plano ativo com renovação e limites, fatura, portal no
+  fluxo de troca, cancelar e reativar, axe 0 violações (claro e escuro), 390 e 320 px sem rolagem lateral.
+- **Não testado:** portal e checkout reais da Stripe (sem chave de teste neste ambiente); `stripe-portal-setup.mjs`
+  não foi executado.
