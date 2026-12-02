@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Download } from "lucide-react";
 import { DEFAULT_TIMEZONE } from "@reelsflow/domain";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -44,6 +45,23 @@ export default async function AccountPage() {
           <CardContent>
             <Button asChild variant="outline">
               <Link href="/reset-password">Alterar senha</Link>
+            </Button>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Exportar meus dados</CardTitle>
+            <CardDescription>
+              Baixe um arquivo (JSON) com seu perfil, suas participações e todo o conteúdo dos workspaces em que você é
+              dono: contas conectadas, vídeos, campanhas, publicações e links. Os links dos vídeos valem por 24 horas.
+              Tokens de acesso às redes sociais não são incluídos.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline">
+              <a href="/account/export" download>
+                <Download aria-hidden="true" /> Baixar meus dados
+              </a>
             </Button>
           </CardContent>
         </Card>
