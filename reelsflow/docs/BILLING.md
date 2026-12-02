@@ -57,7 +57,7 @@ Webhook: `<SITE>/api/billing/webhook` com `checkout.session.completed|expired|as
 ## Testes
 | Suíte | Resultado |
 |---|---|
-| `supabase/tests/src/billing-stripe.test.ts` (Postgres real + Stripe falsa) | 26/26 |
+| `supabase/tests/src/billing-stripe.test.ts` (Postgres real + Stripe falsa) | 28/28 |
 | banco completo | 174/174 · worker 128 + 5 skipped |
 | E2E (rotas sem configuração: CSRF, login, 503, 401, 404) | 75 passed, 3 skipped (só desktop) |
 
@@ -67,7 +67,7 @@ plano com checkout aberto, ativação só pelo webhook, pendente/expirado/cancel
 fora de ordem, renovação, falha de pagamento, carência, cancelamento, evento antigo não reativa, 500 + reenvio,
 falha de banco, segunda assinatura, preço fora do catálogo, cliente desconhecido, metadados de outro workspace,
 livemode, legado não rebaixado, assinatura do webhook (corpo alterado, segredo errado, ausente, reformatado, antiga),
-reconciliação de evento perdido, período de teste, preço desativado depois da compra, cancelamento acima do limite.
+reconciliação de evento perdido, mesmo evento entregue 5× ao mesmo tempo (processado uma vez), eventos diferentes simultâneos, período de teste, preço desativado depois da compra, cancelamento acima do limite.
 
 **Não testado nesta rodada:** Stripe real (sandbox) — sem chave de teste neste ambiente. A v1 equivalente passou em
 sandbox em 21/11; refazer com as rotas novas antes da homologação.
