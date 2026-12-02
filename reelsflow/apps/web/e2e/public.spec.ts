@@ -122,3 +122,12 @@ test.describe("login indisponível", () => {
     }
   });
 });
+
+test.describe("exportação de dados (LGPD)", () => {
+  test("sem sessão: não entrega dados e manda para o login", async ({ request }) => {
+    const res = await request.get("/account/export", { maxRedirects: 0 });
+    expect([302, 303, 307]).toContain(res.status());
+    expect(res.headers()["location"] ?? "").toContain("/login");
+    expect(res.headers()["content-disposition"]).toBeUndefined();
+  });
+});
