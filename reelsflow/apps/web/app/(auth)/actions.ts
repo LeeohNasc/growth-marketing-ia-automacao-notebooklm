@@ -78,6 +78,9 @@ export async function resendConfirmationAction(_prev: ActionState, formData: For
   const values = formValues(formData, ["email"]);
   const parsed = forgotPasswordSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  // Reenvio também passa pelo limite (bucket "resend"; igual exista ou não a conta).
+  const rate = await checkAuthRate("resend", parsed.data.email);
+  if (!rate.allowed) return { message: rateLimitedMessage(rate.retryAfter), values };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resend({
