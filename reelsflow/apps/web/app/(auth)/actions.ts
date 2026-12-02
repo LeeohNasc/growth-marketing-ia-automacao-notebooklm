@@ -4,6 +4,7 @@ import { fieldErrors, forgotPasswordSchema, safeRedirectPath, signInSchema, sign
 import { formValues, type ActionState } from "@/lib/action-state";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { siteUrl } from "@/lib/env";
+import { isAuthUnavailable } from "@/lib/supabase/auth-timeout";
 import { createClient } from "@/lib/supabase/server";
 
 export async function signInAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -59,4 +60,29 @@ export async function forgotPasswordAction(_prev: ActionState, formData: FormDat
   }
   // Mesma resposta exista ou não o e-mail.
   redirect(`/check-email?type=recovery`);
+}
+
+/** Mensagem única do reenvio: igual exista ou não um cadastro pendente com o e-mail (evita enumeração). */
+const RESEND_GENERIC_MESSAGE =
+  "Se houver um cadastro aguardando confirmação com esse e-mail, enviamos um novo link. Pode levar alguns minutos; confira também o spam.";
+
+export async function resendConfirmationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData, ["email"]);
+  const parsed = forgotPasswordSchema.safeParse({ email: formData.get("email") });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: parsed.data.email,
+    options: { emailRedirectTo: siteUrl(`/auth/confirm?next=${encodeURIComponent("/onboarding")}`) },
+  });
+  // Exceções à mensagem genérica (nenhuma revela se o e-mail existe): limite de envio e Auth fora do ar.
+  if (error?.code === "over_email_send_rate_limit" || error?.code === "over_request_rate_limit") {
+    return { message: authErrorMessage(error.code), values };
+  }
+  if (error && isAuthUnavailable(error)) {
+    return { message: "O envio de e-mails está indisponível agora. Tente de novo em alguns minutos.", values };
+  }
+  return { ok: true, message: RESEND_GENERIC_MESSAGE, values };
 }
