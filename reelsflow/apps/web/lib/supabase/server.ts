@@ -1,6 +1,6 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { Database } from "@/lib/database.types";
 import { publicEnv } from "@/lib/env";
 import { authTimeoutFetch } from "@/lib/supabase/auth-timeout";
@@ -9,8 +9,11 @@ import { authTimeoutFetch } from "@/lib/supabase/auth-timeout";
 export async function createClient() {
   const env = publicEnv();
   const cookieStore = await cookies();
+  // IP do visitante para os limites por IP do próprio Supabase Auth. Só tem efeito com "IP Address Forwarding"
+  // ligado no projeto (Authentication → Rate Limits); sem isso o Auth ignora o cabeçalho e usa o IP do servidor.
+  const ip = await visitorIp();
   return createServerClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
-    global: { fetch: authTimeoutFetch() },
+    global: { fetch: authTimeoutFetch(), ...(ip ? { headers: { "sb-forwarded-for": ip } } : {}) },
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -25,4 +28,15 @@ export async function createClient() {
       },
     },
   });
+}
+
+/** IP público do visitante. Na Vercel a borda sobrescreve `x-forwarded-for` (o 1º valor é o cliente). */
+export async function visitorIp(): Promise<string | null> {
+  try {
+    const h = await headers();
+    const raw = (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "").trim();
+    return /^[0-9a-fA-F:.]{3,45}$/.test(raw) ? raw : null;
+  } catch {
+    return null; // fora de uma requisição (ex.: build)
+  }
 }

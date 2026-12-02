@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { fieldErrors, forgotPasswordSchema, safeRedirectPath, signInSchema, signUpSchema } from "@reelsflow/domain";
 import { formValues, type ActionState } from "@/lib/action-state";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { checkAuthRate, rateLimitedMessage } from "@/lib/auth-rate-limit";
 import { siteUrl } from "@/lib/env";
 import { isAuthUnavailable } from "@/lib/supabase/auth-timeout";
 import { createClient } from "@/lib/supabase/server";
@@ -11,6 +12,8 @@ export async function signInAction(_prev: ActionState, formData: FormData): Prom
   const values = formValues(formData, ["email"]);
   const parsed = signInSchema.safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  const rate = await checkAuthRate("login", parsed.data.email);
+  if (!rate.allowed) return { message: rateLimitedMessage(rate.retryAfter), values };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
@@ -30,6 +33,8 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
   if (formData.get("terms") !== "on") {
     return { fieldErrors: { terms: "É necessário aceitar os termos para continuar." }, values };
   }
+  const rate = await checkAuthRate("signup");
+  if (!rate.allowed) return { message: rateLimitedMessage(rate.retryAfter), values };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signUp({
@@ -50,6 +55,9 @@ export async function forgotPasswordAction(_prev: ActionState, formData: FormDat
   const values = formValues(formData, ["email"]);
   const parsed = forgotPasswordSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  // O limite vale igual exista ou não a conta: a resposta não revela cadastro.
+  const rate = await checkAuthRate("forgot", parsed.data.email);
+  if (!rate.allowed) return { message: rateLimitedMessage(rate.retryAfter), values };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
