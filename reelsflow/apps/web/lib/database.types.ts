@@ -144,10 +144,16 @@ export type Database = {
       subscriptions: {
         Row: {
           workspace_id: string;
-          plan: "starter" | "pro" | "agency";
+          plan: string;
+          plan_version_id: string | null;
           status: "active" | "past_due" | "canceled";
           limits: Json;
           provider_ref: string | null;
+          billing_interval: "month" | "year" | null;
+          provider_status: string | null;
+          current_period_end: string | null;
+          cancel_at_period_end: boolean;
+          trial_end: string | null;
           updated_at: string;
         } & Timestamps;
         Insert: never;
@@ -311,6 +317,8 @@ export type Database = {
       meta_data_deletion: { Args: { p_meta_user_id: string }; Returns: string };
       data_deletion_status: { Args: { p_code: string }; Returns: { status: string; accounts_removed: number; created_at: string; completed_at: string | null }[] };
       workspace_usage: { Args: { p_workspace: string }; Returns: Json };
+      workspace_entitlements: { Args: { p_workspace: string }; Returns: Json };
+      billing_catalog: { Args: { p_livemode?: boolean }; Returns: Json };
       create_invitation: { Args: { p_workspace: string; p_email: string; p_role: WorkspaceRole }; Returns: string };
       accept_invitation: { Args: { p_token: string }; Returns: string };
       revoke_invitation: { Args: { p_id: string }; Returns: undefined };
