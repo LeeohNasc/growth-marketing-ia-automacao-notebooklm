@@ -58,7 +58,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
     <div className="mx-auto grid max-w-4xl gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Contas Conectadas</h1>
-        <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O ReelsFlow nunca pede a senha das suas redes.</p>
+        <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes.</p>
       </div>
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
@@ -70,7 +70,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
           <CardHeader>
             <CardTitle>Conectar uma rede</CardTitle>
             <CardDescription>
-              Escolha a rede e autorize na própria plataforma. Você volta para cá e a conta aparece na lista. O ReelsFlow nunca vê a sua senha.
+              Escolha a rede e autorize na própria plataforma. Você volta para cá e a conta aparece na lista. O CriaFlow nunca vê a sua senha.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -181,7 +181,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
               Conta simulada <Badge variant="warning">Teste</Badge>
             </CardTitle>
             <CardDescription>
-              Permite testar campanhas, fila e falhas sem redes reais. Nada é publicado fora do ReelsFlow; os links gerados
+              Permite testar campanhas, fila e falhas sem redes reais. Nada é publicado fora do CriaFlow; os links gerados
               não levam a conteúdo real.
             </CardDescription>
           </CardHeader>

@@ -9,7 +9,7 @@ export function Logo({ href = "/", className }: { href?: string; className?: str
           <path d="M8 5.5v13l10-6.5-10-6.5Z" />
         </svg>
       </span>
-      <span>ReelsFlow</span>
+      <span>CriaFlow</span>
     </Link>
   );
 }

@@ -3,7 +3,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "ReelsFlow", template: "%s · ReelsFlow" },
+  title: { default: "CriaFlow", template: "%s · CriaFlow" },
   description: "Seus vídeos. Suas regras. Tudo no automático.",
 };
 

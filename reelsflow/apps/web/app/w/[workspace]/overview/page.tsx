@@ -73,7 +73,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
     {
       done: (realAccounts.count ?? 0) > 0,
       title: "Conectar uma rede social",
-      hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do ReelsFlow; enquanto isso, você pode enviar vídeos e montar rascunhos.",
+      hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do CriaFlow; enquanto isso, você pode enviar vídeos e montar rascunhos.",
       href: "accounts",
       cta: "Ver contas",
     },
@@ -236,7 +236,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
                   <>
                     {" "}Melhor vídeo:{" "}
                     <Link href={`/w/${slug}/analytics/videos/${bestPost.post.id}`} className="text-primary hover:underline">
-                      {bestPost.post.mediaName ?? "post publicado fora do ReelsFlow"}
+                      {bestPost.post.mediaName ?? "post publicado fora do CriaFlow"}
                     </Link>{" "}
                     (+{bestPost.value.toLocaleString("pt-BR")} visualizações).
                   </>

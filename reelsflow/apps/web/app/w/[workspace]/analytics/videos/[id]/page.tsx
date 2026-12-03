@@ -48,7 +48,7 @@ export default async function VideoAnalyticsPage({ params }: { params: Promise<{
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">{postTitle(p)}</h1>
         <p className="text-sm text-muted-foreground">
-          {p.accountName ?? "—"} · {SOCIAL_PLATFORM_LABELS[p.platform]} · publicado em {fmtDateTime(p.publishedAt, tz)} · {p.origin === "reelsflow" ? "publicado pelo ReelsFlow" : "publicado fora do ReelsFlow"}
+          {p.accountName ?? "—"} · {SOCIAL_PLATFORM_LABELS[p.platform]} · publicado em {fmtDateTime(p.publishedAt, tz)} · {p.origin === "reelsflow" ? "publicado pelo CriaFlow" : "publicado fora do CriaFlow"}
         </p>
       </div>
 
@@ -129,7 +129,7 @@ export default async function VideoAnalyticsPage({ params }: { params: Promise<{
       <Card>
         <CardHeader>
           <CardTitle>Histórico diário</CardTitle>
-          <CardDescription>Uma foto por dia, registrada pelo ReelsFlow. Não há histórico antes da primeira sincronização; nada é reconstruído ou estimado.</CardDescription>
+          <CardDescription>Uma foto por dia, registrada pelo CriaFlow. Não há histórico antes da primeira sincronização; nada é reconstruído ou estimado.</CardDescription>
         </CardHeader>
         <CardContent>
           {history.length === 0 ? (
