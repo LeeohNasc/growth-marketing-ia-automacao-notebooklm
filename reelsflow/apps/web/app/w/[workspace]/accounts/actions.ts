@@ -71,3 +71,45 @@ export async function disconnectAccountAction(slug: string, accountId: string) {
   revalidatePath(`/w/${slug}/accounts`);
   return error ? { ok: false, message: "Somente administradores podem desconectar contas." } : { ok: true };
 }
+
+// ---------------------------------------------------------------- conexão pelo próprio cliente (Zernio)
+
+/** Liga a conexão pelo próprio cliente. Padrão desligado; a Edge Function também exige o seu interruptor. */
+const zernioSelfConnect = () => process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
+const ZERNIO_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube"] as const;
+
+export async function startZernioConnectAction(slug: string, platform: string): Promise<{ ok: false; message: string } | never> {
+  if (!zernioSelfConnect()) return { ok: false, message: "A conexão direta ainda não está disponível." };
+  if (!(ZERNIO_PLATFORMS as readonly string[]).includes(platform)) return { ok: false, message: "Rede não suportada." };
+  const { workspace } = await requireWorkspace(slug);
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ authUrl?: string }>("zernio-connect", { body: { action: "start", workspace_id: workspace.id, platform } });
+  const url = data?.authUrl;
+  if (error || !url) {
+    const status = (error as { context?: { status?: number } } | null)?.context?.status;
+    return { ok: false, message: status === 403 ? "Só administradores podem conectar contas." : "Não foi possível iniciar a conexão. Tente de novo em instantes." };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { ok: false, message: "Não foi possível iniciar a conexão. Tente de novo em instantes." };
+  }
+  if (parsed.protocol !== "https:") return { ok: false, message: "Não foi possível iniciar a conexão. Tente de novo em instantes." };
+  redirect(parsed.toString());
+}
+
+export async function finalizeZernioConnectAction(slug: string): Promise<{ ok: boolean; message: string }> {
+  if (!zernioSelfConnect()) return { ok: false, message: "A conexão direta ainda não está disponível." };
+  const { workspace } = await requireWorkspace(slug);
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke<{ linked?: Array<{ platform: string; username: string }>; failed?: Array<{ reason: string }> }>("zernio-connect", {
+    body: { action: "finalize", workspace_id: workspace.id },
+  });
+  if (error || !data) return { ok: false, message: "Não foi possível confirmar a conexão. Atualize a página para tentar de novo." };
+  revalidatePath(`/w/${slug}/accounts`);
+  const n = data.linked?.length ?? 0;
+  const limit = (data.failed ?? []).some((f) => f.reason === "plan_limit");
+  if (limit) return { ok: n > 0, message: `${n ? `${n} conta(s) conectada(s). ` : ""}Alguma conta passou do limite do seu plano e não foi conectada.` };
+  return n ? { ok: true, message: `${n === 1 ? "1 conta conectada" : `${n} contas conectadas`}: ${data.linked!.map((l) => (l.username ? `@${l.username}` : l.platform)).join(", ")}.` } : { ok: false, message: "Nenhuma conta nova foi autorizada." };
+}
