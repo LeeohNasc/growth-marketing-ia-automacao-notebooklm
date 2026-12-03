@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type pg from "pg";
-import { ConnectorRegistry, MockConnector, SIMULATED_DISABLED_MESSAGE } from "@reelsflow/connectors";
+import { ConnectorError, ConnectorRegistry, MockConnector, SIMULATED_DISABLED_MESSAGE, type PublishConnector } from "@reelsflow/connectors";
+import { RECONCILE_MAX_ATTEMPTS } from "@reelsflow/domain";
 import { makeDb } from "./db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { silentLogger } from "../src/log";
@@ -457,5 +458,66 @@ describe("contas simuladas desligadas (ENABLE_SIMULATED_ACCOUNTS ausente)", () =
     const j = await jobRow(id);
     expect(j.status).toBe("scheduled");
     expect(j.attempt_count).toBe(0);
+  });
+});
+
+describe("reconciliação com consulta que falha: tem limite", () => {
+  // Conector "mock" cuja consulta de status sempre falha (o envio nunca é chamado neste teste).
+  const failing = (errorClass: "permanent" | "transient"): PublishConnector =>
+    ({
+      platform: "mock",
+      publish: async () => {
+        throw new Error("não deve publicar");
+      },
+      getStatus: async () => {
+        throw new ConnectorError(errorClass, `consulta falhou (${errorClass})`, { code: `test_${errorClass}` });
+      },
+    }) as unknown as PublishConnector;
+  const reconcileWith = (c: PublishConnector) =>
+    reconcileUncertain({ db, connectors: new ConnectorRegistry().register(c), log: silentLogger, workerId: "r" }, 20, 0);
+
+  async function uncertainJob(reconcileAttempts = 0) {
+    const acc = await account("success");
+    const id = await job({ account: acc });
+    // Caminho real até "incerto": worker pega o post, grava o checkpoint e morre (lease expira).
+    await promoteDue(db);
+    await claimPublications(db, "morto", 1, 60);
+    await db.query("update public.publication_jobs set status = 'uploading', external_checkpoint = $2 where id = $1", [id, JSON.stringify({ upload_ref: "algum" })]);
+    await db.query("update public.publication_jobs set lease_expires_at = now() - interval '1 s' where id = $1", [id]);
+    await reapPublicationLeases(db);
+    expect((await jobRow(id)).status).toBe("uncertain");
+    await db.query("update public.publication_jobs set reconcile_attempts = $2, next_attempt_at = now() - interval '1 second' where id = $1", [id, reconcileAttempts]);
+    return { id, acc };
+  }
+
+  it("erro permanente: revisão humana na hora, com motivo e aviso, sem reenviar", async () => {
+    const { id, acc } = await uncertainJob();
+    await reconcileWith(failing("permanent"));
+    const j = await jobRow(id);
+    expect(j.status).toBe("needs_review");
+    expect(j.review_reason).toBe("reconcile_failed");
+    expect(j.lease_owner).toBeNull();
+    expect(await remotePosts(acc)).toBe(0);
+    const att = await q("select kind, outcome from public.publication_attempts where job_id = $1", [id]);
+    expect(att).toEqual([{ kind: "reconcile", outcome: "unknown" }]);
+    expect((await q("select 1 from public.notifications where type = 'publication.needs_review' and payload->>'job_id' = $1", [id])).length).toBe(1);
+  });
+
+  it("erro passageiro: continua incerto e espaça a próxima consulta", async () => {
+    const { id } = await uncertainJob(0);
+    await reconcileWith(failing("transient"));
+    const j = await jobRow(id);
+    expect(j.status).toBe("uncertain");
+    expect(j.reconcile_attempts).toBe(1);
+    expect(new Date(j.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + 20_000);
+  });
+
+  it("erro passageiro na última consulta permitida: revisão humana (sem laço infinito)", async () => {
+    const { id } = await uncertainJob(RECONCILE_MAX_ATTEMPTS - 1);
+    await reconcileWith(failing("transient"));
+    const j = await jobRow(id);
+    expect(j.status).toBe("needs_review");
+    expect(j.review_reason).toBe("uncertain_unresolved");
+    expect(j.reconcile_attempts).toBe(RECONCILE_MAX_ATTEMPTS);
   });
 });
