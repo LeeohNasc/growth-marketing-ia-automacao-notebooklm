@@ -56,6 +56,17 @@ powershell -ExecutionPolicy Bypass -File scripts\backup\3-aplicar-migration.ps1 
 - **Rollback de schema não recupera dados:** dano de dados só se resolve com o backup.
 - Não usar `supabase db push` (o histórico antigo tem versões diferentes dos arquivos).
 
+### 2.1 Primeira atualização: migration 19 (dossiê — aplicar só com backup APROVADO e autorização específica)
+| Item | Fato verificado |
+|---|---|
+| O que muda | só a função `public.meta_data_deletion(text)` (callback de exclusão da Meta): a contagem de contas afetadas deixa de duplicar sob concorrência. Nenhuma tabela, coluna, dado, grant ou policy muda. |
+| Estado da produção (leitura, 03/12) | 13 migrations; função com md5 `34db366f…` e ACL `postgres=X, service_role=X`; 0 credenciais Meta e 0 pedidos de exclusão (ninguém usa a função hoje) |
+| Evidência | suíte do worker: única falha sem a 19 é exatamente o teste dessa contagem; ensaio 19→24 via contêiner sobre banco = produção (10/10); trava de ordem e reaplicação testadas |
+| Risco | baixo: troca atômica de uma função não usada; lock só de catálogo (milissegundos) |
+| Rollback | `docs/rollback/20261201000019_down.sql` (transação própria) recria a função **byte a byte igual** à atual da produção (md5 `34db366f…`, ACL igual — testado); depois, remover a linha `20261201000019` de `supabase_migrations.schema_migrations` |
+| Parar se | erro ou `lock_timeout` 3× seguidas; md5 da função após a aplicação ≠ `ed29f3fc…` (versão nova); ACL diferente de `postgres=X, service_role=X`; inventário fora do esperado para "17 + 19"; qualquer `tick failed` ou 5xx novo nos 10 min seguintes |
+| Comando (você, Windows) | `scripts\backup\3-aplicar-migration.ps1 -Numero 19 -Backup "<pasta APROVADA>"` |
+
 ## 3. Gate C — worker v8 (Edge Function `worker-tick`)
 - **Independe do B.** O código de `main` passou na suíte de integração contra o schema atual da produção (1–17, sem 19–24): 130 testes passaram e 5 foram pulados.
 - A única falha foi o teste da contagem da exclusão Meta, que é o bug que a própria migration 19 corrige.
@@ -132,6 +143,14 @@ Cada cenário só passa se **todos** os critérios forem atendidos:
 | 12 | Celular (375 px) e desktop, tema claro e escuro | sem rolagem horizontal; fluxos 1–5 concluem |
 
 Evidência por cenário: horário, captura e ID (job, assinatura ou evento). Nenhuma publicação além da conta de teste.
+
+### 6.1 Homologação local isolada (feita, repetível)
+`bash scripts/homolog/cobranca-local.sh` (Docker + Node + pnpm + psql): Supabase próprio com as 24 migrations, usuários
+fictícios, Stripe **simulada** com webhook assinado, app real compilado para o ambiente local. Cobre login (senha errada e
+certa), isolamento entre clientes, catálogo, desistência, compra só liberada pelo webhook, portal, cancelamento e
+reativação, webhook sem assinatura/assinatura falsa (400), acessibilidade (axe) claro/escuro, 390/320 px, e o estado final
+no banco. Não substitui a homologação com Stripe sandbox real (abaixo). Publicação Zernio simulada: suíte de integração do
+worker (`zernio-publishing.test.ts`, Zernio falsa + Postgres real).
 
 ## 7. Gate G — lançamento comercial mínimo
 **Bloqueantes:**
