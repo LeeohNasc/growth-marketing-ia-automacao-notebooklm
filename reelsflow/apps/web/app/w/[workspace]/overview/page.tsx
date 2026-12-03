@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { PlatformLabel } from "@/components/platform-label";
 import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
-import { BarChart3, CalendarClock, CheckCircle2, Circle, Film, Megaphone, SquarePen, TriangleAlert, Users } from "lucide-react";
-import { can, periodTotal, rankPosts, type JobStatus } from "@reelsflow/domain";
+import { BarChart3, CalendarClock, CheckCircle2, Circle, Film, Megaphone, TriangleAlert, Users } from "lucide-react";
+import { periodTotal, rankPosts, type JobStatus } from "@reelsflow/domain";
 import { JobStatusBadge } from "@/components/job-status";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/page-header";
+import { StatCard } from "@/components/stat-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadContentAnalytics, resolvePeriod } from "@/lib/content-analytics";
 import { listJobs } from "@/lib/jobs";
@@ -15,7 +17,7 @@ import { NOTIFICATION_LABELS } from "@/lib/labels";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "Início" };
+export const metadata: Metadata = { title: "Visão geral" };
 
 /** Worker sem sinal há mais de 5 minutos. */
 function isStale(lastSeen: string | null): boolean {
@@ -24,7 +26,7 @@ function isStale(lastSeen: string | null): boolean {
 
 export default async function OverviewPage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace: slug } = await params;
-  const { user, workspace, role } = await requireWorkspace(slug);
+  const { user, workspace } = await requireWorkspace(slug);
   const supabase = await createClient();
   const tz = workspace.default_timezone;
   const ws = workspace.id;
@@ -88,34 +90,21 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
   const nextStep = steps.find((x) => !x.done);
 
   const kpis = [
-    { label: "Vídeos prontos", value: videos.count ?? 0, icon: Film, href: "library" },
-    { label: "Publicações agendadas", value: scheduled.count ?? 0, icon: CalendarClock, href: "queue?group=upcoming" },
-    { label: "Publicações realizadas", value: published.count ?? 0, icon: CheckCircle2, href: "history?show=published" },
-    { label: "Com problema", value: problems.count ?? 0, icon: TriangleAlert, href: "queue?group=problems" },
-    { label: "Campanhas ativas", value: campaigns.count ?? 0, icon: Megaphone, href: "campaigns" },
-    { label: "Contas conectadas", value: accounts.count ?? 0, icon: Users, href: "accounts" },
+    { label: "Vídeos prontos", value: videos.count ?? 0, icon: Film, href: "library", tone: "default" as const },
+    { label: "Publicações agendadas", value: scheduled.count ?? 0, icon: CalendarClock, href: "queue?group=upcoming", tone: "default" as const },
+    { label: "Publicações realizadas", value: published.count ?? 0, icon: CheckCircle2, href: "history?show=published", tone: "default" as const },
+    { label: "Com problema", value: problems.count ?? 0, icon: TriangleAlert, href: "queue?group=problems", tone: "destructive" as const },
+    { label: "Campanhas ativas", value: campaigns.count ?? 0, icon: Megaphone, href: "campaigns", tone: "default" as const },
+    { label: "Contas conectadas", value: accounts.count ?? 0, icon: Users, href: "accounts", tone: "default" as const },
   ];
 
   return (
     <div className="mx-auto grid max-w-6xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Início</h1>
-          <p className="text-sm text-muted-foreground">
-            {workspace.name} · fuso {tz.replaceAll("_", " ")}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {workspace.queue_paused && <Badge variant="warning">Fila pausada</Badge>}
-          {can(role, "editContent") && (
-            <Button asChild>
-              <Link href={`/w/${slug}/create/quick`}>
-                <SquarePen /> Criar publicação
-              </Link>
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Visão geral"
+        description={`${workspace.name} · fuso ${tz.replaceAll("_", " ")}`}
+        actions={workspace.queue_paused ? <Badge variant="warning" dot>Fila pausada</Badge> : null}
+      />
 
       <div className="grid gap-2">
         {workerStale && (
@@ -144,7 +133,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
       {setupIncomplete && (
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold leading-none tracking-tight">Primeiros passos</h2>
+            <h2 className="text-section-title">Primeiros passos</h2>
             <span className="text-sm text-muted-foreground tabular-nums">
               {doneCount} de {steps.length} concluídos
             </span>
@@ -180,28 +169,18 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
       )}
 
       {!brandNew && (
-      <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {kpis.map(({ label, value, icon: Icon, href }) => (
-          <Link key={label} href={`/w/${slug}/${href}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Card className="h-full transition-colors hover:border-primary/50">
-              <CardHeader className="pb-1">
-                <CardDescription className="flex items-center gap-2">
-                  <Icon className="size-4" aria-hidden /> {label}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="text-3xl font-semibold tabular-nums">{value}</CardContent>
-            </Card>
-          </Link>
-        ))}
-      </section>
+        <section aria-label="Indicadores" className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {kpis.map(({ label, value, icon, href, tone }) => (
+            <StatCard key={label} label={label} value={value.toLocaleString("pt-BR")} icon={icon} href={`/w/${slug}/${href}`} tone={value > 0 ? tone : "default"} />
+          ))}
+        </section>
       )}
-
 
       <Card aria-labelledby="perf-card-title">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0">
           <div>
-            <CardTitle id="perf-card-title" className="flex items-center gap-2 text-base">
-              <BarChart3 className="size-4" aria-hidden /> Desempenho dos Conteúdos
+            <CardTitle id="perf-card-title" className="flex items-center gap-2">
+              <BarChart3 className="size-4" aria-hidden /> Desempenho dos conteúdos
             </CardTitle>
             <CardDescription>
               Últimos 7 dias · atualizado em {content.lastUpdate ? fmt.format(new Date(content.lastUpdate)) : "—"}
@@ -224,7 +203,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
                 {contentGain.map(({ m, t }) => (
                   <div key={m}>
                     <dt className="text-xs text-muted-foreground">{{ views: "Visualizações", likes: "Curtidas", comments: "Comentários", shares: "Compartilhamentos" }[m]}</dt>
-                    <dd className="text-xl font-semibold tabular-nums">
+                    <dd className="text-metric">
                       {t.value === null ? <span className="text-sm font-normal text-muted-foreground" title="Sem histórico suficiente no período">Indisponível</span> : t.value.toLocaleString("pt-BR")}
                     </dd>
                   </div>
@@ -235,7 +214,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
                 {bestPost && bestPost.value !== null ? (
                   <>
                     {" "}Melhor vídeo:{" "}
-                    <Link href={`/w/${slug}/analytics/videos/${bestPost.post.id}`} className="text-primary hover:underline">
+                    <Link href={`/w/${slug}/analytics/videos/${bestPost.post.id}`} className="font-medium text-foreground underline underline-offset-2 hover:text-primary">
                       {bestPost.post.mediaName ?? "post publicado fora do CriaFlow"}
                     </Link>{" "}
                     (+{bestPost.value.toLocaleString("pt-BR")} visualizações).
@@ -283,8 +262,8 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
                   const n = perDay.get(d.toString()) ?? 0;
                   return (
                     <li key={d.toString()} className="grid justify-items-center gap-1 text-xs">
-                      <span className="flex h-16 w-full items-end overflow-hidden rounded bg-muted" aria-hidden>
-                        <span className="w-full rounded bg-primary" style={{ height: `${(n / max) * 100}%` }} />
+                      <span className="flex h-14 w-full items-end overflow-hidden rounded-md bg-muted" aria-hidden>
+                        <span className="w-full rounded-md bg-chart-1" style={{ height: `${(n / max) * 100}%` }} />
                       </span>
                       <span className="tabular-nums">{n}</span>
                       <span className="text-muted-foreground">{["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][d.dayOfWeek - 1]}</span>
@@ -293,7 +272,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
                   );
                 })}
               </ul>
-              <Link href={`/w/${slug}/calendar`} className="mt-3 inline-block text-sm text-primary hover:underline">
+              <Link href={`/w/${slug}/calendar`} className="mt-3 inline-block text-sm font-medium text-primary-on-tint hover:underline">
                 Abrir calendário →
               </Link>
             </div>
@@ -319,7 +298,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
                 ))}
               </ul>
             )}
-            <Link href={`/w/${slug}/notifications`} className="mt-3 inline-block text-sm text-primary hover:underline">
+            <Link href={`/w/${slug}/notifications`} className="mt-3 inline-block text-sm font-medium text-primary-on-tint hover:underline">
               Ver notificações →
             </Link>
           </CardContent>

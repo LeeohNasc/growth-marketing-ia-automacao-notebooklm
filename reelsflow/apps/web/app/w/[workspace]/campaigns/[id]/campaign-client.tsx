@@ -19,6 +19,7 @@ import {
   updateCampaignSettingsAction,
   updateTargetAction,
 } from "../actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Res = { ok: boolean; message?: string };
 
@@ -46,6 +47,7 @@ function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
 
 export function CampaignActions({ slug, id, status, canEdit }: { slug: string; id: string; status: CampaignRow["status"]; canEdit: boolean }) {
   const { pending, msg, run } = useAction();
+  const ask = useConfirm();
   if (!canEdit) return null;
   return (
     <div className="grid justify-items-end gap-2">
@@ -74,8 +76,8 @@ export function CampaignActions({ slug, id, status, canEdit }: { slug: string; i
           <Button
             variant="ghost"
             disabled={pending}
-            onClick={() =>
-              window.confirm("Arquivar a campanha? Publicações futuras serão canceladas; o histórico é mantido.") &&
+            onClick={async () =>
+              (await ask({ title: "Arquivar a campanha?", description: "Publicações futuras serão canceladas; o histórico é mantido.", confirmLabel: "Arquivar", destructive: true })) &&
               run(() => campaignStatusAction(slug, id, "archive"), "Campanha arquivada.")
             }
           >
@@ -215,6 +217,7 @@ type Item = { cmId: string; name: string; thumbUrl: string | null; status: strin
 
 export function ItemsList({ slug, campaignId, items, manual, canEdit }: { slug: string; campaignId: string; items: Item[]; manual: boolean; canEdit: boolean }) {
   const { pending, msg, run } = useAction();
+  const ask = useConfirm();
   return (
     <div className="grid gap-2">
       <Msg msg={msg} />
@@ -250,7 +253,7 @@ export function ItemsList({ slug, campaignId, items, manual, canEdit }: { slug: 
                   className="size-7"
                   aria-label={`Remover ${it.name} da campanha`}
                   disabled={pending}
-                  onClick={() => window.confirm(`Remover "${it.name}" da campanha? Publicações futuras dele serão canceladas.`) && run(() => removeCampaignMediaAction(slug, campaignId, [it.cmId]))}
+                  onClick={async () => (await ask({ title: `Remover “${it.name}” da campanha?`, description: "Publicações futuras dele serão canceladas.", confirmLabel: "Remover", destructive: true })) && run(() => removeCampaignMediaAction(slug, campaignId, [it.cmId]))}
                 >
                   <Trash2 />
                 </Button>

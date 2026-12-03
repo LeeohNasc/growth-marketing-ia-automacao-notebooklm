@@ -34,6 +34,7 @@ import { renderPreview } from "@/lib/editorial/preview";
 import { uploadFinalRender, waitForRenderVerdict } from "@/lib/editorial/publish-render";
 import { copySource, fetchSource, sourceAccept, sourceHint, uploadSource, validateSource, type LoadedSource, type SourceKind } from "@/lib/editorial/sources";
 import { deleteCardAction, duplicateCardAction } from "../../actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Account = { id: string; display_name: string; username: string | null; platform: string; provider: "native" | "zernio" };
 /** `copyFrom`: caminho de um vídeo da Biblioteca — ao salvar, o arquivo é copiado no armazenamento, não reenviado. */
@@ -76,6 +77,8 @@ export function EditorialEditor(props: {
   const supabase = useMemo(() => createClient(), []);
   const c = props.card;
   const [title, setTitle] = useState(c.title);
+  const ask = useConfirm();
+  const deleteConfirmed = useRef(false);
   const [pageName, setPageName] = useState(c.page_name);
   const [username, setUsername] = useState(c.username);
   const [headline, setHeadline] = useState(c.headline);
@@ -781,7 +784,19 @@ export function EditorialEditor(props: {
                 <Copy /> Duplicar
               </Button>
             </form>
-            <form action={deleteCardAction} onSubmit={(e) => !window.confirm("Excluir este card? O arquivo final continua na Biblioteca.") && e.preventDefault()}>
+            <form
+              action={deleteCardAction}
+              onSubmit={(e) => {
+                if (deleteConfirmed.current) return;
+                e.preventDefault();
+                const form = e.currentTarget;
+                void ask({ title: "Excluir este card?", description: "O arquivo final continua na Biblioteca.", confirmLabel: "Excluir card", destructive: true }).then((ok) => {
+                  if (!ok) return;
+                  deleteConfirmed.current = true;
+                  form.requestSubmit();
+                });
+              }}
+            >
               <input type="hidden" name="slug" value={props.slug} />
               <input type="hidden" name="card" value={c.id} />
               <Button type="submit" size="sm" variant="ghost" className="text-destructive" disabled={Boolean(busy)}>

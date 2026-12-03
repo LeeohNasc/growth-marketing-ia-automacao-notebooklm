@@ -48,7 +48,7 @@ export default async function SplitProjectPage({ params }: { params: Promise<{ w
         <Link href={`/w/${slug}/create`} className="text-sm text-muted-foreground hover:underline">
           ← Criar publicação
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">Tela Dividida</h1>
+        <h1 className="text-page-title">Tela Dividida</h1>
         <p className="text-sm text-muted-foreground max-md:hidden">A prévia usa as mesmas regras de enquadramento e tempo do arquivo final. Os vídeos de origem nunca são alterados.</p>
       </div>
       <div className="md:min-h-0 md:flex-1">

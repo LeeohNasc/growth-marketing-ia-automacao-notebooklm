@@ -107,7 +107,7 @@ export default async function BillingPage({
 
   return (
     <div className="mx-auto grid max-w-4xl gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Plano e faturamento</h1>
+      <h1 className="text-page-title">Plano e faturamento</h1>
 
       {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}
       {sp.checkout === "canceled" && <Alert>Pagamento cancelado. Nenhuma cobrança foi feita e o plano não mudou. Você pode tentar de novo quando quiser.</Alert>}

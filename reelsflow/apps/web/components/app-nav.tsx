@@ -28,7 +28,7 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
           {collapsed ? (
             <div aria-hidden className="mx-auto mb-1 h-px w-6 bg-border" />
           ) : (
-            <p className="text-eyebrow mb-1 px-3 text-muted-foreground/80">{g.label}</p>
+            <p className="text-eyebrow mb-1 px-3 text-muted-foreground">{g.label}</p>
           )}
           {NAV_ITEMS.filter((i) => i.group === g.key).map((item) => {
             const href = `/w/${slug}/${item.sections[0]!.path}`;

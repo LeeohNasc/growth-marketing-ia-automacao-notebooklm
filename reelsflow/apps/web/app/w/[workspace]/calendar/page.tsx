@@ -82,7 +82,7 @@ export default async function CalendarPage({
   return (
     <div className="mx-auto grid max-w-7xl gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Calendário</h1>
+        <h1 className="text-page-title">Calendário</h1>
         <p className="text-sm text-muted-foreground">Horários em {tz.replaceAll("_", " ")}. Arraste uma publicação para outro dia ou clique para editar.</p>
       </div>
       <CalendarView

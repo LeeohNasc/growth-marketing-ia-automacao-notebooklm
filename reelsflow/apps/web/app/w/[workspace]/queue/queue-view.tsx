@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import type { JobListItem } from "@/lib/jobs";
 import { ERROR_CLASS_LABELS, friendlyError } from "@/lib/labels";
 import { cancelJobsAction, retryJobsAction, setQueuePausedAction } from "./actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Props = {
   slug: string;
@@ -37,6 +38,7 @@ export function QueueView(p: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   const fmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: p.tz });
   const go = (patch: Record<string, string | null>) => {
     const n = new URLSearchParams(sp.toString());
@@ -109,7 +111,7 @@ export function QueueView(p: Props) {
           <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => retryJobsAction(p.slug, sel))}>
             Tentar novamente (falhas/revisão)
           </Button>
-          <Button size="sm" variant="ghost" className="text-destructive" disabled={pending} onClick={() => window.confirm(`Cancelar ${selected.size} publicação(ões)?`) && run(() => cancelJobsAction(p.slug, sel))}>
+          <Button size="sm" variant="ghost" className="text-destructive" disabled={pending} onClick={async () => (await ask({ title: `Cancelar ${selected.size} publicação(ões)?`, description: "Elas não serão enviadas. O histórico é mantido.", confirmLabel: "Cancelar publicações", cancelLabel: "Voltar", destructive: true })) && run(() => cancelJobsAction(p.slug, sel))}>
             Cancelar
           </Button>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>

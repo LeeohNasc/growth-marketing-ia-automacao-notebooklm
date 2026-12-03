@@ -34,7 +34,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
 
   return (
     <div className="mx-auto grid max-w-3xl gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Configurações</h1>
+      <h1 className="text-page-title">Configurações</h1>
 
       <Card>
         <CardHeader>

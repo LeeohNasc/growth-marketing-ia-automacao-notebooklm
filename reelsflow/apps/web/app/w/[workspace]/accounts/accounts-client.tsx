@@ -10,6 +10,7 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/action-state";
 import { createSimulatedAccountAction, deleteAccountAction, disconnectAccountAction, updateAccountAction } from "./actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 export function CreateSimulatedForm({ slug }: { slug: string }) {
   const [state, action] = useActionState(createSimulatedAccountAction, initialActionState);
@@ -57,6 +58,7 @@ const dateFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short
 export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { slug: string; acc: Acc; canManage: boolean; metaEnabled: boolean; igEnabled: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   const [msg, setMsg] = useState<string | null>(null);
   const run = (fn: () => Promise<{ ok: boolean; message?: string }>) =>
     start(async () => {
@@ -122,7 +124,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
               size="sm"
               variant="outline"
               disabled={pending}
-              onClick={() => window.confirm(`Desconectar ${acc.display_name}? As credenciais serão apagadas; publicações futuras aguardarão a reconexão.`) && run(() => disconnectAccountAction(slug, acc.id))}
+              onClick={async () => (await ask({ title: `Desconectar ${acc.display_name}?`, description: "As credenciais serão apagadas; publicações futuras aguardarão a reconexão.", confirmLabel: "Desconectar", destructive: true })) && run(() => disconnectAccountAction(slug, acc.id))}
             >
               Desconectar
             </Button>
@@ -173,7 +175,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
             variant="ghost"
             className="ml-auto text-destructive"
             disabled={pending}
-            onClick={() => window.confirm(`Remover ${acc.display_name}? Publicações futuras desta conta serão canceladas; o histórico é mantido.`) && run(() => deleteAccountAction(slug, acc.id))}
+            onClick={async () => (await ask({ title: `Remover ${acc.display_name}?`, description: "Publicações futuras desta conta serão canceladas; o histórico é mantido.", confirmLabel: "Remover conta", destructive: true })) && run(() => deleteAccountAction(slug, acc.id))}
           >
             Remover
           </Button>

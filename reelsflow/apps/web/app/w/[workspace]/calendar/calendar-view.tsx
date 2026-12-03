@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/ui/confirm";
 
 export type CalendarJob = {
   id: string;
@@ -60,6 +61,7 @@ export function CalendarView(p: Props) {
   const [overDate, setOverDate] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   const anchor = Temporal.PlainDate.from(p.anchor);
   const byDate = useMemo(() => {
     const m = new Map<string, CalendarJob[]>();
@@ -95,7 +97,7 @@ export function CalendarView(p: Props) {
     if (!job || job.date === date) return;
     start(async () => {
       let r = await rescheduleJobAction(p.slug, job.id, date, job.jobLocalTime);
-      if (!r.ok && r.conflict && window.confirm(r.message)) r = await rescheduleJobAction(p.slug, job.id, date, job.jobLocalTime, true);
+      if (!r.ok && r.conflict && (await ask({ title: "Conflito de horário", description: r.message, confirmLabel: "Mover mesmo assim" }))) r = await rescheduleJobAction(p.slug, job.id, date, job.jobLocalTime, true);
       setMsg(r.message ? { ok: r.ok, text: r.message } : null);
       router.refresh();
     });

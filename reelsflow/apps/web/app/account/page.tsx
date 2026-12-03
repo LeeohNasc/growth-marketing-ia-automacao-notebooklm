@@ -27,7 +27,7 @@ export default async function AccountPage() {
         </div>
       </header>
       <main className="mx-auto grid w-full max-w-2xl gap-6 px-4 pb-16 pt-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Minha conta</h1>
+        <h1 className="text-page-title">Minha conta</h1>
         <Card>
           <CardHeader>
             <CardTitle>Perfil</CardTitle>

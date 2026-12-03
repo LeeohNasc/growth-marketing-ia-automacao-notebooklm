@@ -34,7 +34,7 @@ export default async function NewCampaignPage({ params, searchParams }: { params
   return (
     <div className="mx-auto grid max-w-5xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Nova campanha</h1>
+        <h1 className="text-page-title">Nova campanha</h1>
         <p className="text-sm text-muted-foreground">Mídias prontas (vídeos e cards) → contas e modelo → calendário gerado automaticamente → revisar → ativar.</p>
       </div>
       <CampaignWizard

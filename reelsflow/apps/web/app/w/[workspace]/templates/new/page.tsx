@@ -10,7 +10,7 @@ export default async function NewTemplatePage({ params }: { params: Promise<{ wo
   const { workspace } = await requireWorkspace(slug);
   return (
     <div className="mx-auto grid max-w-3xl gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Novo modelo</h1>
+      <h1 className="text-page-title">Novo modelo</h1>
       <Card>
         <CardContent className="pt-5">
           <TemplateForm slug={slug} defaultTimezone={workspace.default_timezone} />

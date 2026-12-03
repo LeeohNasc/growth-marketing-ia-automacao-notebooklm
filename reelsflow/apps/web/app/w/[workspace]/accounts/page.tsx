@@ -57,7 +57,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   return (
     <div className="mx-auto grid max-w-4xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Contas Conectadas</h1>
+        <h1 className="text-page-title">Contas Conectadas</h1>
         <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes.</p>
       </div>
 

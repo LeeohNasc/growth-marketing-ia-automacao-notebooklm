@@ -32,7 +32,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
     <div className="mx-auto grid max-w-6xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Publicadas</h1>
+          <h1 className="text-page-title">Publicadas</h1>
           <p className="text-sm text-muted-foreground">O que já saiu e o que não foi possível publicar. O registro continua aqui mesmo se o vídeo for excluído.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -165,7 +165,7 @@ export default async function CampaignPage({
           <Link href={`/w/${slug}/campaigns`} className="text-sm text-muted-foreground hover:underline">
             ← Campanhas
           </Link>
-          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
+          <h1 className="text-page-title flex flex-wrap items-center gap-2">
             {campaign.name} <Badge variant={st.variant}>{st.label}</Badge>
           </h1>
           <p className="text-sm text-muted-foreground">

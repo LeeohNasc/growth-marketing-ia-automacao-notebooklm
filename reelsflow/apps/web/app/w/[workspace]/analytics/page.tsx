@@ -64,7 +64,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
     <div className="mx-auto grid max-w-6xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Resultados</h1>
+          <h1 className="text-page-title">Resultados</h1>
           <p className="text-sm text-muted-foreground">Resultados reais dos conteúdos nas redes e desempenho operacional das publicações. Nada aqui é estimado.</p>
         </div>
         {tab !== "insights" && <PeriodPicker base={base} period={period} extra={{ tab, ...(sp.sort ? { sort: sp.sort } : {}), ...(sp.origin ? { origin: sp.origin } : {}) }} />}

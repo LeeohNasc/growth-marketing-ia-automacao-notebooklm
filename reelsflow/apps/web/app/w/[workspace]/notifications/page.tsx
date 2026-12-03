@@ -34,7 +34,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   return (
     <div className="mx-auto grid max-w-3xl gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Avisos</h1>
+        <h1 className="text-page-title">Avisos</h1>
         {hasUnread && (
           <form action={markAllReadAction}>
             <input type="hidden" name="workspaceId" value={workspace.id} />

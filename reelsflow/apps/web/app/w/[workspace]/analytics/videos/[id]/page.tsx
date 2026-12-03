@@ -46,7 +46,7 @@ export default async function VideoAnalyticsPage({ params }: { params: Promise<{
         <Link href={`/w/${slug}/analytics?tab=ranking`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" aria-hidden /> Ranking de vídeos
         </Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">{postTitle(p)}</h1>
+        <h1 className="text-page-title mt-2">{postTitle(p)}</h1>
         <p className="text-sm text-muted-foreground">
           {p.accountName ?? "—"} · {SOCIAL_PLATFORM_LABELS[p.platform]} · publicado em {fmtDateTime(p.publishedAt, tz)} · {p.origin === "reelsflow" ? "publicado pelo CriaFlow" : "publicado fora do CriaFlow"}
         </p>

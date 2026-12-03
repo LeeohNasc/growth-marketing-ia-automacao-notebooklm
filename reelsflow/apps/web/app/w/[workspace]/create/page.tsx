@@ -50,7 +50,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
   return (
     <div className="mx-auto grid max-w-5xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Editores</h1>
+        <h1 className="text-page-title">Editores</h1>
         <p className="text-sm text-muted-foreground">Monte conteúdos no próprio CriaFlow. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia.</p>
       </div>
       {sp.e && ERRORS[sp.e] && <Alert variant="destructive">{ERRORS[sp.e]}</Alert>}
