@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BILLING_ERRORS, FEATURE_LABELS, LIMIT_LABELS, PROVIDER_STATUS, formatMoney, type CatalogPlan } from "@/lib/billing/labels";
-import { billingConfig } from "@/lib/billing/server";
+import { listInvoices, type InvoiceLike } from "@/lib/billing/manage";
+import { billingConfig, stripeGateway, supabaseBillingDb } from "@/lib/billing/server";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,8 @@ function Unlimited({ label, used, format = (n: number) => n.toLocaleString("pt-B
   );
 }
 
+const INVOICE_STATUS: Record<string, string> = { paid: "Paga", open: "Em aberto", void: "Anulada", uncollectible: "Não cobrável", draft: "Rascunho" };
+
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
 
 export default async function BillingPage({
@@ -63,11 +66,11 @@ export default async function BillingPage({
   searchParams,
 }: {
   params: Promise<{ workspace: string }>;
-  searchParams: Promise<{ checkout?: string; billing_error?: string; billing_notice?: string }>;
+  searchParams: Promise<{ checkout?: string; billing_error?: string; billing_notice?: string; portal?: string }>;
 }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
-  const { workspace, role } = await requireWorkspace(slug);
+  const { workspace, role, user } = await requireWorkspace(slug);
   const supabase = await createClient();
   const cfg = billingConfig();
   const [{ data: sub }, { data: ent }, { data: catalog }] = await Promise.all([
@@ -95,6 +98,10 @@ export default async function BillingPage({
         ...Object.fromEntries(Object.entries(e.quotas).map(([k, v]) => [k, v.used])),
       })
     : [];
+  let invoices: InvoiceLike[] | null = null;
+  if (canManage && cfg.configured && sub?.provider_status) {
+    invoices = await listInvoices({ stripe: stripeGateway(), db: supabaseBillingDb(), livemode: cfg.livemode }, { workspaceId: workspace.id, userId: user.id, limit: 6 }).catch(() => null);
+  }
   const perPlatform = typeof e?.limits.accounts_per_platform === "number" ? e.limits.accounts_per_platform : undefined;
   const included = e ? Object.entries(e.features).filter(([, on]) => on).map(([k]) => FEATURE_LABELS[k] ?? k) : [];
 
@@ -105,7 +112,12 @@ export default async function BillingPage({
       {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}
       {sp.checkout === "canceled" && <Alert>Pagamento cancelado. Nenhuma cobrança foi feita e o plano não mudou. Você pode tentar de novo quando quiser.</Alert>}
       {sp.billing_error && <Alert variant="destructive">{BILLING_ERRORS[sp.billing_error] ?? "Não foi possível concluir a operação. Nada foi cobrado."}</Alert>}
-      {sp.billing_notice === "manage" && <Alert>Este workspace já tem uma assinatura. Para mudar de plano, use o gerenciamento da assinatura.</Alert>}
+      {sp.billing_notice === "manage" && <Alert>Este workspace já tem uma assinatura. Para mudar de plano, use “Mudar de plano ou periodicidade”.</Alert>}
+      {sp.billing_notice === "canceled" && (
+        <Alert>Cancelamento agendado. O plano continua valendo até o fim do período já pago; nada é apagado. Você pode reativar até lá.</Alert>
+      )}
+      {sp.billing_notice === "reactivated" && <Alert variant="success">Assinatura reativada. A renovação automática voltou a valer.</Alert>}
+      {sp.portal === "retorno" && <Alert>Alterações feitas no portal de pagamento aparecem aqui assim que forem confirmadas pela Stripe.</Alert>}
 
       <Card>
         <CardHeader>
@@ -152,7 +164,14 @@ export default async function BillingPage({
             {e.over_limit.length > 0 && (
               <Alert variant="warning">
                 Este workspace está acima do limite do plano em: {e.over_limit.map((o) => (o.platform ? `${LIMIT_LABELS[o.key]} (${PLATFORM[o.platform] ?? o.platform})` : LIMIT_LABELS[o.key] ?? o.key)).join(", ")}. Nada foi apagado;
-                novas criações desses itens ficam bloqueadas até você remover itens ou mudar de plano.
+                novas criações desses itens ficam bloqueadas até você remover itens ou mudar de plano.{" "}
+                <a className="underline" href={`/w/${slug}/accounts`}>
+                  Ver contas
+                </a>
+                {" · "}
+                <a className="underline" href={`/w/${slug}/settings`}>
+                  Ver equipe
+                </a>
               </Alert>
             )}
             {limitRows.map(([k, used]) => {
@@ -174,6 +193,83 @@ export default async function BillingPage({
               </p>
             )}
             <p className="text-xs text-muted-foreground">Contas simuladas e vídeos na lixeira não contam nos limites (o bloqueio de envio usa a mesma regra).</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {canManage && cfg.configured && hasPaid && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Gerenciar assinatura</CardTitle>
+            <CardDescription>
+              Troca de plano, cartão e faturas são feitos na página segura da Stripe. Ao subir de plano, a diferença é cobrada proporcionalmente; ao
+              descer, a mudança vale no fim do período já pago.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["change_plan", "Mudar de plano ou periodicidade", "default"],
+                  ["payment_method", "Forma de pagamento", "outline"],
+                  ["invoices", "Faturas e recibos", "outline"],
+                ] as const
+              ).map(([intent, label, variant]) => (
+                <form key={intent} action="/api/billing/portal" method="post">
+                  <input type="hidden" name="workspace" value={workspace.id} />
+                  <input type="hidden" name="intent" value={intent} />
+                  <Button type="submit" size="sm" variant={variant}>
+                    {label}
+                  </Button>
+                </form>
+              ))}
+            </div>
+            {sub?.cancel_at_period_end ? (
+              <form action="/api/billing/subscription" method="post">
+                <input type="hidden" name="workspace" value={workspace.id} />
+                <input type="hidden" name="action" value="reactivate" />
+                <Button type="submit" size="sm">
+                  Reativar assinatura
+                </Button>
+              </form>
+            ) : (
+              <details className="rounded-lg border p-3 text-sm">
+                <summary className="cursor-pointer font-medium">Cancelar assinatura</summary>
+                <p className="mt-2 text-muted-foreground">
+                  O plano continua valendo até {sub?.current_period_end ? fmtDate(sub.current_period_end) : "o fim do período pago"} e depois volta ao Starter.
+                  Nada é apagado: conteúdos, contas e agendamentos permanecem; acima dos limites do Starter, só novas criações ficam bloqueadas. Você pode reativar
+                  até essa data.
+                </p>
+                <form action="/api/billing/subscription" method="post" className="mt-3">
+                  <input type="hidden" name="workspace" value={workspace.id} />
+                  <input type="hidden" name="action" value="cancel" />
+                  <Button type="submit" size="sm" variant="outline">
+                    Confirmar cancelamento no fim do período
+                  </Button>
+                </form>
+              </details>
+            )}
+            {invoices && invoices.length > 0 && (
+              <div className="grid gap-2">
+                <h2 className="text-sm font-medium">Últimas faturas</h2>
+                <ul className="divide-y rounded-lg border text-sm">
+                  {invoices.map((i) => (
+                    <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span>{new Date(i.created * 1000).toLocaleDateString("pt-BR")}</span>
+                      <span className="tabular-nums">{formatMoney(i.total, i.currency)}</span>
+                      <span className="text-muted-foreground">{INVOICE_STATUS[i.status ?? ""] ?? i.status ?? "—"}</span>
+                      {i.hosted_invoice_url ? (
+                        <a className="underline" href={i.hosted_invoice_url} target="_blank" rel="noopener noreferrer">
+                          Ver fatura<span className="sr-only"> de {new Date(i.created * 1000).toLocaleDateString("pt-BR")}</span>
+                        </a>
+                      ) : (
+                        <span />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
