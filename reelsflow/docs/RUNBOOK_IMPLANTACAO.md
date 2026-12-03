@@ -9,6 +9,9 @@ Resumo: #17 → #10 → #11 → #12 → #13 → #18 (empilhado no #12) → #14 �
 9/9 sem conflito na simulação; CI verde na `main` após cada merge.
 
 ## Gate B — Banco (produção `mxeazufhstmdvpvhfjhw`)
+**Pré-implantação detalhada, evidências e bloqueio de backup: `docs/GATE_B_PRE_IMPLANTACAO.md`.** Aplicar com
+`scripts/rc/aplicar-migration.sh <n> --registrar` (transação única, `lock_timeout`, preâmbulo de locks na 21/22).
+
 Pré-condições: Gate A concluído; janela combinada; `diagnostico-producao.sql` salvo como "antes".
 1. **Backup**: confirmar backup diário/PITR do plano no painel e registrar o horário; opcional `pg_dump --schema-only`.
 2. **Histórico** (opcional, recomendado antes de usar o CLI): `node scripts/migration-history.mjs` com snapshot novo →

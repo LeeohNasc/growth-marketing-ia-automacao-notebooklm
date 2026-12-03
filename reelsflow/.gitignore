@@ -14,3 +14,6 @@ next-env.d.ts
 
 # Gerado automaticamente pelo `next dev`
 apps/web/AGENTS.md
+
+# Cache local do Supabase CLI
+supabase/.temp/
