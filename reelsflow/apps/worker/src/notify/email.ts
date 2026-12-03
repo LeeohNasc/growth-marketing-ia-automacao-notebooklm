@@ -67,13 +67,13 @@ type Pending = { id: string; workspace_id: string; user_id: string; type: string
 
 /** Monta o texto (sem dados sensíveis). Exportado para teste. */
 export function composeEmail(p: Pick<Pending, "type" | "payload" | "workspace" | "slug">, appUrl: string | null): { subject: string; text: string } {
-  const subject = `[ReelsFlow] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
+  const subject = `[CriaFlow] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
   const pick = (k: string) => (typeof p.payload[k] === "string" ? String(p.payload[k]).slice(0, 120) : null);
   const lines = [`Workspace: ${p.workspace}`];
   if (pick("account")) lines.push(`Conta: ${pick("account")}`);
   if (pick("campaign")) lines.push(`Campanha: ${pick("campaign")}`);
   if (pick("media")) lines.push(`Vídeo: ${pick("media")}`);
-  lines.push("", ACTION[p.type] ?? "Abra o ReelsFlow para ver os detalhes.");
+  lines.push("", ACTION[p.type] ?? "Abra o CriaFlow para ver os detalhes.");
   if (appUrl) lines.push("", `${appUrl.replace(/\/$/, "")}/w/${p.slug}/notifications`);
   lines.push("", "Você recebe este e-mail porque é membro do workspace. Ajuste em Notificações → Preferências.");
   return { subject, text: lines.join("\n") };

@@ -31,7 +31,7 @@ export default function HomePage() {
           Seus vídeos. Suas regras. Tudo no automático.
         </h1>
         <p className="mt-5 max-w-2xl text-lg text-muted-foreground">
-          Envie seus vídeos uma única vez, configure os horários e deixe o ReelsFlow organizar e publicar seu conteúdo
+          Envie seus vídeos uma única vez, configure os horários e deixe o CriaFlow organizar e publicar seu conteúdo
           nas redes sociais conectadas.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">

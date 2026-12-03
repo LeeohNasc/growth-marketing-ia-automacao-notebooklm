@@ -256,7 +256,7 @@ describe("confiabilidade: avisos por e-mail", () => {
     await note("publication.failed", { job_id: "j9", account: "Pipocou" });
     const r = await deliverEmails(db, { sender: s, log: silentLogger, appUrl: "https://app.reelsflow.test" });
     expect(r).toEqual({ sent: 1, skipped: 1, failed: 0 });
-    expect(s.sent[0]!.subject).toBe("[ReelsFlow] Uma publicação falhou");
+    expect(s.sent[0]!.subject).toBe("[CriaFlow] Uma publicação falhou");
     expect(s.sent[0]!.text).toContain("Conta: Pipocou");
     expect(s.sent[0]!.text).toContain("https://app.reelsflow.test/w/");
     expect(s.sent[0]!.text).not.toMatch(/SEGREDO|token=/);
@@ -270,7 +270,7 @@ describe("confiabilidade: avisos por e-mail", () => {
     await note("upload.failed", { media: "v.mp4" });
     await note("account.disconnected", { account_id: "a2" });
     await deliverEmails(db, { sender: s, log: silentLogger });
-    expect(s.sent.map((m) => m.subject)).toEqual(["[ReelsFlow] Uma conta precisa ser reconectada"]);
+    expect(s.sent.map((m) => m.subject)).toEqual(["[CriaFlow] Uma conta precisa ser reconectada"]);
     await q("update public.notification_preferences set email_enabled = false where user_id = $1", [user]);
     await note("account.disconnected", { account_id: "a3" });
     await deliverEmails(db, { sender: s, log: silentLogger });

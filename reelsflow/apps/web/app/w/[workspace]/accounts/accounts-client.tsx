@@ -90,7 +90,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
         <div className="grid gap-1">
           <p className="text-xs text-destructive">Não conseguimos publicar nesta conta. Verifique a conexão da conta.</p>
           <TechDetails>
-            <span>A conta é publicada pela Zernio, que pediu reconexão. Reconecte-a no painel da Zernio; o ReelsFlow volta a publicar sozinho em até 10 minutos.</span>
+            <span>A conta é publicada pela Zernio, que pediu reconexão. Reconecte-a no painel da Zernio; o CriaFlow volta a publicar sozinho em até 10 minutos.</span>
           </TechDetails>
         </div>
       )}
