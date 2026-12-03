@@ -1,4 +1,4 @@
--- ReelsFlow · Tela Dividida (Split Screen)
+-- CriaFlow · Tela Dividida (Split Screen) — migration 25 (antes 14 na branch claude/reelsflow-split-screen; renumerada para depois da 24)
 --
 -- Um projeto guarda só a CONFIGURAÇÃO da edição (layout, recortes, trechos, áudio) e aponta para
 -- dois vídeos da Biblioteca do MESMO workspace. Os arquivos de origem nunca são alterados.

@@ -104,6 +104,7 @@ export type ExportTable =
   | "publication_jobs"
   | "external_publications"
   | "editorial_cards"
+  | "split_projects"
   | "publication_templates"
   | "automation_rules"
   | "subscriptions"
@@ -121,6 +122,7 @@ export const EXPORT_SPEC: Record<ExportTable, readonly string[]> = {
   publication_jobs: ["id", "campaign_id", "social_account_id", "media_asset_id", "local_date", "local_time", "timezone", "scheduled_at", "status", "caption_override", "attempt_count", "last_error_message", "published_at", "created_at", "updated_at"],
   external_publications: ["id", "job_id", "social_account_id", "platform", "external_id", "permalink", "published_at", "source", "created_at"],
   editorial_cards: ["id", "template_type", "title", "page_name", "username", "headline", "caption", "hashtags", "format", "media_kind", "social_account_id", "render_status", "rendered_media_id", "created_at", "updated_at"],
+  split_projects: ["id", "title", "config", "top_media_id", "bottom_media_id", "render_status", "render_error", "rendered_media_id", "rendered_at", "created_at", "updated_at"],
   publication_templates: ["id", "name", "mode", "timezone", "weekdays", "times", "caption", "hashtags", "order_strategy", "max_lateness_minutes", "created_at", "updated_at"],
   automation_rules: ["rule_key", "enabled", "params", "updated_at"],
   subscriptions: ["plan", "status", "limits", "created_at", "updated_at"],
