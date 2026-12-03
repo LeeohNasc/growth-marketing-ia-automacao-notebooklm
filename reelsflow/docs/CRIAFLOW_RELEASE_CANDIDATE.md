@@ -6,10 +6,10 @@ ela só prova que os 9 PRs funcionam juntos; o caminho para a `main` é o merge 
 ## Situação em quatro camadas
 | Camada | Estado |
 |---|---|
-| Código pronto (9 PRs, CI verde) | **sim** |
+| Código pronto e **integrado na `main`** (Gate A concluído em 03/12; detalhes em `docs/GATE_A_INTEGRACAO.md` §10) | **sim** |
 | Integração local validada (todos os PRs juntos, Supabase local, Stripe e Zernio simuladas) | **sim** |
 | Homologação externa (Stripe sandbox real, Zernio real, publicação real, e-mail real) | **pendente** |
-| Produção | **não autorizada** — nada foi implantado; ver `docs/RUNBOOK_IMPLANTACAO.md` |
+| Produção | **inalterada** — nenhum deploy, migration, segredo ou configuração; Gates B–G pendentes de autorização (`docs/RUNBOOK_IMPLANTACAO.md`) |
 
 ## 1. Versão e commits
 | PR | Branch | Commit | Conteúdo |

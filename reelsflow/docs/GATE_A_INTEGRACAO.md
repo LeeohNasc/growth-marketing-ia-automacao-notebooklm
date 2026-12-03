@@ -105,3 +105,34 @@ seguinte para `main` antes de mesclá-lo (`PATCH /pulls/{n}` com `base=main`) e 
 Nada em produção muda. Para desfazer na `main`: `git revert -m 1 <merge>` na ordem inversa (#20 → #16 → #15 → #14 →
 #18 → #13 → #12 → #11 → #10 → #17), por PR de reversão com CI verde. Branches originais são mantidas
 (`delete_branch_on_merge = false`) para reabrir se necessário.
+
+## 10. Execução do Gate A (03/12/2026, autorização do usuário: merges na `main` apenas)
+Método: "Create a merge commit" via API, com o SHA do PR fixado; um PR por vez; antes de cada merge: estado aberto,
+SHA esperado, base `main`, `mergeable_state = clean`, CI verde; depois: árvore da `main` comparada à árvore esperada
+(pré-calculada pela simulação), CI da `main` concluído e último deploy da Vercel inalterado.
+
+| # | PR | Commit integrado | `main` após o merge | Árvore = esperada | CI da `main` | Deploy Vercel novo |
+|---|---|---|---|---|---|---|
+| 1 | #17 | 71b972d | 29b7621 | sim | success | não |
+| 2 | #10 | a5c3c4e | 0db0025 | sim | success | não |
+| 3 | #11 | 3bf4843 | 4bc04b5 | sim | success | não |
+| 4 | #12 | 1e7afb0 | a184723 | sim | success | não |
+| 5 | #13 | aa020b4 | d8d65f5 | sim | success | não |
+| 6 | #18 (base trocada de #12 para `main` antes; diff só com os 9 arquivos dele) | be0b78e | be3a1cd | sim | success | não |
+| 7 | #14 | 27093ce | 11de708 | sim | success | não |
+| 8 | #15 (base trocada para `main`) | 0cc1559 | 8cb3e88 | sim | success | não |
+| 9 | #16 (base trocada para `main`) | 5e92322 | 798960e | sim | success | não |
+| 10 | #20 (este) | ver histórico do PR | ver relatório | — | — | — |
+
+**Bateria na `main` `798960e`** (código final; idêntico ao #19 validado — diff fora de `docs/` e scripts de RC vazio):
+typecheck e lint ok · domínio 100 · conectores 79 · scripts 3 · banco 195/195 · worker 131 + 5 pulados no CI, os 5
+rodados à parte contra o Supabase local (5/5) · Deno `zernio-connect` 2/2 · E2E 82 + 4 pulados (rotas de cobrança só no
+projeto desktop).
+
+**Produção conferida (leitura) antes e depois:** 13 migrations registradas (sem as tabelas das migrations 21 e 24) ·
+Edge Functions `worker-tick` v7, `delete-account` v3, `meta-data-deletion` v2 · último deploy Vercel
+`dpl_C6dhxcUg9mVspynKb2FHDBDmftpS` (01/12) · Supabase sem branches.
+
+**PR #19** (integração temporária): permanece aberto e **não** foi mesclado; pode ser fechado após o Gate A.
+
+**Problemas encontrados na execução:** nenhum. (Antes da execução: run de CI do #12 travado no `apt-get`, reexecutado.)
