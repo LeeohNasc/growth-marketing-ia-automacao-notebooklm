@@ -1,0 +1,10 @@
+colunas | 435 | edc8e62c20ca17244651f6afa728bf86
+constraints | 238 | 151215d5b4534acb49b55d403e9a6bef
+enums | 6 | 86c2d30fbdb7753ea31409dcd0512779
+funcoes | 112 | 07458ec0a8bec7c8fd046620e564cf32
+grants_coluna | 468 | 6e27d69d8892f00fe0ccc0e3432ce3f8
+grants_tabela | 312 | f616971fbb88a2d67baf453862a09cc9
+indices | 106 | ae1dbb3d2c8d1134de9a9c0071c6fd41
+policies | 56 | 7029220e8aac81779576e4209d5f4bfd
+rls | 39 | 7106d55b162e3f5152bf2e01e11ab224
+triggers | 42 | 89d82a56bd7571d6fce54dea30da7060

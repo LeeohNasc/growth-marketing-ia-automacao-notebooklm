@@ -17,6 +17,10 @@ Atualizado: 03/12/2026.
       idêntica à esperada em cada passo, CI da `main` verde, nenhum deploy (ver `docs/GATE_A_INTEGRACAO.md` §10).
       #19 (integração temporária) não mesclado.
 
+- [x] **Gate B0 (03/12, somente leitura):** schema de produção = repositório em 10 categorias; worker v7 compatível com
+      19–24 (126 testes); deadlock encontrado e eliminado pelo script de aplicação; rollback da 19 criado.
+      **Bloqueio: sem backup restaurável (plano free).** Ver `docs/GATE_B_PRE_IMPLANTACAO.md`.
+
 ## Próximos passos (dependem de autorização)
 1. ~~Gate A~~ → 2. Gate B (banco: backup, reparo opcional do histórico, migrations 19→24 uma por vez) → 3. Gate C (worker) → 4. Gate D (web) → 5. Gate E → 6. Gate F → 7. Gate G.
 
