@@ -4,6 +4,7 @@
 #   --registrar: grava a migration em supabase_migrations.schema_migrations (versão, nome e CONTEÚDO do arquivo do
 #                repositório) NA MESMA TRANSAÇÃO; recusa se a versão ou o nome já estiverem registrados.
 # Garantias:
+# - com --registrar: recusa fora de ordem (19 → 24) e reaplicação;
 # - transação única: qualquer erro (inclusive deadlock ou timeout) desfaz TUDO; basta repetir;
 # - lock_timeout=5s e statement_timeout=60s: não fica preso atrás do worker;
 # - 21 e 22: pega os locks antes, na mesma ordem dos escritores (tabela-base → subscriptions). Isso reduziu o deadlock
@@ -26,6 +27,11 @@ W=$(mktemp); trap 'rm -f "$W"' EXIT
 {
   echo "set local lock_timeout = '5s'; set local statement_timeout = '60s';"
   if [[ "$REG" == "--registrar" ]]; then
+    # ordem: todas as anteriores do lote (19..N-1) precisam estar registradas
+    for ((k = 19; k < N; k++)); do
+      P=$(basename "$(ls "$ROOT"/supabase/migrations/*0000${k}_*.sql)" .sql); PV="${P%%_*}"
+      echo "do \$o\$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version = '$PV') then raise exception 'fora de ordem: a migration $k (%) ainda não foi aplicada', '$PV'; end if; end \$o\$;"
+    done
     echo "do \$g\$ begin if exists (select 1 from supabase_migrations.schema_migrations where version = :'ver' or name = :'nome') then raise exception 'migration % já registrada', :'ver'; end if; end \$g\$;" \
       | sed "s/:'ver'/'$VER'/g; s/:'nome'/'$NOME'/g"
   fi

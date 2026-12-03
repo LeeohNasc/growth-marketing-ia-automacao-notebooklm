@@ -12,33 +12,33 @@ Data: 03/12/2026 · `main` = `741d419`. Produção sem nenhuma alteração. Cada
 | G — lançamento | **Preparado** (checklist) | B–F concluídos |
 
 ## 1. Backup e restauração (Windows) — desbloqueia o B
-Pré-requisitos: Docker Desktop aberto e Node.js 18+. A senha só é digitada no prompt oculto: nunca no chat, em arquivo ou em print.
-```powershell
-cd <repo>\reelsflow
-powershell -ExecutionPolicy Bypass -File scripts\backup\1-backup-producao.ps1
-powershell -ExecutionPolicy Bypass -File scripts\backup\2-restaurar-e-validar.ps1 -Pasta "<pasta indicada pelo 1>"
-```
-- **`1-backup-producao.ps1`**
-  - Só **lê** a produção.
-  - Grava em `%USERPROFILE%\CriaFlowBackups\<data>` (fora do repositório; contém dados pessoais) os arquivos `roles`, `schema`, `data`, histórico, `acl.sql` e `SHA256SUMS`.
-  - `acl.sql` existe porque o dump padrão **não** preserva os grants de `anon`/`authenticated` nem as policies do Storage. Isso foi achado na prova: 558 grants a mais e as 4 policies de `storage.objects` faltando.
-- **`2-restaurar-e-validar.ps1`**
-  1. Confere os hashes.
-  2. Sobe um Supabase local isolado (portas 566xx).
-  3. Restaura e gera `validacao.txt`, com **só contagens e hashes**.
-  4. Destrói o ambiente.
-- **Você me envia o `validacao.txt`.** Eu rodo `scripts/rc/inventario-schema.sql` e `scripts/backup/fingerprint-dados.sql` na produção (leitura) e comparo.
-  - O backup vale se o schema bater 10/10.
-  - Também é preciso que as tabelas não voláteis tenham a mesma contagem e o mesmo hash.
-  - As voláteis (`worker_heartbeats`, `ops_alerts`, `storage_gc`, `automation_runs`) mudam a cada minuto e só são conferidas por existência.
-- Limite: arquivos do Storage (vídeos e imagens) **não** entram no dump. As migrations 19–24 não tocam no Storage.
+Pré-requisitos: Windows PowerShell 5.1 ou 7+, Docker Desktop aberto (containers Linux), Node.js 18+ (`node` e `npm`), ~3 GB livres.
+Comandos e pasta exatos: resposta do Gate B0 no PR #21. Resumo:
+1. `1-backup-producao.ps1` (só leitura na produção) → `%USERPROFILE%\CriaFlowBackups\<data>`: `roles/schema/data/history_*.sql`,
+   `acl.sql`, `origem.txt` (coleta da produção no momento do dump), `SHA256SUMS.txt`. Coleta ANTES e DEPOIS do dump: se
+   alguém escreveu durante o dump, o script para e pede para repetir.
+2. `2-restaurar-e-validar.ps1 -Pasta <...>` → restaura num Supabase local isolado e gera `validacao.txt` + `resultado.txt`
+   (`APROVADO` só se schema 10/10, tabelas não voláteis idênticas e versões de Auth/Storage/Postgres iguais).
 
-**Prova feita aqui (banco local com dados de teste):** o mesmo fluxo, comando a comando (`docker cp` + `psql` no contêiner), restaurou o banco de origem com schema idêntico (10/10) e dados idênticos em 48 tabelas, incluindo `auth.users` e o histórico de migrations. Os `.ps1` em si não foram executados (não há PowerShell neste ambiente). Se algum passo falhar, envie só a mensagem de erro, sem a conexão.
+O que o backup **preserva**: papéis, schema (tabelas, funções, gatilhos, **políticas RLS**), dados (incl. `auth.users`,
+`storage.objects` = metadados), histórico de migrations, **grants** de `anon/authenticated/service_role` e policies do
+Storage (`acl.sql`, porque o dump oficial não os preserva). O que **não** preserva (e como recuperar): arquivos do Storage
+(as migrations 19–24 não os tocam); agendamentos `cron.job` e o segredo do Vault `worker_tick_secret` (recriados pelas
+migrations 7 e 15; `origem.txt` guarda nomes, horários e md5 dos comandos); segredos de Edge Functions e configuração do Auth
+(painel, não estão no banco).
+
+Fatos verificados na produção (só leitura): Auth `20261116120000` (85) e Storage `81` (82) = ambiente de restauração do CLI
+3.5.0, colunas do Auth idênticas, nenhuma coluna do Storage ausente no local; papel `postgres` com leitura em tudo que a coleta
+usa, `BYPASSRLS` e nenhuma tabela com `FORCE RLS` (a coleta vê todas as linhas); nenhum papel personalizado.
+
+Teste ponta a ponta aqui (mesmos comandos dos `.ps1`, scripts em CRLF): schema 10/10 e 44 tabelas idênticas; o comparador
+acusou corretamente 1 campo alterado em 1 linha e a diferença de versão do Auth do banco de teste. Os `.ps1` não foram
+executados num Windows real (não há PowerShell aqui).
 
 ## 2. Gate B — aplicação (após backup validado e autorização)
 Uma migration por vez, na ordem 19 → 24, conferindo entre elas (critérios em `GATE_B_PRE_IMPLANTACAO.md` §8):
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\backup\3-aplicar-migration.ps1 -Numero 19
+powershell -ExecutionPolicy Bypass -File scripts\backup\3-aplicar-migration.ps1 -Numero 19 -Backup "<pasta do backup APROVADO>"
 ```
 - O script pede a frase `APLICAR 19` e a conexão oculta.
 - Roda `scripts/rc/aplicar-migration.sh` num contêiner `postgres:17`:

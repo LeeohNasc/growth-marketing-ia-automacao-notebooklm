@@ -108,7 +108,7 @@ coerente sem mexer nas 13 antigas. O reparo pode ser feito depois, isolado, se o
 ## 7. Ordem de implantação recomendada (quando autorizada)
 Janela curta; você ou eu com acesso autorizado; um passo por vez, conferindo antes de seguir.
 0. Backup feito **e restaurado** (§3). Rodar `scripts/rc/diagnostico-producao.sql` e o inventário → guardar "antes".
-1. `scripts\backup\3-aplicar-migration.ps1 -Numero 19` (Windows, via Docker; ensaiado contra banco local = produção) → conferir hash da função.
+1. `scripts\backup\3-aplicar-migration.ps1 -Numero 19 -Backup <pasta APROVADA>` (Windows, via Docker; ensaiado contra banco local = produção) → conferir hash da função.
 2. Idem 20 → conferir analytics.
 3. Idem **21** (preâmbulo de locks automático) → inventário, `usage_ledger`, heartbeat do worker no minuto seguinte.
 4. Idem 22 → web atual: tela de assinatura abre.
