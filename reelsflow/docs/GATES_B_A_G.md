@@ -18,7 +18,7 @@ Comandos e pasta exatos: resposta do Gate B0 no PR #21. Resumo:
    `acl.sql`, `origem.txt` (coleta da produção no momento do dump), `SHA256SUMS.txt`. Coleta ANTES e DEPOIS do dump: se
    alguém escreveu durante o dump, o script para e pede para repetir.
 2. `2-restaurar-e-validar.ps1 -Pasta <...>` → restaura num Supabase local isolado e gera `validacao.txt` + `resultado.txt`
-   (`APROVADO` só se schema 10/10, tabelas não voláteis idênticas e versões de Auth/Storage/Postgres iguais).
+   (`APROVADO` só com manifesto SHA-256 completo, duas coletas válidas, schema 10/10, tabelas não voláteis idênticas e versões de Auth/Storage/Postgres iguais). Uma nova tentativa invalida o resultado anterior; se a comparação falhar, o script guarda o diagnóstico e termina com erro.
 
 O que o backup **preserva**: papéis, schema (tabelas, funções, gatilhos, **políticas RLS**), dados (incl. `auth.users`,
 `storage.objects` = metadados), histórico de migrations, **grants** de `anon/authenticated/service_role` e policies do
