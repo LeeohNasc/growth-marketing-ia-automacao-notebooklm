@@ -1653,6 +1653,9 @@ var CARD_FORMATS = {
 };
 var CARD_FORMAT_KEYS = Object.keys(CARD_FORMATS);
 
+// ../../packages/domain/src/privacy/export.ts
+var EXPORT_MEDIA_URL_TTL_SECONDS = 2 * 3600;
+
 // src/publishing/rules.ts
 var RULE_DEFAULTS = {
   append_from_collection: { enabled: true, params: {} },
