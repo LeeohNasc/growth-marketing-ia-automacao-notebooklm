@@ -1,22 +1,31 @@
 import type { Metadata } from "next";
 import { formatBytes } from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { BILLING_ERRORS, FEATURE_LABELS, LIMIT_LABELS, PROVIDER_STATUS, formatMoney, type CatalogPlan } from "@/lib/billing/labels";
+import { billingConfig } from "@/lib/billing/server";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import { CheckoutStatus } from "./checkout-status";
 
-export const metadata: Metadata = { title: "Assinatura" };
+export const metadata: Metadata = { title: "Plano e faturamento" };
 
-const PLAN_LABELS: Record<string, string> = { starter: "Starter", pro: "Pro", agency: "Agency" };
 const PLATFORM: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube" };
+const PAID = ["active", "trialing", "past_due", "unpaid"];
 
-type Usage = {
-  limits: { seats: number; accounts_per_platform: number; videos: number; storage_bytes: number };
-  seats: number;
-  videos: number;
-  storage_bytes: number;
-  accounts_by_platform: Record<string, number>;
+type Entitlements = {
+  plan: string;
+  plan_name: string | null;
+  version: number;
+  limits: Record<string, number>;
+  features: Record<string, boolean>;
+  usage: { seats: number; videos: number; storage_bytes: number; accounts_total: number; accounts_by_platform: Record<string, number> };
+  quotas: Record<string, { used: number; limit: number | null }>;
+  period_start: string;
+  over_limit: { key: string; used: number; limit: number; platform?: string }[];
 };
 
 function Meter({ label, used, limit, format = (n: number) => n.toLocaleString("pt-BR") }: { label: string; used: number; limit: number; format?: (n: number) => string }) {
@@ -24,11 +33,11 @@ function Meter({ label, used, limit, format = (n: number) => n.toLocaleString("p
   const tone = ratio >= 1 ? "bg-destructive" : ratio >= 0.8 ? "bg-warning" : "bg-primary";
   return (
     <div className="grid gap-1.5">
-      <div className="flex justify-between gap-2 text-sm">
+      <div className="flex flex-wrap justify-between gap-x-2 text-sm">
         <span>{label}</span>
         <span className="tabular-nums text-muted-foreground">
           {format(used)} de {format(limit)}
-          {ratio >= 1 && <span className="ml-1 font-medium text-destructive">· limite atingido</span>}
+          {used > limit ? <span className="ml-1 font-medium text-destructive">· acima do limite</span> : ratio >= 1 && <span className="ml-1 font-medium text-destructive">· limite atingido</span>}
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-primary/15" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used}>
@@ -38,41 +47,184 @@ function Meter({ label, used, limit, format = (n: number) => n.toLocaleString("p
   );
 }
 
-export default async function BillingPage({ params }: { params: Promise<{ workspace: string }> }) {
+function Unlimited({ label, used, format = (n: number) => n.toLocaleString("pt-BR") }: { label: string; used: number; format?: (n: number) => string }) {
+  return (
+    <div className="flex flex-wrap justify-between gap-x-2 text-sm">
+      <span>{label}</span>
+      <span className="tabular-nums text-muted-foreground">{format(used)} · sem limite no plano</span>
+    </div>
+  );
+}
+
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+
+export default async function BillingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ workspace: string }>;
+  searchParams: Promise<{ checkout?: string; billing_error?: string; billing_notice?: string }>;
+}) {
   const { workspace: slug } = await params;
-  const { workspace } = await requireWorkspace(slug);
+  const sp = await searchParams;
+  const { workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
-  const [{ data: sub }, { data: usage }] = await Promise.all([
-    supabase.from("subscriptions").select("plan, status").eq("workspace_id", workspace.id).maybeSingle(),
-    supabase.rpc("workspace_usage", { p_workspace: workspace.id }),
+  const cfg = billingConfig();
+  const [{ data: sub }, { data: ent }, { data: catalog }] = await Promise.all([
+    supabase
+      .from("subscriptions")
+      .select("plan, status, provider_status, current_period_end, cancel_at_period_end, billing_interval, trial_end")
+      .eq("workspace_id", workspace.id)
+      .maybeSingle(),
+    supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
+    supabase.rpc("billing_catalog", { p_livemode: cfg.livemode }),
   ]);
-  const u = usage as Usage | null;
+  const e = ent as Entitlements | null;
+  const plans = ((catalog as CatalogPlan[] | null) ?? []).filter((p) => p.prices.month || p.prices.year);
+  const canManage = role === "owner" || role === "admin";
+  const status = sub?.provider_status ? PROVIDER_STATUS[sub.provider_status] : null;
+  const hasPaid = Boolean(sub?.provider_status && PAID.includes(sub.provider_status));
+  const labels = Object.fromEntries([...(catalog as CatalogPlan[] | null ?? []).map((p) => [p.plan, p.name]), [e?.plan ?? "", e?.plan_name ?? ""]]);
+
+  const limitRows = e
+    ? Object.entries({
+        social_accounts: e.usage.accounts_total,
+        seats: e.usage.seats,
+        videos: e.usage.videos,
+        storage_bytes: e.usage.storage_bytes,
+        ...Object.fromEntries(Object.entries(e.quotas).map(([k, v]) => [k, v.used])),
+      })
+    : [];
+  const perPlatform = typeof e?.limits.accounts_per_platform === "number" ? e.limits.accounts_per_platform : undefined;
+  const included = e ? Object.entries(e.features).filter(([, on]) => on).map(([k]) => FEATURE_LABELS[k] ?? k) : [];
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Assinatura</h1>
+    <div className="mx-auto grid max-w-4xl gap-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Plano e faturamento</h1>
+
+      {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}
+      {sp.checkout === "canceled" && <Alert>Pagamento cancelado. Nenhuma cobrança foi feita e o plano não mudou. Você pode tentar de novo quando quiser.</Alert>}
+      {sp.billing_error && <Alert variant="destructive">{BILLING_ERRORS[sp.billing_error] ?? "Não foi possível concluir a operação. Nada foi cobrado."}</Alert>}
+      {sp.billing_notice === "manage" && <Alert>Este workspace já tem uma assinatura. Para mudar de plano, use o gerenciamento da assinatura.</Alert>}
+
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            Plano {sub ? PLAN_LABELS[sub.plan] : "—"}
-            <Badge variant="outline">Provisório</Badge>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            Plano {e?.plan_name ?? "—"}
+            {status && (
+              <Badge variant={status.tone === "success" ? "success" : status.tone === "muted" ? "outline" : "warning"}>{status.label}</Badge>
+            )}
+            {cfg.configured && !cfg.livemode && <Badge variant="outline">Pagamentos em modo de teste</Badge>}
           </CardTitle>
           <CardDescription>
-            Os limites abaixo são provisórios e a cobrança não está integrada: nada é cobrado. Preços e limites definitivos ainda serão decididos.
+            {hasPaid && sub?.current_period_end ? (
+              sub.cancel_at_period_end ? (
+                <>Cancelamento agendado: o plano vale até {fmtDate(sub.current_period_end)} e depois volta ao Starter. Nada é apagado.</>
+              ) : sub.provider_status === "trialing" && sub.trial_end ? (
+                <>Período de teste até {fmtDate(sub.trial_end)}. A primeira cobrança acontece depois dessa data.</>
+              ) : (
+                <>
+                  Próxima renovação em {fmtDate(sub.current_period_end)}
+                  {sub.billing_interval === "year" ? " (anual)" : sub.billing_interval === "month" ? " (mensal)" : ""}.
+                </>
+              )
+            ) : sub?.provider_status === "incomplete" ? (
+              "O pagamento ainda não foi confirmado. O plano é liberado assim que a confirmação chegar ao nosso servidor."
+            ) : (
+              "Sem assinatura paga. Nada é cobrado neste workspace."
+            )}
           </CardDescription>
         </CardHeader>
-        {u && (
-          <CardContent className="grid gap-5">
-            <Meter label="Membros e convites" used={u.seats} limit={u.limits.seats} />
-            <Meter label="Vídeos na biblioteca" used={u.videos} limit={u.limits.videos} />
-            <Meter label="Armazenamento" used={u.storage_bytes} limit={u.limits.storage_bytes} format={formatBytes} />
-            {Object.keys(PLATFORM).map((p) => (
-              <Meter key={p} label={`Contas ${PLATFORM[p]}`} used={u.accounts_by_platform[p] ?? 0} limit={u.limits.accounts_per_platform} />
-            ))}
-            <p className="text-xs text-muted-foreground">Contas simuladas não contam no limite. Arquivos de vídeos na lixeira contam no armazenamento até serem apagados.</p>
+        {sub?.provider_status === "past_due" && (
+          <CardContent>
+            <Alert variant="warning">O último pagamento falhou. Atualize a forma de pagamento para não perder o plano.</Alert>
           </CardContent>
         )}
       </Card>
+
+      {e && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Uso e limites</CardTitle>
+            <CardDescription>Valores reais deste workspace. Itens mensais contam a partir de {fmtDate(e.period_start)}.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-5">
+            {e.over_limit.length > 0 && (
+              <Alert variant="warning">
+                Este workspace está acima do limite do plano em: {e.over_limit.map((o) => (o.platform ? `${LIMIT_LABELS[o.key]} (${PLATFORM[o.platform] ?? o.platform})` : LIMIT_LABELS[o.key] ?? o.key)).join(", ")}. Nada foi apagado;
+                novas criações desses itens ficam bloqueadas até você remover itens ou mudar de plano.
+              </Alert>
+            )}
+            {limitRows.map(([k, used]) => {
+              const label = LIMIT_LABELS[k] ?? k;
+              const format = k === "storage_bytes" ? formatBytes : undefined;
+              const limit = e.limits[k];
+              if (typeof limit === "number") return <Meter key={k} label={label} used={used} limit={limit} format={format} />;
+              // Itens mensais sem limite só aparecem se houve uso (evita lista longa de "sem limite").
+              if (k.endsWith("_month") && used === 0) return null;
+              return <Unlimited key={k} label={label} used={used} format={format} />;
+            })}
+            {perPlatform !== undefined &&
+              Object.keys(PLATFORM).map((p) => (
+                <Meter key={p} label={`Contas ${PLATFORM[p]}`} used={e.usage.accounts_by_platform[p] ?? 0} limit={perPlatform} />
+              ))}
+            {included.length > 0 && (
+              <p className="text-sm">
+                <span className="font-medium">Recursos do plano:</span> {included.join(", ")}.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">Contas simuladas e vídeos na lixeira não contam nos limites (o bloqueio de envio usa a mesma regra).</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {canManage && cfg.configured && !hasPaid && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Escolher um plano</CardTitle>
+            <CardDescription>
+              O pagamento é feito na página segura da Stripe. O plano só é liberado depois que o pagamento é confirmado ao nosso servidor.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {plans.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Os planos pagos ainda não estão disponíveis para contratação.</p>
+            ) : (
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {plans.map((p) => (
+                  <li key={p.plan} className="grid content-start gap-2 rounded-lg border p-4">
+                    <span className="font-medium">{p.name}</span>
+                    {p.audience && <span className="text-xs text-muted-foreground">{p.audience}</span>}
+                    <ul className="grid gap-0.5 text-xs text-muted-foreground">
+                      {(["social_accounts", "seats", "publications_month"] as const)
+                        .filter((k) => typeof p.limits[k] === "number")
+                        .map((k) => (
+                          <li key={k}>
+                            {LIMIT_LABELS[k]}: {p.limits[k]!.toLocaleString("pt-BR")}
+                          </li>
+                        ))}
+                    </ul>
+                    {(["month", "year"] as const).map((iv) =>
+                      p.prices[iv] ? (
+                        <form key={iv} action="/api/billing/checkout" method="post" className="grid">
+                          <input type="hidden" name="workspace" value={workspace.id} />
+                          <input type="hidden" name="plan" value={p.plan} />
+                          <input type="hidden" name="interval" value={iv} />
+                          <Button type="submit" size="sm" variant={iv === "month" ? "default" : "outline"}>
+                            {formatMoney(p.prices[iv]!.amount, p.prices[iv]!.currency)}/{iv === "month" ? "mês" : "ano"} · Assinar
+                          </Button>
+                        </form>
+                      ) : null,
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {!cfg.configured && canManage && <p className="text-sm text-muted-foreground">A contratação de planos ainda não está disponível neste ambiente.</p>}
+      {!canManage && <p className="text-sm text-muted-foreground">Somente o proprietário ou um administrador pode alterar o plano deste workspace.</p>}
     </div>
   );
 }

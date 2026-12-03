@@ -56,7 +56,9 @@ describe("catálogo: comportamento atual preservado", () => {
   });
 
   it("nenhum preço semeado e o catálogo público só mostra versões ativas, sem IDs da Stripe", async () => {
-    expect(Number((await q("select count(*) n from public.billing_prices"))[0]!.n)).toBe(0);
+    // (outras suítes cadastram preços fictícios em planos de teste próprios; aqui só os planos reais)
+    expect(Number((await q(`select count(*) n from public.billing_prices pr join public.billing_plan_versions v on v.id = pr.plan_version_id
+                            where v.plan in ('starter','business','pro','premium','agency') and v.version < 100`))[0]!.n)).toBe(0);
     const cat = (await asUser(null, (db) => db.query("select public.billing_catalog() as c"))).rows[0].c as Array<Record<string, unknown>>;
     expect(cat.map((p) => p.plan)).toContain("starter");
     expect(cat.map((p) => p.plan)).not.toContain("business"); // rascunho
@@ -98,7 +100,8 @@ describe("versões: validação, imutabilidade e ativação", () => {
 
   it("alterações de catálogo, preço e plano ficam na auditoria", async () => {
     const id = await activeVersion("business", { seats: 4 });
-    await q("insert into public.billing_prices (plan_version_id, billing_interval, unit_amount, stripe_price_id) values ($1, 'month', 1000, 'price_auditoria1')", [id]);
+    const draft = await pinnedVersion("business", { seats: 4 });
+    await q("insert into public.billing_prices (plan_version_id, billing_interval, unit_amount, stripe_price_id) values ($1, 'month', 1000, 'price_auditoria1')", [draft]);
     await expectPgError(q("update public.billing_prices set unit_amount = 1 where stripe_price_id = 'price_auditoria1'"), ["55000"]);
     const a = await q<{ action: string }>("select action from public.audit_logs where entity_id = $1 or entity in ('billing_price') order by id", [id]);
     expect(a.map((r) => r.action)).toEqual(expect.arrayContaining(["billing.plan_version.insert", "billing.plan_version.update", "billing.price.insert"]));
