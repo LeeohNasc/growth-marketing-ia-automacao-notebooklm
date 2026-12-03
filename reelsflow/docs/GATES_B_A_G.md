@@ -11,6 +11,19 @@ Data: 03/12/2026 · `main` = `741d419`. Produção sem nenhuma alteração. Cada
 | F — homologação | **Preparado** (cenários) | D em preview |
 | G — lançamento | **Preparado** (checklist) | B–F concluídos |
 
+**Ciclo de 03/12/2026 (noite): funcionalidades em PRs abertos, nada em produção.**
+
+| PR | Conteúdo | Migration | Testes | Homologação local |
+|---|---|---|---|---|
+| #22 `claude/criaflow-split-screen` | Tela Dividida (editor, render no navegador, Biblioteca) + aba "Editores" | 25 | CI verde; banco 200, worker 131, render real 39 | `split-local.sh` 26/26 |
+| #23 `claude/criaflow-analytics` | Métricas de conteúdo via Zernio, Resultados com abas, página por vídeo | 26 | banco 199, worker 135, domínio 111 | `analytics-local.sh` 28/28 |
+| #24 `claude/criaflow-marca` | ReelsFlow → CriaFlow nos textos visíveis | — | banco 195, worker 131 | build local, 1280/390 px |
+
+Ordem de merge sugerida: #21 → #22 → #23 → #24 (conflitos triviais entre #22/#23/#24 em `export.ts`, `create/page.tsx` e
+`analytics/page.tsx`). Em produção, a ordem é sempre: migrations 19–24 (Gate B) → 25 → 26 → bundle do worker → web.
+Ainda **não existem**: legendas automáticas, estilos de legenda, marca-d'água e edição em massa. Pendente de porte: RLS
+performance (será a 27, medir de novo antes).
+
 ## 1. Backup e restauração (Windows) — desbloqueia o B
 Pré-requisitos: Windows PowerShell 5.1 ou 7+, Docker Desktop aberto (containers Linux), Node.js 18+ (`node` e `npm`), ~3 GB livres.
 Comandos e pasta exatos: resposta do Gate B0 no PR #21. Resumo:
@@ -164,7 +177,7 @@ worker (`zernio-publishing.test.ts`, Zernio falsa + Postgres real).
 
 **Para depois (não bloqueiam):**
 - reparo do histórico antigo de migrations;
-- domínio e marca CriaFlow nos identificadores;
+- domínio e marca CriaFlow nos identificadores (os textos visíveis já mudam no PR #24);
 - CAPTCHA, caso o limite de tentativas seja suficiente;
 - conexão nativa Meta;
 - legendas automáticas e edição em massa no Split;
