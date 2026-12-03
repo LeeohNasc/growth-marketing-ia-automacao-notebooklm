@@ -42,6 +42,18 @@ main naquele momento (hoje, a 20 desta Fase 1), sem mudar o conteúdo. Fazer iss
    renderização, armazenamento).
 6. **RLS performance** — renumerar a 16; medir de novo antes de aplicar.
 
+### Andamento (03/12/2026)
+
+- Passo 3 (cobrança): integrado na main (catálogo versionado, migrations 21–23 no repositório; produção ainda está na 18, as 19–24 aguardam o Gate B).
+- Passo 5 (Split Screen): portado na branch `claude/criaflow-split-screen` antes do passo 4, porque não depende
+  de analytics. Só os 2 commits próprios (`0db809c`, `e96d063`); migration renumerada para
+  `20261204000025_split_projects.sql` sem mudança de conteúdo; `split_projects` incluída na exportação LGPD.
+  Verificado: typecheck, lint, build, domínio (111), conectores (79), banco limpo com todas as migrations (200),
+  worker (131), renderização real no Chromium (39, dos quais 6 da Tela Dividida) e homologação local no app real
+  (`scripts/homolog/split-local.sh`, 26/26). Legendas automáticas e edição em massa **não existem** ainda.
+- Passo 4 (analytics): pendente; a migration passará a ser a 26.
+- Passo 6 (RLS): pendente; passará a ser a 27.
+
 Cada passo é um PR separado, com CI verde (typecheck, lint, testes de unidade, de banco e E2E) e **sem
 aplicar nada em produção** até nova autorização.
 

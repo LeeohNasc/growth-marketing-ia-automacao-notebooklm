@@ -31,10 +31,10 @@ export const NAV_ITEMS: NavItem[] = [
     key: "create",
     label: "Criar",
     icon: SquarePen,
-    description: "Vídeos, Card Editorial e novas campanhas.",
+    description: "Vídeos, Card Editorial, Tela Dividida e novas campanhas.",
     sections: [
       { path: "create/quick", label: "Publicação rápida" },
-      { path: "create", label: "Card Editorial" },
+      { path: "create", label: "Editores" },
       { path: "library", label: "Biblioteca" },
       { path: "campaigns/new", label: "Campanha" },
     ],
