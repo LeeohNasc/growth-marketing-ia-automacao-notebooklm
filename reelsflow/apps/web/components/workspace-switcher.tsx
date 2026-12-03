@@ -11,21 +11,34 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-type Ws = { id: string; name: string; slug: string; role: WorkspaceRole };
+export type Ws = { id: string; name: string; slug: string; role: WorkspaceRole };
 
-export function WorkspaceSwitcher({ current, workspaces }: { current: Ws; workspaces: Ws[] }) {
+export function WorkspaceSwitcher({ current, workspaces, compact = false }: { current: Ws; workspaces: Ws[]; compact?: boolean }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="grid size-6 shrink-0 place-items-center rounded bg-secondary text-xs font-semibold uppercase">
-          {current.name.slice(0, 1)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{current.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{ROLE_LABELS[current.role]}</span>
-        </span>
-        <ChevronsUpDown className="size-4 text-muted-foreground" aria-hidden />
-        <span className="sr-only">Trocar de workspace</span>
+      <DropdownMenuTrigger
+        className={
+          compact
+            ? "mx-auto grid size-9 place-items-center rounded-md border bg-card text-xs font-semibold uppercase shadow-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            : "flex w-full items-center gap-2.5 rounded-lg border bg-card px-2.5 py-2 text-left text-sm shadow-xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        }
+        title={compact ? current.name : undefined}
+      >
+        {compact ? (
+          <span aria-hidden>{current.name.slice(0, 1)}</span>
+        ) : (
+          <>
+            <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/12 text-xs font-semibold uppercase text-primary-on-tint">
+              {current.name.slice(0, 1)}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium leading-tight">{current.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{ROLE_LABELS[current.role]}</span>
+            </span>
+            <ChevronsUpDown className="size-4 text-muted-foreground" aria-hidden />
+          </>
+        )}
+        <span className="sr-only">{compact ? `Workspace ${current.name}. ` : ""}Trocar de workspace</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
