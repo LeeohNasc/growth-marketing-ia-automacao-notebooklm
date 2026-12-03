@@ -5,7 +5,7 @@ Postgres 17.12, organização no plano **free**). Nenhuma escrita, migration, re
 
 ## Classificação: **BLOQUEADO** — único bloqueio: **não existe backup restaurável**
 Todo o resto está pronto: schema de produção comprovadamente idêntico ao do repositório, migrations testadas contra o
-código do worker em produção, aplicação transacional comprovada, deadlock encontrado e eliminado, rollbacks por migration.
+código do worker em produção, aplicação transacional comprovada, deadlock encontrado e mitigado (preâmbulo de locks; 15/15 sem erro sob carga, sem garantia absoluta), rollbacks por migration.
 Com o backup feito e restaurado em ambiente isolado (§3), a classificação passa a **PRONTO PARA AUTORIZAÇÃO**.
 
 ## 1. Diagnóstico inicial (produção, leitura)
@@ -70,17 +70,13 @@ recursos específicos de versão.
 - Não foi possível fazer o dump nesta sessão: exige a senha do banco (não há e não deve haver credencial aqui) e
   copiaria dados pessoais reais para este ambiente.
 
-**Para desbloquear (feito por você, na sua máquina, ou com autorização explícita para outro meio):**
-```bash
-supabase link --project-ref mxeazufhstmdvpvhfjhw
-supabase db dump -f roles.sql --role-only
-supabase db dump -f schema.sql
-supabase db dump -f data.sql --use-copy --data-only   # flags conforme `supabase db dump --help` da sua versão do CLI
-```
-Validação da restauração (isolada, sem tocar na produção): `supabase start` num diretório vazio →
-`psql "$LOCAL_DB" -f roles.sql -f schema.sql -c 'SET session_replication_role = replica' -f data.sql` → rodar
-`scripts/rc/inventario-schema.sql` e `scripts/rc/diagnostico-producao.sql` no banco restaurado e comparar com a produção
-(10 categorias e contagens iguais). Só então o backup conta como válido. Alternativa paga (não autorizada): plano Pro.
+**Para desbloquear:** procedimento Windows pronto e ensaiado em `docs/GATES_B_A_G.md` §1
+(`scripts/backup/1-backup-producao.ps1` → `2-restaurar-e-validar.ps1` → você me envia `validacao.txt`, só hashes).
+Achado do ensaio: o dump oficial **não** preserva grants de `anon`/`authenticated` nem policies de `storage.objects`;
+por isso o backup inclui `acl.sql` (`scripts/backup/exportar-acl.sql`). Com ele, a restauração isolada ficou idêntica à
+origem: schema 10/10 e dados em 48 tabelas (incl. `auth.users` e histórico de migrations).
+Inventário v2 da produção (leitura): `docs/migrations/inventario-producao-2026-12-03.txt` = repositório 1–17 (10/10).
+Alternativa paga (não autorizada): plano Pro.
 
 ## 4. Decisão sobre o reparo do histórico: **não reparar no Gate B**
 | Divergência | Causa | Impacto | Risco | Evidência | Alternativa sem reparo |
@@ -112,7 +108,7 @@ coerente sem mexer nas 13 antigas. O reparo pode ser feito depois, isolado, se o
 ## 7. Ordem de implantação recomendada (quando autorizada)
 Janela curta; você ou eu com acesso autorizado; um passo por vez, conferindo antes de seguir.
 0. Backup feito **e restaurado** (§3). Rodar `scripts/rc/diagnostico-producao.sql` e o inventário → guardar "antes".
-1. `DATABASE_URL=… bash scripts/rc/aplicar-migration.sh 19 --registrar` → conferir hash da função.
+1. `scripts\backup\3-aplicar-migration.ps1 -Numero 19` (Windows, via Docker; ensaiado contra banco local = produção) → conferir hash da função.
 2. Idem 20 → conferir analytics.
 3. Idem **21** (preâmbulo de locks automático) → inventário, `usage_ledger`, heartbeat do worker no minuto seguinte.
 4. Idem 22 → web atual: tela de assinatura abre.

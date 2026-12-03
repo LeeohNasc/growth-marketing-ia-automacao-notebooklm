@@ -1,0 +1,2 @@
+# Scripts executados no Linux/Docker mesmo quando o repositório é clonado no Windows.
+*.sh text eol=lf
