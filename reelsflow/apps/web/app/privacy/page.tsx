@@ -7,7 +7,7 @@ export default function PrivacyPage() {
   return (
     <LegalLayout title="Política de Privacidade" updated="19/11/2026">
       <p>
-        Esta política descreve como o ReelsFlow (“nós”) trata dados pessoais ao oferecer o serviço de organização, agendamento e publicação
+        Esta política descreve como o CriaFlow (“nós”) trata dados pessoais ao oferecer o serviço de organização, agendamento e publicação
         automática de vídeos em redes sociais, nos termos da Lei nº 13.709/2018 (LGPD). Controlador: <strong>[razão social, CNPJ e endereço a definir]</strong>.
         Encarregado (DPO): <strong>[nome e e-mail a definir]</strong>.
       </p>
@@ -49,7 +49,7 @@ export default function PrivacyPage() {
       </p>
       <h2>7. Exclusão de dados solicitada pela Meta</h2>
       <p>
-        Se você remover o ReelsFlow das configurações do Facebook, recebemos uma solicitação de exclusão e apagamos as credenciais e os dados das
+        Se você remover o nosso aplicativo das configurações do Facebook, recebemos uma solicitação de exclusão e apagamos as credenciais e os dados das
         contas vinculadas. Você recebe um código para acompanhar o status em <code>/data-deletion/&lt;código&gt;</code>.
       </p>
       <h2>8. Segurança</h2>

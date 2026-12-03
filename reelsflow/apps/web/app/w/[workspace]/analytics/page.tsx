@@ -78,7 +78,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Resultados</h1>
-          <p className="text-sm text-muted-foreground">Quantas publicações saíram, quando e por conta (dados do próprio ReelsFlow). Visualizações, curtidas e comentários ainda não estão disponíveis.</p>
+          <p className="text-sm text-muted-foreground">Quantas publicações saíram, quando e por conta (dados do próprio CriaFlow). Visualizações, curtidas e comentários ainda não estão disponíveis.</p>
         </div>
         <div className="flex rounded-md border p-0.5" role="group" aria-label="Período">
           {PERIODS.map((p) => (

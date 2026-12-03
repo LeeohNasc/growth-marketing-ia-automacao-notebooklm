@@ -67,7 +67,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
     {
       done: (realAccounts.count ?? 0) > 0,
       title: "Conectar uma rede social",
-      hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do ReelsFlow; enquanto isso, você pode enviar vídeos e montar rascunhos.",
+      hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do CriaFlow; enquanto isso, você pode enviar vídeos e montar rascunhos.",
       href: "accounts",
       cta: "Ver contas",
     },
