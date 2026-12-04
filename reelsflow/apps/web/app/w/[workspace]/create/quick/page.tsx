@@ -11,7 +11,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { QuickPublish, type QuickAccount, type QuickVideo } from "./quick-publish";
 
-export const metadata: Metadata = { title: "Publicação rápida" };
+export const metadata: Metadata = { title: "Criar publicação" };
 
 /** Vídeos prontos carregados para a busca local (os planos atuais vão até 200; a margem cobre bibliotecas maiores). */
 const VIDEO_LIMIT = 1000;
@@ -75,8 +75,8 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   };
 
   return (
-    <div className="grid max-w-7xl gap-6">
-      <PageHeader title="Publicação rápida" description="Escolha o vídeo, ajuste a legenda e o horário, revise e agende. Nada é publicado antes do horário." />
+    <div className="grid max-w-[85rem] gap-5">
+      {(!canEdit || accs.length === 0) && <PageHeader title="Criar publicação" description="Escolha o vídeo, personalize a legenda, revise a prévia e agende." global={false} />}
       {!canEdit ? (
         <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para agendar.</Alert>
       ) : accs.length === 0 ? (
