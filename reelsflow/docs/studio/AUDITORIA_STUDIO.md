@@ -51,7 +51,7 @@ Classificação de cada recurso:
 | Exportação MP4 | **Operacional** | Navegador, 1080p, 30 fps, com barra de progresso. Resolução e qualidade **não configuráveis**. |
 | Salvar na Biblioteca | **Operacional** | |
 | Enviar ao Composer | **Parcial** | Card Editorial: "Agendar" abre Criar publicação com o vídeo já escolhido. Tela Dividida: só leva à Biblioteca. |
-| Salvar, autosave, reabrir, duplicar, excluir | **Operacional (por editor)** | Tela Dividida com autosave. Card Editorial com botão salvar. Ambos permitem duplicar e excluir. |
+| Salvar, autosave, reabrir, duplicar, excluir | **Operacional (por editor), com uma lacuna** | Tela Dividida com autosave. Card Editorial com botão salvar, duplicar e excluir. Na Tela Dividida, duplicar e excluir existem no banco e nas ações do servidor, mas **não há botão na tela** (lacuna encontrada nesta auditoria; não alterada, fora do escopo da Fase 1). |
 | Isolamento por workspace | **Operacional** | RLS nas duas tabelas e storage com caminho por workspace. Testado. |
 
 Nada foi classificado como **simulado**. A política até aqui foi não criar controles sem efeito; a única menção a um recurso inexistente é o texto "em breve" da música de fundo.
@@ -67,3 +67,13 @@ O pedido do Studio AI 3.0 (linha do tempo de vários clipes, texto, filtros, leg
    - Serviço pago no servidor (ex.: OpenAI, Deepgram, AssemblyAI): custo por minuto, chave no backend, envio do áudio a terceiro, o que pede aviso de privacidade (LGPD).
    - Whisper no navegador: sem custo nem envio a terceiros, mas exige baixar um modelo de dezenas a centenas de MB, é lento em computador comum e tem qualidade inferior em pt-BR com modelos pequenos.
 3. **Escopo da primeira entrega.** As 4 fases somam várias semanas de trabalho. Cada fase precisa de migration (só local; produção depende de autorização) e de testes de renderização real.
+
+## Decisões tomadas (2026-12-04)
+
+| Ponto | Decisão |
+|---|---|
+| Renderização | No navegador. O lote será uma fila no navegador (Fase 4). |
+| Transcrição | OpenAI Whisper API, na Fase 3. Exige chave no servidor e aviso de privacidade (LGPD). |
+| Escopo | Fase 1 primeiro, com PR próprio, validada com vídeos reais antes da Fase 2. |
+
+O resultado da Fase 1 está em [FASE1_EDITOR.md](FASE1_EDITOR.md).
