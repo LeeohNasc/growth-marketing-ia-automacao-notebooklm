@@ -59,8 +59,8 @@ O que **não** está nesta fase e por isso não aparece na tela: texto, legendas
 | Domínio (`pnpm --filter @reelsflow/domain test`) | 142/142, dos quais 15 novos da linha do tempo |
 | Conectores | 79/79 |
 | Banco: RLS e integridade (`bash scripts/test-db.sh`) | 209/209, dos quais 5 novos do Studio; worker 135 + 5 ignorados (inalterado) |
-| Renderização real no Chromium (`playwright.editorial.config.ts`) | ver o PR; 6 testes novos do Studio |
-| Build + e2e do app | ver o PR |
+| Renderização real no Chromium (`playwright.editorial.config.ts`) | 45/45 (6 novos do Studio) |
+| Build de produção + e2e do app | build OK; 82 aprovados, 4 ignorados (inalterado) |
 | Typecheck e lint (todo o monorepo) | sem erros |
 | Contraste (`scripts/ux/contraste.mjs`) | 78/78 |
 
