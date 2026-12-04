@@ -94,7 +94,7 @@ export function PostPreview({
               <Film className="size-8" aria-hidden />
             </div>
           )}
-          {durationMs ? <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-xs font-medium tabular-nums text-white">{Math.round(durationMs / 1000)} s</span> : null}
+          {durationMs ? <span className="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-xs font-medium text-tech text-white">{Math.round(durationMs / 1000)} s</span> : null}
           {vertical && (
             <div aria-hidden className="absolute bottom-4 right-2 grid gap-4 text-white drop-shadow">
               {platform === "youtube" ? <ThumbsUp className="size-6" /> : <Heart className="size-6" />}

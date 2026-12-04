@@ -32,7 +32,7 @@ export default async function NewCampaignPage({ params, searchParams }: { params
   const today = Temporal.Now.plainDateISO(workspace.default_timezone).toString();
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <h1 className="text-page-title">Nova campanha</h1>
         <p className="text-sm text-muted-foreground">Mídias prontas (vídeos e cards) → contas e modelo → calendário gerado automaticamente → revisar → ativar.</p>

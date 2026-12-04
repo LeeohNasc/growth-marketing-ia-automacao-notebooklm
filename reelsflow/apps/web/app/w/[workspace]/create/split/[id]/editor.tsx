@@ -332,9 +332,10 @@ export function SplitEditor(props: Props) {
   const pct = Math.round(render.progress * 100);
 
   return (
-    <div className="grid gap-4 md:h-full md:min-h-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
-      {/* Prévia fixa */}
-      <section aria-label="Prévia" className="grid content-start justify-items-center gap-3 md:min-h-0 md:overflow-y-auto">
+    <div className="grid gap-4 md:h-full md:min-h-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
+      {/* Palco da prévia: área dominante, sempre em superfície escura (a classe .dark só redefine os tokens deste trecho;
+          o tema do resto da tela continua o escolhido pela pessoa). Escuro favorece a leitura de cor e contraste do vídeo. */}
+      <section aria-label="Prévia" className="dark grid content-start justify-items-center gap-3 rounded-2xl border bg-background p-4 text-foreground md:min-h-0 md:overflow-y-auto md:content-center md:p-6">
         <canvas
           ref={canvasRef}
           width={PREVIEW_W}
@@ -362,12 +363,12 @@ export function SplitEditor(props: Props) {
               aria-label="Posição na linha do tempo"
               className="min-w-0 flex-1 accent-[var(--color-primary)]"
             />
-            <span className="w-24 text-right text-xs tabular-nums text-muted-foreground">
+            <span className="w-24 text-right text-xs text-tech text-muted-foreground">
               {fmtS(t)} / {fmtS(total)}
             </span>
           </div>
           {ready && (
-            <div className="grid gap-1 text-[11px] text-muted-foreground" aria-label="Trechos usados">
+            <div className="grid gap-1 text-xs text-muted-foreground" aria-label="Trechos usados">
               {SLOTS.map((s) => {
                 const len = clipLength(cfg[s], durations[s]);
                 const shown = Math.min(1, len / Math.max(0.1, total));
@@ -377,7 +378,7 @@ export function SplitEditor(props: Props) {
                     <span className="relative h-1.5 flex-1 overflow-hidden rounded bg-muted">
                       <span className={`absolute inset-y-0 left-0 rounded ${s === cfg.main ? "bg-primary" : "bg-primary/50"}`} style={{ width: `${(cfg.duration === "loop_other" && s !== cfg.main ? 1 : shown) * 100}%` }} />
                     </span>
-                    <span className="w-28 text-right tabular-nums">
+                    <span className="w-28 text-right text-tech">
                       {fmtS(cfg[s].startS)}–{fmtS(cfg[s].startS + len)}
                       {s === cfg.main ? " · principal" : cfg.duration === "loop_other" ? " · repete" : len < total ? " · congela" : ""}
                     </span>

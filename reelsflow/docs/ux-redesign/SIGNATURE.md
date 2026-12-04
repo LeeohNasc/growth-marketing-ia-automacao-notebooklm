@@ -1,5 +1,7 @@
 # CriaFlow Signature System
 
+> **Substituído na identidade visual por [CLEAN_PREMIUM.md](CLEAN_PREMIUM.md).** Paleta (seções 1 e 3) e tipografia (seção 2) abaixo são históricas: a Instrument Serif foi removida e os tokens agora são os da Clean Premium. Continuam válidos a estrutura (Central de Comando, paleta de comandos, landing em seções), o movimento (seção 4) e a correção do harness de testes.
+
 Branch: `claude/criaflow-signature`, criada sobre `claude/criaflow-ux-redesign` (PR #25).
 Só interface e testes. **Nenhuma migration, segredo, Stripe, Zernio ou dado de produção foi alterado.**
 

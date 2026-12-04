@@ -159,7 +159,7 @@ export default async function CampaignPage({
   const st = CAMPAIGN_STATUS[campaign.status];
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="grid gap-1">
           <Link href={`/w/${slug}/campaigns`} className="text-sm text-muted-foreground hover:underline">
@@ -243,7 +243,7 @@ export default async function CampaignPage({
               <ul className="divide-y rounded-lg border text-sm">
                 {upcoming.slice(0, 12).map((j) => (
                   <li key={j.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-                    <span className="w-40 tabular-nums">{fmt.format(new Date(j.scheduled_at))}</span>
+                    <span className="w-40 text-tech">{fmt.format(new Date(j.scheduled_at))}</span>
                     <span className="min-w-0 flex-1 truncate">{mediaById.get(j.media_asset_id ?? "")?.name ?? "—"}</span>
                     <span className="text-xs text-muted-foreground">{accById.get(j.social_account_id ?? "")?.display_name}</span>
                     {conflictJobs.has(j.id) && <Badge variant="warning">Conflito</Badge>}

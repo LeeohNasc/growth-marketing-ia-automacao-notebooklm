@@ -34,7 +34,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
   const ws = { id: workspace.id, slug: workspace.slug, name: workspace.name, timezone: workspace.default_timezone };
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <PageHeader title="Configurações" description="Ajustes deste workspace. Perfil, segurança e dados pessoais ficam em Minha conta." />
       <div className="grid items-start gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
         <nav aria-label="Seções das configurações" className="grid gap-4 text-sm lg:sticky lg:top-20">

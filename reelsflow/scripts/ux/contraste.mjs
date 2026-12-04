@@ -11,15 +11,25 @@ export const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 const T = {
-  light: { bg: "#f5f3ef", card: "#fdfcfa", s2: "#eeebe5", fg: "#0b0e14", muted: "#555b67", primary: "#4257c4", pfg: "#ffffff", ontint: "#3a4db0", destr: "#b42318", success: "#17663a", warning: "#8a4b0b", info: "#1f5fbf", champ: "#7a6450", border: "#cfcac1", ring: "#4257c4", chart1: "#4257c4", chart2: "#0f7f68", chart3: "#9c7f5f" },
-  dark: { bg: "#0b0e14", card: "#11151d", s2: "#0e1218", fg: "#e8e5df", muted: "#9aa0ac", primary: "#8295e8", pfg: "#0b0e14", ontint: "#97a7f0", destr: "#f07167", success: "#5cc794", warning: "#e5b45a", info: "#7fb2f2", champ: "#b7a18a", border: "#2a3140", ring: "#a3b1f2", chart1: "#8295e8", chart2: "#3fbf9f", chart3: "#c7ae92" },
+  // CriaFlow Clean Premium. Valores da especificação; ajustes marcados com (ajuste) quando a especificação reprova AA.
+  light: { bg: "#f8fafc", card: "#ffffff", s2: "#f1f5f9", fg: "#111827", muted: "#606f85", primary: "#2563eb", pfg: "#ffffff", ontint: "#1d4ed8", tint: "#eff6ff",
+    destr: "#b91c1c", success: "#166534", warning: "#92400e", info: "#075985", pending: "#475569", processing: "#4338ca", ai: "#7c3aed", disabled: "#94a3b8",
+    border: "#e2e8f0", input: "#8592a6", ring: "#2563eb", chart1: "#2563eb", chart2: "#0d9488", chart3: "#7c3aed" },
+  dark: { bg: "#0b1120", card: "#111827", s2: "#1e293b", fg: "#f8fafc", muted: "#94a3b8", primary: "#3b82f6", pfg: "#0b1120", ontint: "#60a5fa", tint: "#172554",
+    destr: "#f87171", success: "#4ade80", warning: "#fbbf24", info: "#38bdf8", pending: "#cbd5e1", processing: "#a5b4fc", ai: "#a78bfa", disabled: "#64748b",
+    border: "#334155", input: "#6b7a90", ring: "#60a5fa", chart1: "#3b82f6", chart2: "#2dd4bf", chart3: "#a78bfa" },
 };
 const checks = [
   ["fg", "bg", 4.5], ["fg", "card", 4.5], ["muted", "bg", 4.5], ["muted", "card", 4.5], ["muted", "s2", 4.5],
   ["pfg", "primary", 4.5], ["primary", "card", 4.5], ["primary", "bg", 4.5], ["ontint", "card", 4.5],
-  ["destr", "card", 4.5], ["success", "card", 4.5], ["warning", "card", 4.5], ["info", "card", 4.5], ["champ", "card", 4.5],
-  ["ring", "bg", 3], ["ring", "card", 3], ["border", "card", 1.4], ["chart1", "card", 3], ["chart2", "card", 3], ["chart3", "card", 3],
+  ["ontint", "tint", 4.5], ["pending", "card", 4.5], ["processing", "card", 4.5], ["ai", "card", 4.5], ["ai", "s2", 4.5], ["primary", "s2", 3],
+  ["destr", "card", 4.5], ["success", "card", 4.5], ["warning", "card", 4.5], ["info", "card", 4.5], 
+  ["ring", "bg", 3], ["ring", "card", 3], ["input", "card", 3], ["muted", "tint", 4.5], ["chart1", "card", 3], ["chart2", "card", 3], ["chart3", "card", 3],
 ];
+// Selos e alertas: texto da cor sobre o próprio fundo tingido (12% sobre o fundo da página).
+const mix = (c, p, base) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * p + parseInt(base.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, "0")).join("");
+for (const v of Object.values(T)) for (const k of ["destr", "success", "warning", "info", "processing"]) v[k + "Tint"] = mix(v[k], 0.12, v.bg);
+for (const k of ["destr", "success", "warning", "info", "processing"]) checks.push([k, k + "Tint", 4.5]);
 let fail = 0;
 for (const [t, v] of Object.entries(T)) {
   for (const [a, b, min] of checks) {

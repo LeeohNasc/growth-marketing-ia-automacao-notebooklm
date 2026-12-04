@@ -65,8 +65,8 @@ const FAQ = [
 function SectionHead({ eyebrow, title, text, id }: { eyebrow: string; title: string; text?: string; id: string }) {
   return (
     <div className="max-w-2xl">
-      <p className="text-eyebrow text-brand">{eyebrow}</p>
-      <h2 id={id} className="text-editorial mt-3 text-4xl sm:text-5xl">
+      <p className="text-eyebrow text-primary-on-tint">{eyebrow}</p>
+      <h2 id={id} className="text-headline mt-3">
         {title}
       </h2>
       {text && <p className="mt-4 text-lg text-muted-foreground">{text}</p>}
@@ -76,7 +76,7 @@ function SectionHead({ eyebrow, title, text, id }: { eyebrow: string; title: str
 
 function Shot({ src, alt }: { src: string; alt: string }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-border-strong bg-[#0b0e14] shadow-lg">
+    <div className="overflow-hidden rounded-xl border bg-card shadow-lg">
       <Image src={src} alt={alt} width={1440} height={900} sizes="(min-width: 1024px) 640px, 100vw" className="h-auto w-full" />
     </div>
   );
@@ -113,13 +113,13 @@ export default function HomePage() {
       <main id="conteudo-principal" className="flex-1">
         {/* 1. Hero */}
         <section aria-labelledby="hero-titulo" className="relative overflow-hidden">
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(60%_60%_at_50%_0%,color-mix(in_oklab,var(--primary)_16%,transparent),transparent)]" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(60%_60%_at_50%_0%,color-mix(in_oklab,var(--primary)_9%,transparent),transparent)]" />
           <div className="relative mx-auto grid w-full max-w-6xl justify-items-center px-4 pb-10 pt-16 text-center sm:px-6 sm:pt-24">
             <p className="animate-rise inline-flex items-center gap-2 rounded-full border bg-card/70 px-3 py-1 text-xs font-medium text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-brand-soft" aria-hidden /> Creative Intelligence Platform
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden /> Creative Intelligence Platform
             </p>
-            <h1 id="hero-titulo" className="text-editorial animate-rise mt-6 max-w-4xl text-[2.75rem] sm:text-7xl lg:text-[5.25rem]">
-              Da ideia à publicação. <em className="text-brand">Tudo sob seu controle.</em>
+            <h1 id="hero-titulo" className="text-display animate-rise mt-6 max-w-4xl">
+              Da ideia à publicação. <span className="text-muted-foreground">Tudo sob seu controle.</span>
             </h1>
             <p className="animate-rise mt-6 max-w-2xl text-lg text-muted-foreground">
               Organize vídeos curtos, escreva e confira a prévia de cada rede, agende com precisão e acompanhe o que foi publicado. Em uma só plataforma.
@@ -171,7 +171,7 @@ export default function HomePage() {
           <ol className="mt-12 grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-2 lg:grid-cols-4">
             {FLOWS.map((f, i) => (
               <li key={f.title} className="grid content-start gap-3 bg-card p-6">
-                <span className="text-editorial text-4xl text-brand">{String(i + 1).padStart(2, "0")}</span>
+                <span className="text-tech text-sm text-primary-on-tint">{String(i + 1).padStart(2, "0")}</span>
                 <h3 className="font-medium">{f.title}</h3>
                 <p className="text-sm text-muted-foreground">{f.text}</p>
               </li>
@@ -255,8 +255,8 @@ export default function HomePage() {
         <section id="planos" aria-labelledby="planos-titulo" className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-24 sm:px-6">
           <div className="grid gap-8 rounded-2xl border bg-card p-6 shadow-sm sm:p-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
             <div className="max-w-2xl">
-              <p className="text-eyebrow text-brand">Planos</p>
-              <h2 id="planos-titulo" className="text-editorial mt-3 text-4xl">Comece pelo plano inicial</h2>
+              <p className="text-eyebrow text-primary-on-tint">Planos</p>
+              <h2 id="planos-titulo" className="text-headline mt-3">Comece pelo plano inicial</h2>
               <p className="mt-3 text-muted-foreground">
                 A criação de conta não pede cartão de crédito. Os planos pagos e seus preços ainda não estão disponíveis; quando forem lançados, os limites e valores de cada um aparecerão aqui e na área de Assinatura do seu workspace.
               </p>
@@ -269,8 +269,8 @@ export default function HomePage() {
 
         {/* 10. Perguntas frequentes */}
         <section id="perguntas" aria-labelledby="faq-titulo" className="mx-auto w-full max-w-3xl scroll-mt-20 px-4 pb-24 sm:px-6">
-          <p className="text-eyebrow text-brand">Perguntas frequentes</p>
-          <h2 id="faq-titulo" className="text-editorial mt-3 text-4xl">Antes de começar</h2>
+          <p className="text-eyebrow text-primary-on-tint">Perguntas frequentes</p>
+          <h2 id="faq-titulo" className="text-headline mt-3">Antes de começar</h2>
           <div className="mt-8 divide-y rounded-xl border bg-card shadow-xs">
             {FAQ.map((f) => (
               <details key={f.q} className="group px-5 py-4">
@@ -286,12 +286,12 @@ export default function HomePage() {
 
         {/* 11. CTA final */}
         <section aria-labelledby="cta-titulo" className="px-4 pb-24 sm:px-6">
-          <div className="mx-auto grid w-full max-w-6xl justify-items-center gap-6 rounded-2xl border border-[#2f3747] bg-[#0b0e14] bg-[radial-gradient(70%_90%_at_50%_0%,rgb(130_149_232_/_0.18),transparent)] px-6 py-16 text-center text-[#e8e5df] sm:py-20">
-            <LogoMark className="size-10 [&_rect]:fill-[#e8e5df] [&_path]:stroke-[#0b0e14] [&_circle]:fill-[#8295e8]" />
-            <h2 id="cta-titulo" className="text-editorial max-w-2xl text-4xl sm:text-5xl">
-              Sua próxima semana de conteúdo, <em className="text-[#b7a18a]">organizada hoje.</em>
+          <div className="mx-auto grid w-full max-w-6xl justify-items-center gap-6 rounded-2xl border bg-primary-soft px-6 py-16 text-center sm:py-20">
+            <LogoMark className="size-10" />
+            <h2 id="cta-titulo" className="text-headline max-w-2xl">
+              Sua próxima semana de conteúdo, organizada hoje.
             </h2>
-            <Button asChild size="lg" className="bg-[#8295e8] text-[#0b0e14] hover:bg-[#97a7f0]">
+            <Button asChild size="lg">
               <Link href="/signup">
                 Começar agora <ArrowRight aria-hidden />
               </Link>

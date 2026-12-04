@@ -35,7 +35,7 @@ export default async function QueuePage({
     supabase.from("social_accounts").select("id, display_name").eq("workspace_id", workspace.id).order("display_name"),
   ]);
   return (
-    <div className="mx-auto grid max-w-7xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div>
         <h1 className="text-page-title">Fila de publicação</h1>
         <p className="text-sm text-muted-foreground">Todas as publicações e a situação de cada uma. Clique no horário para ver detalhes ou reagendar.</p>

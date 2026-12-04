@@ -717,7 +717,7 @@ export function EditorialEditor(props: {
               value={time.t}
               onChange={(e) => videoRef.current && (videoRef.current.currentTime = Number(e.target.value))}
             />
-            <span className="w-24 text-right text-xs tabular-nums text-muted-foreground">
+            <span className="w-24 text-right text-xs text-tech text-muted-foreground">
               {time.t.toFixed(1)}s / {time.d.toFixed(1)}s
             </span>
             <Button type="button" size="icon" variant="ghost" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => setMuted((m) => !m)}>

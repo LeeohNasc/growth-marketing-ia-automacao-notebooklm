@@ -49,7 +49,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <h1 className="text-page-title">Editores</h1>
         <p className="text-sm text-muted-foreground">Monte conteúdos no próprio CriaFlow. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia.</p>
@@ -126,7 +126,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
                   {CARD_FORMATS[c.format].label.split(" (")[0]} · {c.media_kind === "video" ? "Vídeo" : c.media_kind === "image_pair" ? "2 imagens" : "Foto"}
                 </span>
                 <Badge variant={STATUS[c.render_status].variant}>{STATUS[c.render_status].label}</Badge>
-                <span className="text-xs tabular-nums text-muted-foreground">{fmt.format(new Date(c.updated_at))}</span>
+                <span className="text-xs text-tech text-muted-foreground">{fmt.format(new Date(c.updated_at))}</span>
               </li>
             ))}
           </ul>
@@ -146,7 +146,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
                 </Link>
                 <span className="text-xs text-muted-foreground">{((p.config ?? {}) as { ratio?: string }).ratio ?? "50/50"}</span>
                 <Badge variant={STATUS[p.render_status].variant}>{STATUS[p.render_status].label}</Badge>
-                <span className="text-xs tabular-nums text-muted-foreground">{fmt.format(new Date(p.updated_at))}</span>
+                <span className="text-xs text-tech text-muted-foreground">{fmt.format(new Date(p.updated_at))}</span>
               </li>
             ))}
           </ul>

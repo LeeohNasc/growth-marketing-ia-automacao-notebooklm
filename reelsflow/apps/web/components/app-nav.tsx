@@ -47,7 +47,7 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
                 className={cn(
                   "group relative flex h-9 items-center gap-3 rounded-md text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   collapsed ? "justify-center px-0" : "px-3",
-                  active ? "bg-card font-medium text-foreground shadow-xs ring-1 ring-border" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  active ? "bg-primary-soft font-medium text-primary-on-tint" : "font-medium text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
                 {active && !collapsed && <span aria-hidden className="absolute inset-y-2 -left-3 w-0.5 rounded-r-full bg-primary" />}

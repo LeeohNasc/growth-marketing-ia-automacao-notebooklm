@@ -29,7 +29,7 @@ export default async function AutomationsPage({ params }: { params: Promise<{ wo
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <h1 className="text-page-title">Automações</h1>
         <p className="text-sm text-muted-foreground">Regras executadas pelo sistema. Toda execução fica registrada abaixo.</p>

@@ -75,7 +75,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   };
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <PageHeader title="Publicação rápida" description="Escolha o vídeo, ajuste a legenda e o horário, revise e agende. Nada é publicado antes do horário." />
       {!canEdit ? (
         <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para agendar.</Alert>

@@ -124,11 +124,11 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
 
   const toneCls = { destructive: "text-destructive bg-destructive/10", warning: "text-warning bg-warning/12", info: "text-info bg-info/10" };
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <header className="animate-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <p className="text-eyebrow text-brand first-letter:uppercase">{longDate}</p>
-          <h1 className="text-editorial mt-1 text-[2.25rem] sm:text-[2.75rem]">
+          <p className="text-caption text-muted-foreground first-letter:uppercase">{longDate}</p>
+          <h1 className="text-page-title mt-1">
             {greeting}
             {firstName ? `, ${firstName}` : ""}.
           </h1>
@@ -242,7 +242,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
               <ol className="grid divide-y rounded-lg border">
                 {upcoming.map((j) => (
                   <li key={j.id} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-3 px-3 py-2.5 text-sm sm:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
-                    <time dateTime={j.scheduled_at} className="grid leading-tight tabular-nums">
+                    <time dateTime={j.scheduled_at} className="grid leading-tight text-tech">
                       <span className="font-medium">{fmtDay.format(new Date(j.scheduled_at))}</span>
                       <span className="text-xs text-muted-foreground">{fmtTime.format(new Date(j.scheduled_at))}</span>
                     </time>

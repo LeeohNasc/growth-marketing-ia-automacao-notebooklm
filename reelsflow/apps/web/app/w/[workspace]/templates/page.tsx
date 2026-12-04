@@ -18,7 +18,7 @@ export default async function TemplatesPage({ params }: { params: Promise<{ work
   const canEdit = can(role, "editContent");
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Padrões de publicação</h1>

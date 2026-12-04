@@ -176,7 +176,7 @@ export function QueueView(p: Props) {
                       <input type="checkbox" aria-label="Selecionar publicação" checked={selected.has(j.id)} onChange={() => toggle(j.id)} disabled={!EDITABLE_STATUSES.includes(j.status as JobStatus)} className="size-4 accent-[var(--primary)]" />
                     </td>
                   )}
-                  <td className="px-3 py-2 tabular-nums">
+                  <td className="whitespace-nowrap px-3 py-2 text-tech">
                     <button type="button" className="text-left hover:underline" onClick={() => setOpenId(j.id)}>
                       {fmt.format(new Date(j.scheduled_at))}
                     </button>
