@@ -1,3 +1,5 @@
+// OBSOLETO desde o redesign de UX (navegação em 10 áreas): valida a arquitetura antiga de 5 áreas.
+// A verificação atual de rotas, rolagem, erros e acessibilidade é scripts/ux/tour.cjs.
 // Regressões de experiência da navegação (local, dados sintéticos): menu de 5 áreas, abas por área,
 // endereços antigos, voltar/avançar, cliques rápidos, teclado, Ctrl+clique, celular, deslocamento de
 // layout, erros de console.

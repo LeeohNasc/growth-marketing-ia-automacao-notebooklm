@@ -50,7 +50,7 @@
   --border: #e3e3e8;
   --border-strong: #cfd0d6;
   --input: #d6d7dd;
-  --ring: #c93a2f;
+  --ring: #2f6fd6; /* foco em azul: não se confunde com erro (vermelho) nem com a cor da marca */
   --sidebar: #f3f3f6;
   --sidebar-foreground: #14151a;
   /* Cor de dados (série única). Não usar o coral em gráficos: lê-se como erro. */
@@ -94,7 +94,7 @@
   --border: #25262c;
   --border-strong: #34353d;
   --input: #30313a;
-  --ring: #ff5a4e;
+  --ring: #6a9ef2;
   --sidebar: #0f1013;
   --sidebar-foreground: #f3f3f5;
   --chart-1: #5b93f0;

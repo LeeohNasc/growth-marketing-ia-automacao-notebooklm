@@ -31,14 +31,21 @@ const ROTAS = [
 const PUBLICAS = [["landing", "/"], ["login", "/login"], ["cadastro", "/signup"], ["termos", "/terms"]];
 const VAZIO = [["vazio-inicio", "/w/vazio/overview"], ["vazio-biblioteca", "/w/vazio/library"], ["vazio-fila", "/w/vazio/queue"], ["vazio-resultados", "/w/vazio/analytics"]];
 
-async function login(ctx, email) {
+// Uma sessão por usuário, reaproveitada em todos os contextos (o login tem limite de tentativas).
+const sessoes = new Map();
+async function login(b, email) {
+  if (sessoes.has(email)) return sessoes.get(email);
+  const ctx = await b.newContext();
   const p = await ctx.newPage();
   await p.goto(`${APP}/login`);
   await p.getByLabel("E-mail").fill(email);
   await p.getByLabel("Senha").fill(UX_SENHA);
   await p.getByRole("button", { name: "Entrar" }).click();
   await p.waitForURL(/\/w(\/|$)|\/onboarding/, { timeout: 30000 });
-  await p.close();
+  const estado = await ctx.storageState();
+  await ctx.close();
+  sessoes.set(email, estado);
+  return estado;
 }
 (async () => {
   fs.mkdirSync(out, { recursive: true });
@@ -50,8 +57,8 @@ async function login(ctx, email) {
       for (const [email, rotas] of grupos) {
         const sel = rotas.filter(([n]) => !filtro || n.includes(filtro));
         if (!sel.length) continue;
-        const ctx = await b.newContext({ viewport: { width: w, height: w < 600 ? 844 : 900 }, colorScheme: theme, locale: "pt-BR", timezoneId: "America/Sao_Paulo" });
-        if (email) await login(ctx, email);
+        const storageState = email ? await login(b, email) : undefined;
+        const ctx = await b.newContext({ viewport: { width: w, height: w < 600 ? 844 : 900 }, colorScheme: theme, locale: "pt-BR", timezoneId: "America/Sao_Paulo", storageState });
         for (const [nome, rota] of sel) {
           const p = await ctx.newPage();
           const erros = [];
