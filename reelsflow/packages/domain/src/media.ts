@@ -231,7 +231,22 @@ const SPECS: Record<Platform, Spec> = {
 
 export type CompatIssue = { level: "error" | "warning"; code: string; message: string };
 export type PlatformCompat = { status: "ok" | "warning" | "error"; verified?: boolean; issues: CompatIssue[] };
-export type Compatibility = { rulesVersion: string; kind?: "video" | "image"; platforms: Record<Platform, PlatformCompat> };
+export type Compatibility = { rulesVersion: string; kind?: "video" | "image" | "audio"; platforms: Record<Platform, PlatformCompat> };
+
+/** Áudio (MP3/M4A): serve só como música no Editor de vídeo; não é publicável em nenhuma rede. */
+export const AUDIO_RULES_VERSION = "2026-12-04-audio-v1";
+export function evaluateAudioCompatibility(): Compatibility {
+  const no = (label: string): PlatformCompat => ({
+    status: "error",
+    verified: true,
+    issues: [{ level: "error", code: "audio_only", message: `Arquivo só de áudio: não é publicado no ${label}. Use como música no Editor de vídeo.` }],
+  });
+  return {
+    rulesVersion: AUDIO_RULES_VERSION,
+    kind: "audio",
+    platforms: { instagram_reels: no("Instagram"), facebook_reels: no("Facebook"), tiktok: no("TikTok"), youtube_shorts: no("YouTube") },
+  };
+}
 
 /**
  * Imagem (ex.: Card Editorial renderizado). Mesmas chaves por rede da compatibilidade de vídeo

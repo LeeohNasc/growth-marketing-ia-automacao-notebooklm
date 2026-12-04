@@ -9,10 +9,13 @@ import { SplitRenderError } from "./render";
  * O worker analisa o arquivo depois (tipo real, codec, duração). Nunca sobrescreve: sempre mídia nova.
  */
 export const MAX_SPLIT_BYTES = 50 * 1024 * 1024; // limite atual do armazenamento por arquivo
+/** Áudio (MP3/M4A) só entra como música do Editor de vídeo (migration 28). */
+export type LibraryMime = "video/mp4" | "video/quicktime" | "audio/mpeg" | "audio/mp4";
+const EXT: Record<LibraryMime, string> = { "video/mp4": "mp4", "video/quicktime": "mov", "audio/mpeg": "mp3", "audio/mp4": "m4a" };
 
 export async function uploadToLibrary(
   supabase: SupabaseClient,
-  args: { workspaceId: string; blob: Blob; name: string; mime?: "video/mp4" | "video/quicktime"; thumbnail?: Blob | null; onStep?: (s: "hashing" | "uploading" | "finalizing") => void },
+  args: { workspaceId: string; blob: Blob; name: string; mime?: LibraryMime; thumbnail?: Blob | null; onStep?: (s: "hashing" | "uploading" | "finalizing") => void },
 ): Promise<{ mediaId: string }> {
   const { workspaceId, blob } = args;
   if (blob.size > MAX_SPLIT_BYTES) {
@@ -21,7 +24,7 @@ export async function uploadToLibrary(
   args.onStep?.("hashing");
   const digest = await sha256File(blob);
   const mime = args.mime ?? "video/mp4";
-  const name = `${args.name.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "Tela dividida"}.${mime === "video/mp4" ? "mp4" : "mov"}`;
+  const name = `${args.name.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "Tela dividida"}.${EXT[mime]}`;
   const { data: begun, error: beginErr } = await supabase.rpc("begin_media_upload", {
     p_workspace: workspaceId,
     p_files: [{ name, size: blob.size, mime, sha256: digest }],
