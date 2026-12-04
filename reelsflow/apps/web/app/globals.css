@@ -22,88 +22,110 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* Editorial complementar: Instrument Serif (OFL), só em títulos de destaque. Latin cobre acentos do português. */
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
+}
+
 :root {
-  /* ===== CriaFlow · tokens (tema claro) =====
-     Marca: coral CriaFlow (mantido). Neutros levemente frios; superfícies em 3 níveis.
-     Contrastes WCAG 2.2 AA verificados em scripts/ux/contraste.mjs. */
-  --background: #f8f8fa;
-  --foreground: #14151a;
-  --card: #ffffff;
-  --card-foreground: #14151a;
+  /* ===== CriaFlow Signature System · tema claro =====
+     Paleta-base: Obsidian #0B0E14 · Graphite #171D29 · Ivory #E8E5DF · Champagne #B7A18A · Iris #8295E8.
+     No claro, Iris e Champagne originais não passam AA sobre fundo claro (2,4:1 e 2,4:1); usamos variantes
+     escurecidas da mesma matiz. Todos os pares verificados em scripts/ux/contraste.mjs (WCAG 2.2 AA). */
+  --background: #f5f3ef; /* ivory clareado */
+  --foreground: #0b0e14; /* obsidian */
+  --card: #fdfcfa;
+  --card-foreground: #0b0e14;
   --popover: #ffffff;
-  --popover-foreground: #14151a;
-  --surface-2: #f2f2f5; /* faixas, cabeçalhos de tabela, áreas recuadas */
-  --primary: #c93a2f;
+  --popover-foreground: #0b0e14;
+  --surface-2: #eeebe5;
+  --primary: #4257c4; /* iris escurecido: 6,4:1 sobre card */
   --primary-foreground: #ffffff;
-  --primary-on-tint: #a8302a; /* texto coral sobre fundo coral tingido: 4,95:1 ou mais */
-  --secondary: #eeeef2;
-  --secondary-foreground: #14151a;
-  --muted: #f0f0f3;
-  --muted-foreground: #5b5d66;
-  --accent: #ececf0;
-  --accent-foreground: #14151a;
+  --primary-on-tint: #3a4db0;
+  --secondary: #ebe8e2;
+  --secondary-foreground: #0b0e14;
+  --muted: #eeebe5;
+  --muted-foreground: #555b67;
+  --accent: #e9e6e0;
+  --accent-foreground: #0b0e14;
+  --brand: #7a6450; /* champagne escurecido: texto e detalhes editoriais */
+  --brand-soft: #b7a18a; /* champagne original: só decorativo (linhas, marcas), nunca texto */
   --destructive: #b42318;
   --destructive-foreground: #ffffff;
-  --success: #166534;
-  --warning: #92400e;
-  --info: #1d4ed8;
-  --border: #e3e3e8;
-  --border-strong: #cfd0d6;
-  --input: #d6d7dd;
-  --ring: #2f6fd6; /* foco em azul: não se confunde com erro (vermelho) nem com a cor da marca */
-  --sidebar: #f3f3f6;
-  --sidebar-foreground: #14151a;
-  /* Cor de dados (série única). Não usar o coral em gráficos: lê-se como erro. */
-  --chart-1: #2f6fd6;
-  --chart-2: #0f8b6f;
-  --chart-3: #8a5cf6;
+  --success: #17663a;
+  --warning: #8a4b0b;
+  --info: #1f5fbf;
+  --border: #e2ded6;
+  --border-strong: #cfcac1;
+  --input: #d5d0c7;
+  --ring: #4257c4;
+  --sidebar: #efece7;
+  --sidebar-foreground: #0b0e14;
+  --chart-1: #4257c4;
+  --chart-2: #0f7f68;
+  --chart-3: #9c7f5f;
   --radius: 0.625rem;
-  --shadow-xs: 0 1px 2px rgb(16 17 20 / 0.05);
-  --shadow-sm: 0 1px 2px rgb(16 17 20 / 0.06), 0 1px 3px rgb(16 17 20 / 0.08);
-  --shadow-md: 0 4px 12px -2px rgb(16 17 20 / 0.10), 0 2px 4px -2px rgb(16 17 20 / 0.06);
-  --shadow-lg: 0 16px 40px -8px rgb(16 17 20 / 0.18), 0 4px 10px -4px rgb(16 17 20 / 0.08);
+  --shadow-xs: 0 1px 2px rgb(11 14 20 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(11 14 20 / 0.05), 0 1px 3px rgb(11 14 20 / 0.07);
+  --shadow-md: 0 4px 12px -2px rgb(11 14 20 / 0.09), 0 2px 4px -2px rgb(11 14 20 / 0.05);
+  --shadow-lg: 0 18px 44px -10px rgb(11 14 20 / 0.18), 0 4px 10px -4px rgb(11 14 20 / 0.07);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-fast: 120ms;
   --duration-base: 200ms;
+  --duration-slow: 320ms;
   --sidebar-width: 15.5rem;
   --sidebar-width-collapsed: 4rem;
 }
 
 .dark {
-  --background: #0c0d10;
-  --foreground: #f3f3f5;
-  --card: #141519;
-  --card-foreground: #f3f3f5;
-  --popover: #18191e;
-  --popover-foreground: #f3f3f5;
-  --surface-2: #111216;
-  --primary: #ff5a4e;
-  --primary-foreground: #160806;
-  --primary-on-tint: #ff6a5f;
-  --secondary: #1f2025;
-  --secondary-foreground: #f3f3f5;
-  --muted: #1a1b20;
-  --muted-foreground: #a3a4ad;
-  --accent: #212228;
-  --accent-foreground: #f3f3f5;
-  --destructive: #f05252;
-  --destructive-foreground: #160806;
-  --success: #4ade80;
-  --warning: #fbbf24;
-  --info: #7aa7ff;
-  --border: #25262c;
-  --border-strong: #34353d;
-  --input: #30313a;
-  --ring: #6a9ef2;
-  --sidebar: #0f1013;
-  --sidebar-foreground: #f3f3f5;
-  --chart-1: #5b93f0;
-  --chart-2: #34c59f;
-  --chart-3: #a88bfa;
+  /* ===== tema escuro (padrão): obsidian + graphite, texto ivory, ação iris ===== */
+  --background: #0b0e14;
+  --foreground: #e8e5df;
+  --card: #11151d;
+  --card-foreground: #e8e5df;
+  --popover: #171d29; /* graphite */
+  --popover-foreground: #e8e5df;
+  --surface-2: #0e1218;
+  --primary: #8295e8; /* iris */
+  --primary-foreground: #0b0e14;
+  --primary-on-tint: #97a7f0;
+  --secondary: #1a202c;
+  --secondary-foreground: #e8e5df;
+  --muted: #161b25;
+  --muted-foreground: #9aa0ac;
+  --accent: #1c2230;
+  --accent-foreground: #e8e5df;
+  --brand: #b7a18a;
+  --brand-soft: #8c7a67;
+  --destructive: #f07167;
+  --destructive-foreground: #0b0e14;
+  --success: #5cc794;
+  --warning: #e5b45a;
+  --info: #7fb2f2;
+  --border: #212836;
+  --border-strong: #2f3747;
+  --input: #2a3140;
+  --ring: #a3b1f2;
+  --sidebar: #0d1017;
+  --sidebar-foreground: #e8e5df;
+  --chart-1: #8295e8;
+  --chart-2: #3fbf9f;
+  --chart-3: #c7ae92;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
   --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.55), 0 2px 4px -2px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 20px 48px -12px rgb(0 0 0 / 0.7), 0 4px 10px -4px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 24px 56px -14px rgb(0 0 0 / 0.75), 0 4px 10px -4px rgb(0 0 0 / 0.5);
 }
 
 @theme inline {
@@ -134,6 +156,8 @@
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -147,6 +171,7 @@
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
   --ease-out: var(--ease-out);
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -156,6 +181,12 @@
   line-height: 1.05;
   letter-spacing: -0.035em;
   font-weight: 650;
+}
+@utility text-editorial {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.02;
 }
 @utility text-page-title {
   font-size: 1.5rem;
@@ -198,6 +229,15 @@
   ::selection {
     background: color-mix(in oklab, var(--primary) 28%, transparent);
   }
+}
+
+/* Movimento: curto e explicativo. Entrada de conteúdo e realce de mudança de estado. */
+@keyframes cf-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@utility animate-rise {
+  animation: cf-rise var(--duration-slow) var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
