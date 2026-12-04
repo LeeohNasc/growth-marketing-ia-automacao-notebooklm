@@ -340,7 +340,7 @@ export function SplitEditor(props: Props) {
           ref={canvasRef}
           width={PREVIEW_W}
           height={Math.round(SPLIT_OUTPUT.height * SCALE)}
-          className="h-auto max-h-[62dvh] w-auto max-w-full rounded-xl border bg-black md:max-h-[calc(100dvh-16rem)]"
+          className="h-auto max-h-[62dvh] w-auto max-w-full rounded-xl border bg-black md:max-h-[calc(100dvh-22rem)]"
           role="img"
           aria-label="Prévia da tela dividida (9:16)"
         />
@@ -591,7 +591,7 @@ export function SplitEditor(props: Props) {
           </p>
         </section>
 
-        <section className="grid gap-3 rounded-xl border p-4">
+        <section id="gerar" className="grid scroll-mt-4 gap-3 rounded-xl border p-4">
           <h2 className="font-medium">Gerar vídeo final</h2>
           {issues.length > 0 && (
             <ul className="grid gap-1 text-sm" aria-label="Pendências">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { formatBytes } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -107,7 +108,7 @@ export default async function BillingPage({
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <h1 className="text-page-title">Plano e faturamento</h1>
+      <PageHeader title="Configurações" description="Plano, limites e faturamento deste workspace." />
 
       {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}
       {sp.checkout === "canceled" && <Alert>Pagamento cancelado. Nenhuma cobrança foi feita e o plano não mudou. Você pode tentar de novo quando quiser.</Alert>}

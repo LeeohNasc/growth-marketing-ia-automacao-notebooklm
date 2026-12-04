@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageBucket, median, percentChange, performanceIndicator, periodDelta, periodTotal, rankPosts, sumMetric, type PostLatest, type Snapshot } from "./analytics";
+import { ageBucket, dailyGains, median, percentChange, performanceIndicator, periodDelta, periodTotal, rankPosts, sumMetric, type PostLatest, type Snapshot } from "./analytics";
 
 const post = (id: string, over: Partial<PostLatest> = {}): PostLatest => ({
   id,
@@ -79,5 +79,35 @@ describe("indicador de desempenho", () => {
     expect(performanceIndicator(young, peers).label).toBe("insufficient");
     expect(performanceIndicator(post("x", { views: 500, socialAccountId: "outra" }), peers).label).toBe("insufficient");
     expect(performanceIndicator(post("x", { views: null }), peers).label).toBe("insufficient");
+  });
+});
+
+describe("ganho diário (gráfico do painel)", () => {
+  const old = post("old", { publishedAt: "2026-10-01T10:00:00Z" });
+  const fresh = post("new", { publishedAt: "2026-11-15T10:00:00Z" });
+  const snaps = [snap("old", "2026-11-09", 700), snap("old", "2026-11-16", 820), snap("old", "2026-11-20", 900), snap("new", "2026-11-16", 150), snap("new", "2026-11-20", 200)];
+
+  it("soma dos dias = total do período quando há base (mesma regra de periodTotal)", () => {
+    const days = dailyGains([old, fresh], snaps, ["views"], "2026-11-10", "2026-11-20");
+    expect(days).toHaveLength(11);
+    const sum = days.reduce((a, d) => a + (d.value ?? 0), 0);
+    expect(sum).toBe(periodTotal([old, fresh], snaps, "views", "2026-11-10", "2026-11-20").value);
+  });
+  it("o ganho cai no dia da foto; dias sem foto nova somam 0 para quem já tem base", () => {
+    const days = dailyGains([old], snaps, ["views"], "2026-11-15", "2026-11-17");
+    expect(days.map((d) => d.value)).toEqual([0, 120, 0]);
+  });
+  it("post publicado no período parte de zero; o ganho aparece no dia da primeira foto", () => {
+    const days = dailyGains([fresh], snaps, ["views"], "2026-11-14", "2026-11-16");
+    // 14: ainda não publicado (fora); 15: publicado, mas sem foto no dia (desconhecido); 16: 150 desde zero.
+    expect(days.map((d) => d.value)).toEqual([null, null, 150]);
+  });
+  it("sem foto anterior: dia desconhecido (null), não zero", () => {
+    expect(dailyGains([old], [snap("old", "2026-11-20", 900)], ["views"], "2026-11-18", "2026-11-19").map((d) => d.value)).toEqual([null, null]);
+  });
+  it("várias métricas somadas (engajamento = curtidas + comentários + compartilhamentos)", () => {
+    const s1: Snapshot = { ...snap("old", "2026-11-09", null), likes: 10, comments: 2, shares: 1 };
+    const s2: Snapshot = { ...snap("old", "2026-11-10", null), likes: 15, comments: 3, shares: null };
+    expect(dailyGains([old], [s1, s2], ["likes", "comments", "shares"], "2026-11-10", "2026-11-10")[0]!.value).toBe(5);
   });
 });

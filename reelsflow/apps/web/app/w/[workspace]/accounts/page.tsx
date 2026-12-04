@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader } from "@/components/page-header";
 import type { Metadata } from "next";
 import { CONNECTOR_AVAILABILITY, simulatedAccountsEnabled } from "@reelsflow/connectors";
 import { can, SOCIAL_PLATFORM_LABELS, type SocialPlatform } from "@reelsflow/domain";
@@ -57,10 +58,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <div>
-        <h1 className="text-page-title">Contas conectadas</h1>
-        <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes.</p>
-      </div>
+      <PageHeader title="Contas conectadas" description="Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes." />
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
       {igNotice && <Alert variant={igNotice.ok ? "success" : "destructive"}>{igNotice.text}</Alert>}

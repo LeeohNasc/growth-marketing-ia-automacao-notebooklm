@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { Bell } from "lucide-react";
 import { SubmitButton } from "@/components/form";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,8 +34,8 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
 
   return (
     <div className="grid max-w-3xl gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-page-title">Avisos</h1>
+      <PageHeader title="Visão geral" description="Avisos do workspace: falhas, reconexões e o que mudou." />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         {hasUnread && (
           <form action={markAllReadAction}>
             <input type="hidden" name="workspaceId" value={workspace.id} />

@@ -116,6 +116,68 @@ export function addDays(day: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Ganho DIÁRIO de uma ou mais métricas somadas, por dia de [fromDay, toDay] (dias UTC, inclusivos), com a mesma
+ * regra de `periodDelta` aplicada a cada dia: valor do post no fim do dia (última foto até ele) menos o valor no fim
+ * do dia anterior; antes da publicação o valor é 0. Dia sem base conhecida para um post = esse post fica de fora
+ * do dia. `null` no dia = nenhum post com dado. Custo linear (posts × fotos + posts × dias).
+ */
+export function dailyGains(
+  posts: Pick<PostLatest, "id" | "publishedAt">[],
+  snapshots: Snapshot[],
+  metrics: ContentMetric[],
+  fromDay: string,
+  toDay: string,
+): { day: string; value: number | null }[] {
+  const days: string[] = [];
+  for (let d = fromDay; d <= toDay; d = addDays(d, 1)) days.push(d);
+  const byPost = new Map<string, Snapshot[]>();
+  for (const s of snapshots) {
+    const list = byPost.get(s.postId);
+    if (list) list.push(s);
+    else byPost.set(s.postId, [s]);
+  }
+  const totals = days.map(() => ({ sum: 0, n: 0 }));
+  for (const p of posts) {
+    const pub = dayOf(p.publishedAt);
+    if (pub > toDay) continue;
+    const mine = (byPost.get(p.id) ?? []).sort((a, b) => a.day.localeCompare(b.day));
+    // Valor (soma das métricas) no fim de cada dia; null = desconhecido.
+    const valueAt = (() => {
+      let i = 0;
+      let last: number | null = null;
+      return (day: string): number | null => {
+        if (day < pub) return 0;
+        while (i < mine.length && mine[i]!.day <= day) {
+          const s = mine[i]!;
+          let v = 0;
+          let any = false;
+          for (const m of metrics) {
+            const x = s[m];
+            if (typeof x === "number" && Number.isFinite(x)) {
+              v += x;
+              any = true;
+            }
+          }
+          if (any) last = v;
+          i += 1;
+        }
+        return last;
+      };
+    })();
+    let prev = valueAt(addDays(fromDay, -1));
+    days.forEach((d, k) => {
+      const cur = valueAt(d);
+      if (cur !== null && prev !== null && d >= pub) {
+        totals[k]!.sum += Math.max(0, cur - prev);
+        totals[k]!.n += 1;
+      }
+      prev = cur ?? prev;
+    });
+  }
+  return days.map((day, k) => ({ day, value: totals[k]!.n ? totals[k]!.sum : null }));
+}
+
 /** Faixas de "idade" do post no momento da última medição — compara vídeos de maturidade parecida. */
 export const AGE_BUCKETS = [
   { key: "lt1d", label: "menos de 1 dia", maxHours: 24 },

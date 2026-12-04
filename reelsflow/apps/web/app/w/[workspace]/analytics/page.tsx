@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { SimulatedBadge } from "@/components/platform-label";
 import { TechDetails } from "@/components/tech-details";
 import Link from "next/link";
@@ -62,11 +63,8 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
 
   return (
     <div className="grid max-w-7xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-page-title">Resultados</h1>
-          <p className="text-sm text-muted-foreground">Resultados reais dos conteúdos nas redes e desempenho operacional das publicações. Nada aqui é estimado.</p>
-        </div>
+      <PageHeader title="Analytics" description="Resultados reais dos conteúdos nas redes e desempenho operacional das publicações. Nada aqui é estimado." />
+      <div className="flex flex-wrap items-end justify-end gap-3">
         {tab !== "insights" && <PeriodPicker base={base} period={period} extra={{ tab, ...(sp.sort ? { sort: sp.sort } : {}), ...(sp.origin ? { origin: sp.origin } : {}) }} />}
       </div>
 

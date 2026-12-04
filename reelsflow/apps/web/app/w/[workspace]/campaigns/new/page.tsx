@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { Temporal } from "temporal-polyfill";
 import { signPaths } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
@@ -33,10 +34,7 @@ export default async function NewCampaignPage({ params, searchParams }: { params
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <div>
-        <h1 className="text-page-title">Nova campanha</h1>
-        <p className="text-sm text-muted-foreground">Mídias prontas (vídeos e cards) → contas e modelo → calendário gerado automaticamente → revisar → ativar.</p>
-      </div>
+      <PageHeader title="Campanhas" description="Nova campanha: mídias prontas → contas e modelo → calendário gerado automaticamente → revisar → ativar." />
       <CampaignWizard
         slug={slug}
         preselectedMedia={preselect && /^[0-9a-f-]{36}$/.test(preselect) ? [preselect] : []}

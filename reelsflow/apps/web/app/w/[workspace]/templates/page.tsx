@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { FileStack, Plus } from "lucide-react";
 import { MODE_LABELS, ORDER_LABELS, WEEKDAY_LABELS, can, type OrderStrategy } from "@reelsflow/domain";
@@ -19,19 +20,19 @@ export default async function TemplatesPage({ params }: { params: Promise<{ work
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-page-title">Padrões de publicação</h1>
-          <p className="text-sm text-muted-foreground">Configure uma vez e reutilize em várias campanhas.</p>
-        </div>
-        {canEdit && (
-          <Button asChild>
-            <Link href={`/w/${slug}/templates/new`}>
-              <Plus /> Novo modelo
-            </Link>
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Templates"
+        description="Padrões de publicação: configure uma vez e reutilize em várias campanhas."
+        actions={
+          canEdit && (
+            <Button asChild size="lg" variant="outline" className="rounded-xl">
+              <Link href={`/w/${slug}/templates/new`}>
+                <Plus /> Novo modelo
+              </Link>
+            </Button>
+          )
+        }
+      />
       {(templates?.length ?? 0) === 0 ? (
         <div className="grid place-items-center gap-2 rounded-xl border border-dashed py-14 text-center">
           <FileStack className="size-8 text-muted-foreground" aria-hidden />

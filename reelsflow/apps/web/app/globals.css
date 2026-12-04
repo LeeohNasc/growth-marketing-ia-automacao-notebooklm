@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Dark é o padrão (classe .dark aplicada por next-themes); :root = light. */
+/* Claro é o padrão (:root). O tema escuro é opcional (classe .dark, next-themes). */
 @custom-variant dark (&:is(.dark *));
 
 /* Geist Sans e Geist Mono (OFL, Vercel), auto-hospedadas em public/fonts. Sem requisição a terceiros.
@@ -22,103 +22,153 @@
 }
 
 :root {
-  /* ===== CriaFlow Clean Premium · tema claro (padrão) =====
-     Valores da especificação. Ajustes para WCAG 2.2 AA (verificados em scripts/ux/contraste.mjs):
-     - texto secundário #64748B → #606F85: o original dá 4,34:1 sobre superfícies suaves (#F1F5F9);
-     - estados semânticos um tom mais escuros que o usual: também precisam de 4,5:1 sobre o próprio fundo tingido (selos e alertas a 10–12%);
-     - borda de campo (--input) própria, ≥ 3:1 (WCAG 1.4.11); a borda de divisão segue #E2E8F0 (decorativa). */
-  --background: #f8fafc;
-  --foreground: #111827;
+  /* ===== CriaFlow · Referência visual (docs/design/CRIAFLOW_REFERENCE_SPEC.md) · tema claro (padrão) =====
+     Cores amostradas das 4 referências (moda de regiões sólidas, ver spec). Ajustes só onde WCAG 2.2 AA exige
+     (verificados em scripts/ux/contraste.mjs). */
+  --background: #f7f6fd;
+  --foreground: #12131f;
   --card: #ffffff;
-  --card-foreground: #111827;
+  --card-foreground: #12131f;
   --popover: #ffffff;
-  --popover-foreground: #111827;
-  --surface-2: #f1f5f9;
-  --primary: #2563eb;
+  --popover-foreground: #12131f;
+  --surface-2: #f1f0fa;
+  --primary: #5419d8;
   --primary-foreground: #ffffff;
-  --primary-soft: #eff6ff;
-  --primary-on-tint: #1d4ed8;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #111827;
-  --muted: #f1f5f9;
-  --muted-foreground: #606f85;
-  --accent: #f1f5f9;
-  --accent-foreground: #111827;
+  --primary-hover: #4812c4;
+  --primary-soft: #ede9fe;
+  --primary-on-tint: #4a1fb8;
+  --secondary: #f1f0fa;
+  --secondary-foreground: #12131f;
+  --muted: #f1f0fa;
+  --muted-foreground: #5d6075;
+  --accent: #f1effc;
+  --accent-foreground: #12131f;
   --ai: #7c3aed;
-  --ai-soft: #f5f3ff;
+  --ai-soft: #f3eeff;
   /* Semânticas: cada estado tem cor E ícone/rótulo próprios (nunca só cor). */
   --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
   --success: #166534;
   --warning: #92400e;
   --info: #075985;
-  --pending: #475569;
-  --processing: #4338ca; /* índigo: não se confunde com erro nem com a ação primária */
-  --disabled: #94a3b8;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --input: #8592a6;
-  --ring: #2563eb;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #111827;
-  --chart-1: #2563eb;
-  --chart-2: #0d9488;
-  --chart-3: #7c3aed;
-  --radius: 0.625rem;
-  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
-  --shadow-md: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.04);
-  --shadow-lg: 0 16px 40px -10px rgb(15 23 42 / 0.14), 0 4px 10px -4px rgb(15 23 42 / 0.05);
+  --pending: #4b4f66;
+  --processing: #4338ca;
+  --disabled: #9a9cb0;
+  --border: #e8e7f3;
+  --border-strong: #d4d2e6;
+  --input: #8b8da6;
+  --ring: #5419d8;
+  /* Ícones dos indicadores (fundo tingido + traço), como na referência 04 */
+  --tint-violet: #edeafe;
+  --tint-violet-fg: #5b3fd0;
+  --tint-blue: #edf2fe;
+  --tint-blue-fg: #3f63d6;
+  --tint-pink: #faeafa;
+  --tint-pink-fg: #b0218a;
+  --track: #e7e9f6;
+  /* Gráficos: roxo (alcance), anil (engajamento), pervinca (cliques/apoio) */
+  --chart-1: #6d3be6;
+  --chart-2: #4f3fea;
+  --chart-3: #6f8cf2; /* #7b97f7 amostrado (2,76:1) escurecido para 3:1 */
+  /* Banner do Studio */
+  --banner-from: #f1e4fe;
+  --banner-via: #e3d9fd;
+  --banner-to: #d7b0fc;
+  --radius: 0.875rem;
+  --shadow-xs: 0 1px 2px rgb(17 21 44 / 0.04);
+  --shadow-card: 0 1px 2px rgb(17 21 44 / 0.03), 0 8px 24px -12px rgb(40 30 120 / 0.10);
+  --shadow-sm: 0 1px 2px rgb(17 21 44 / 0.04), 0 4px 14px -6px rgb(17 21 44 / 0.07);
+  --shadow-md: 0 6px 20px -8px rgb(17 21 44 / 0.12), 0 2px 4px -2px rgb(17 21 44 / 0.04);
+  --shadow-lg: 0 18px 44px -12px rgb(17 21 44 / 0.18), 0 4px 10px -4px rgb(17 21 44 / 0.05);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --duration-slow: 320ms;
-  --sidebar-width: 15.5rem;
-  --sidebar-width-collapsed: 4rem;
+  --sidebar-width: 16.75rem; /* 268 px = 311 px da referência ÷ 1,161 */
+  --sidebar-width-collapsed: 4.5rem;
+  /* Sidebar: sempre azul-marinho, nos dois temas (referências 01–04) */
+  --sidebar: #11152c;
+  --sidebar-foreground: #ffffff;
+  --sidebar-muted: #b4b8cf;
+  --sidebar-active: #39357d;
+  --sidebar-hover: #1c2140;
+  --sidebar-card: #222946;
+  --sidebar-card-hover: #2a3254;
+  --sidebar-border: #262c49;
+  --sidebar-sparkle: #f7c948; /* estrela do grupo Studio (referências) */
+  --avatar-from: #c4b5fd;
+  --avatar-to: #7c5cfa;
 }
 
 .dark {
-  /* ===== tema escuro ===== Botão primário #3B82F6 com texto escuro: branco sobre ele dá 3,68:1 (reprova AA). */
-  --background: #0b1120;
-  --foreground: #f8fafc;
-  --card: #111827;
-  --card-foreground: #f8fafc;
-  --popover: #1e293b;
-  --popover-foreground: #f8fafc;
-  --surface-2: #0f172a;
-  --primary: #3b82f6;
-  --primary-foreground: #0b1120;
-  --primary-soft: #172554;
-  --primary-on-tint: #60a5fa;
-  --secondary: #1e293b;
-  --secondary-foreground: #f8fafc;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --accent: #1e293b;
-  --accent-foreground: #f8fafc;
-  --ai: #a78bfa;
-  --ai-soft: #2e1065;
+  /* ===== tema escuro (opcional; as referências são claras, o Studio é escuro) ===== */
+  --background: #0d1023;
+  --foreground: #f4f3fb;
+  --card: #151a31;
+  --card-foreground: #f4f3fb;
+  --popover: #1c2140;
+  --popover-foreground: #f4f3fb;
+  --surface-2: #10142a;
+  --primary: #8f72ff;
+  --primary-foreground: #0d1023;
+  --primary-hover: #a28bff;
+  --primary-soft: #2a2160;
+  --primary-on-tint: #c4b5fd;
+  --secondary: #1c2140;
+  --secondary-foreground: #f4f3fb;
+  --muted: #1c2140;
+  --muted-foreground: #a3a7c2;
+  --accent: #1f2547;
+  --accent-foreground: #f4f3fb;
+  --ai: #b39dff;
+  --ai-soft: #2a1d63;
   --destructive: #f87171;
-  --destructive-foreground: #0b1120;
+  --destructive-foreground: #0d1023;
   --success: #4ade80;
   --warning: #fbbf24;
   --info: #38bdf8;
-  --pending: #cbd5e1;
+  --pending: #cfd2e3;
   --processing: #a5b4fc;
-  --disabled: #64748b;
-  --border: #334155;
-  --border-strong: #475569;
-  --input: #6b7a90;
-  --ring: #60a5fa;
-  --sidebar: #0f172a;
-  --sidebar-foreground: #f8fafc;
-  --chart-1: #3b82f6;
-  --chart-2: #2dd4bf;
-  --chart-3: #a78bfa;
+  --disabled: #6b6f8a;
+  --border: #2a3052;
+  --border-strong: #3a4170;
+  --input: #737896;
+  --ring: #a28bff;
+  --tint-violet: #2a2160;
+  --tint-violet-fg: #c4b5fd;
+  --tint-blue: #1b2a5a;
+  --tint-blue-fg: #a9c0ff;
+  --tint-pink: #4a1a45;
+  --tint-pink-fg: #f5a6e3;
+  --track: #262c49;
+  --chart-1: #a084ff;
+  --chart-2: #7b6cff;
+  --chart-3: #8fb0ff;
+  --banner-from: #2a1f5c;
+  --banner-via: #2f2a6e;
+  --banner-to: #4b2a86;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.2);
   --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.3);
   --shadow-lg: 0 20px 44px -12px rgb(0 0 0 / 0.55), 0 4px 10px -4px rgb(0 0 0 / 0.35);
+  --sidebar: #0a0d1d;
+  --sidebar-card: #1a1f3a;
+  --sidebar-card-hover: #222849;
+  --sidebar-hover: #161b35;
+  --sidebar-border: #1f2443;
+}
+
+/* Escopo da sidebar: redefine os tokens para o fundo azul-marinho; tudo dentro dela (nav, menus-gatilho) se ajusta. */
+.cf-sidebar {
+  --foreground: var(--sidebar-foreground);
+  --muted-foreground: var(--sidebar-muted);
+  --accent: var(--sidebar-hover);
+  --accent-foreground: #ffffff;
+  --border: var(--sidebar-border);
+  --ring: #a28bff;
+  color: var(--sidebar-foreground);
+  background: var(--sidebar);
 }
 
 @theme inline {
@@ -149,6 +199,25 @@
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-card: var(--sidebar-card);
+  --color-sidebar-card-hover: var(--sidebar-card-hover);
+  --color-sidebar-sparkle: var(--sidebar-sparkle);
+  --color-avatar-from: var(--avatar-from);
+  --color-avatar-to: var(--avatar-to);
+  --color-primary-hover: var(--primary-hover);
+  --color-tint-violet: var(--tint-violet);
+  --color-tint-violet-fg: var(--tint-violet-fg);
+  --color-tint-blue: var(--tint-blue);
+  --color-tint-blue-fg: var(--tint-blue-fg);
+  --color-tint-pink: var(--tint-pink);
+  --color-tint-pink-fg: var(--tint-pink-fg);
+  --color-track: var(--track);
+  --color-banner-from: var(--banner-from);
+  --color-banner-via: var(--banner-via);
+  --color-banner-to: var(--banner-to);
   --color-primary-soft: var(--primary-soft);
   --color-ai: var(--ai);
   --color-ai-soft: var(--ai-soft);
@@ -158,12 +227,14 @@
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
+  /* Raios medidos nas referências: card 14 px, botão/campo 10 px, item de menu 8–10 px. */
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 6px);
+  --radius-lg: calc(var(--radius) - 4px);
+  --radius-xl: var(--radius);
+  --radius-2xl: calc(var(--radius) + 4px);
   --shadow-xs: var(--shadow-xs);
+  --shadow-card: var(--shadow-card);
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
@@ -186,8 +257,8 @@
   font-weight: 600;
 }
 @utility text-page-title {
-  font-size: 1.75rem; /* 28 px */
-  line-height: 2.25rem;
+  font-size: 1.875rem; /* 30 px (36 px na referência ÷ 1,161) */
+  line-height: 2.375rem;
   letter-spacing: -0.025em;
   font-weight: 600;
 }
@@ -198,8 +269,8 @@
   font-weight: 600;
 }
 @utility text-card-title {
-  font-size: 1rem; /* 16 px */
-  line-height: 1.5rem;
+  font-size: 1.125rem; /* 18 px (21 px na referência ÷ 1,161) */
+  line-height: 1.625rem;
   letter-spacing: -0.01em;
   font-weight: 600;
 }
@@ -216,7 +287,7 @@
   font-weight: 500;
 }
 @utility text-metric {
-  font-size: 1.75rem;
+  font-size: 1.8125rem; /* 29 px (34 px na referência ÷ 1,161) */
   line-height: 2.25rem;
   letter-spacing: -0.03em;
   font-weight: 600;

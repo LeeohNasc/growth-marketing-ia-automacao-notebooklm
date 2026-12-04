@@ -1,15 +1,20 @@
 import { cookies } from "next/headers";
 import { can } from "@reelsflow/domain";
-import { HeaderContext } from "@/components/app-header";
 import { AppSidebar, SIDEBAR_COOKIE } from "@/components/app-sidebar";
-import { AreaTabs } from "@/components/area-tabs";
-import { CommandPalette, CommandPaletteTrigger } from "@/components/command-palette";
+import { CommandPalette } from "@/components/command-palette";
+import { GlobalActions } from "@/components/global-actions";
+import { Logo } from "@/components/logo";
 import { MobileNav } from "@/components/mobile-nav";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ShellProvider } from "@/components/shell-context";
 import { Badge } from "@/components/ui/badge";
-import { UserMenu } from "@/components/user-menu";
 import { getProfile, listMyWorkspaces, requireWorkspace } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
 
+/**
+ * Estrutura das referências visuais: barra lateral azul-marinho + conteúdo claro. No desktop não há barra superior:
+ * título e ações globais ficam na mesma linha, no cabeçalho de cada página (PageHeader). Abaixo de 1024 px,
+ * uma barra fina com menu, logo e ações.
+ */
 export default async function WorkspaceLayout({
   children,
   params,
@@ -19,37 +24,46 @@ export default async function WorkspaceLayout({
 }) {
   const { workspace: slug } = await params;
   const { user, workspace, role } = await requireWorkspace(slug);
-  const [workspaces, profile, jar] = await Promise.all([listMyWorkspaces(user.id), getProfile(user.id), cookies()]);
+  const supabase = await createClient();
+  const [workspaces, profile, jar, ent, unread] = await Promise.all([
+    listMyWorkspaces(user.id),
+    getProfile(user.id),
+    cookies(),
+    supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
+    supabase.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).eq("user_id", user.id).is("read_at", null),
+  ]);
   const current = { id: workspace.id, name: workspace.name, slug: workspace.slug, role };
   const collapsed = jar.get(SIDEBAR_COOKIE)?.value === "collapsed";
+  const planName = ((ent.data as { plan_name?: string | null } | null)?.plan_name ?? null) || null;
+  const canCreate = can(role, "editContent");
+  const sidebar = { slug, current, workspaces, planName, canCreate, user: { name: profile?.display_name ?? "", email: user.email ?? "" } };
 
   return (
-    <div className="flex min-h-dvh">
-      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
-        Pular para o conteúdo
-      </a>
-      <AppSidebar slug={slug} current={current} workspaces={workspaces} initialCollapsed={collapsed} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-md supports-[backdrop-filter]:bg-background/70 sm:px-6">
-          <MobileNav slug={slug} current={current} workspaces={workspaces} />
-          <HeaderContext slug={slug} workspaceName={workspace.name} canCreate={can(role, "editContent")} />
+    <ShellProvider value={{ slug, canCreate, unread: unread.count ?? 0 }}>
+      <div className="flex min-h-dvh">
+        <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
+          Pular para o conteúdo
+        </a>
+        <AppSidebar {...sidebar} initialCollapsed={collapsed} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:hidden">
+            <MobileNav {...sidebar} />
+            <Logo href={`/w/${slug}/overview`} className="text-base" />
+            <GlobalActions compact className="ml-auto gap-2" />
+          </header>
           {workspace.is_demo && (
-            <Badge variant="warning" dot title="Os dados deste workspace são demonstrativos">
-              Demonstrativo
-            </Badge>
+            <div className="px-4 pt-3 sm:px-6 lg:pl-7 lg:pr-4">
+              <Badge variant="warning" dot title="Os dados deste workspace são demonstrativos">
+                Demonstrativo
+              </Badge>
+            </div>
           )}
-          <div className="ml-auto flex items-center gap-1 sm:ml-2">
-            <CommandPaletteTrigger />
-            <ThemeToggle />
-            <UserMenu name={profile?.display_name ?? ""} email={user.email ?? ""} slug={slug} />
-          </div>
-        </header>
-        <main id="conteudo" className="flex-1 px-4 pb-10 pt-6 sm:px-6 lg:px-8">
-          <AreaTabs slug={slug} />
-          {children}
-        </main>
-        <CommandPalette slug={slug} />
+          <main id="conteudo" className="flex-1 px-4 pb-10 pt-6 sm:px-6 lg:pb-12 lg:pl-7 lg:pr-4 lg:pt-5">
+            {children}
+          </main>
+          <CommandPalette slug={slug} />
+        </div>
       </div>
-    </div>
+    </ShellProvider>
   );
 }
