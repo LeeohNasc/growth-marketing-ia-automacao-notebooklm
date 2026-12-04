@@ -134,7 +134,7 @@ export function CalendarView(p: Props) {
             <span className="h-8 w-5 shrink-0 rounded bg-muted" />
           ))}
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 gap-1"><span className="shrink-0 font-medium tabular-nums">{j.time}</span> <span className="truncate">{j.media ?? "—"}</span></span>
+          <span className="flex min-w-0 gap-1"><span className="shrink-0 font-medium text-tech">{j.time}</span> <span className="truncate">{j.media ?? "—"}</span></span>
           {!compact && (
             <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
               <span className="truncate">{j.account}</span>
@@ -183,7 +183,7 @@ export function CalendarView(p: Props) {
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-1">
           <Button size="icon" variant="outline" onClick={() => step(-1)} aria-label="Anterior">
             <ChevronLeft />
@@ -196,14 +196,15 @@ export function CalendarView(p: Props) {
           </Button>
         </div>
         <h2 className="text-section-title">{title.charAt(0).toUpperCase() + title.slice(1)}</h2>
-        <div className="ml-auto flex flex-wrap items-end gap-2">
-          <div className="flex rounded-lg border bg-card p-0.5 shadow-xs" role="group" aria-label="Visualização">
-            {VIEWS.map(([v, l]) => (
-              <Button key={v} size="sm" variant={p.view === v ? "secondary" : "ghost"} className="h-8" aria-pressed={p.view === v} onClick={() => go({ view: v })}>
-                {l}
-              </Button>
-            ))}
-          </div>
+        <div className="ml-auto flex rounded-lg border bg-card p-0.5 shadow-xs" role="group" aria-label="Visualização">
+          {VIEWS.map(([v, l]) => (
+            <Button key={v} size="sm" variant={p.view === v ? "secondary" : "ghost"} className="h-8" aria-pressed={p.view === v} onClick={() => go({ view: v })}>
+              {l}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros">
           <div className="grid gap-1">
             <Label htmlFor="cal-status" className="sr-only">
               Situação
@@ -243,7 +244,6 @@ export function CalendarView(p: Props) {
               ))}
             </NativeSelect>
           </div>
-        </div>
       </div>
 
       <p className="min-h-5 text-sm" role="status">

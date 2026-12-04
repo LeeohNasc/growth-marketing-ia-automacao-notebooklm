@@ -9,7 +9,7 @@ export default async function NewTemplatePage({ params }: { params: Promise<{ wo
   const { workspace: slug } = await params;
   const { workspace } = await requireWorkspace(slug);
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
+    <div className="grid max-w-3xl gap-6">
       <h1 className="text-page-title">Novo modelo</h1>
       <Card>
         <CardContent className="pt-5">

@@ -23,7 +23,7 @@ export function ProductDemo() {
       </TabsList>
       {SCREENS.map((s, i) => (
         <TabsContent key={s.id} value={s.id} className="mt-0">
-          <div className="overflow-hidden rounded-xl border border-border-strong bg-[#0b0e14] shadow-lg ring-1 ring-black/5">
+          <div className="overflow-hidden rounded-xl border bg-card shadow-lg">
             <Image src={`/landing/${s.id}.webp`} alt={s.alt} width={1440} height={900} priority={i === 0} sizes="(min-width: 1200px) 1152px, 100vw" className="h-auto w-full" />
           </div>
         </TabsContent>

@@ -171,7 +171,17 @@ export function LibraryView(props: Props) {
         </Button>
       </div>
 
-      {canEdit && !filters.trash && <CollectionTools slug={slug} current={collections.find((c) => c.id === filters.collection)} onDone={(m) => setNotice(m)} />}
+      {/* Ações de organização numa só linha: coleções à esquerda, seleção da página à direita. */}
+      {canEdit && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!filters.trash ? <CollectionTools slug={slug} current={collections.find((c) => c.id === filters.collection)} onDone={(m) => setNotice(m)} /> : <span />}
+          {filters.view !== "list" && items.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}>
+              <CheckSquare /> {allSelected ? "Desmarcar todos" : "Selecionar todos da página"}
+            </Button>
+          )}
+        </div>
+      )}
 
       <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">
         {pending ? "Processando…" : notice}
@@ -272,9 +282,9 @@ export function LibraryView(props: Props) {
                   <td className="px-3 py-2">
                     <Badge variant={STATUS_VARIANT[item.status]}>{MEDIA_STATUS_LABELS[item.status]}</Badge>
                   </td>
-                  <td className="px-3 py-2 tabular-nums">{formatDuration(item.duration_ms)}</td>
-                  <td className="px-3 py-2 tabular-nums">{item.width ? `${item.width}×${item.height}` : "—"}</td>
-                  <td className="px-3 py-2 tabular-nums">{formatBytes(item.size_bytes)}</td>
+                  <td className="px-3 py-2 text-tech">{formatDuration(item.duration_ms)}</td>
+                  <td className="px-3 py-2 text-tech">{item.width ? `${item.width}×${item.height}` : "—"}</td>
+                  <td className="px-3 py-2 text-tech">{formatBytes(item.size_bytes)}</td>
                   <td className="px-3 py-2">{new Date(item.created_at).toLocaleDateString("pt-BR")}</td>
                   <td className="px-3 py-2">
                     <CompatDots compat={item.compatibility as Compatibility | null} />
@@ -291,13 +301,6 @@ export function LibraryView(props: Props) {
         </div>
       ) : (
         <>
-          {canEdit && (
-            <div>
-              <Button size="sm" variant="ghost" onClick={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}>
-                <CheckSquare /> {allSelected ? "Desmarcar todos" : "Selecionar todos da página"}
-              </Button>
-            </div>
-          )}
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
             {items.map((item, idx) => (
               <li key={item.id} className={cn("group relative overflow-hidden rounded-xl border bg-card", selected.has(item.id) && "ring-2 ring-primary")}>
@@ -306,7 +309,7 @@ export function LibraryView(props: Props) {
                   <div className="relative aspect-[9/16] bg-muted">
                     <Thumb item={item} className="absolute inset-0 h-full w-full" />
                     {item.duration_ms != null && (
-                      <span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-xs tabular-nums text-white">{formatDuration(item.duration_ms)}</span>
+                      <span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-xs text-tech text-white">{formatDuration(item.duration_ms)}</span>
                     )}
                     {item.status !== "ready" && (
                       <Badge variant={STATUS_VARIANT[item.status]} className="absolute left-2 top-2 bg-background/90">

@@ -19,15 +19,18 @@ test.describe("páginas públicas", () => {
     }
   });
 
-  test("tema segue o sistema e a escolha manual persiste", async ({ page }) => {
+  test("tema claro é o padrão; escuro e sistema ficam como escolha e persistem", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/");
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Tema da interface" }).click();
+    await page.getByRole("menuitemradio", { name: "Escuro" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.reload();
     await expect(page.locator("html")).toHaveClass(/dark/);
     await page.getByRole("button", { name: "Tema da interface" }).click();
-    await page.getByRole("menuitemradio", { name: "Claro" }).click();
-    await expect(page.locator("html")).not.toHaveClass(/dark/);
-    await page.reload();
-    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.getByRole("menuitemradio", { name: "Do sistema" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
   });
 
   test("cabeçalhos de segurança", async ({ request }) => {

@@ -14,7 +14,7 @@ export default async function EditTemplatePage({ params }: { params: Promise<{ w
   const { data: template } = await supabase.from("publication_templates").select("*").eq("id", id).eq("workspace_id", workspace.id).maybeSingle();
   if (!template) notFound();
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
+    <div className="grid max-w-3xl gap-6">
       <h1 className="text-page-title">Editar modelo</h1>
       <p className="-mt-4 text-sm text-muted-foreground">Alterações não mudam campanhas já criadas (elas guardam uma cópia da configuração).</p>
       <Card>

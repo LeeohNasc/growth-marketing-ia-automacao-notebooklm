@@ -27,7 +27,7 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
   const result = unfiltered ?? (await listMedia(workspace.id, { ...query, collection }));
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Biblioteca</h1>

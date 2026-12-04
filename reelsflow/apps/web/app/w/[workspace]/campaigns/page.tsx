@@ -31,7 +31,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="grid max-w-6xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Campanhas</h1>
@@ -77,7 +77,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
                       <Badge variant={CAMPAIGN_STATUS[c.status].variant}>{CAMPAIGN_STATUS[c.status].label}</Badge>
                     </td>
                     <td className="px-4 py-3 tabular-nums">{s ? `${s.published} de ${s.total} publicadas` : "—"}</td>
-                    <td className="px-4 py-3 tabular-nums">{s?.next ? fmt.format(new Date(s.next)) : "—"}</td>
+                    <td className="px-4 py-3 text-tech">{s?.next ? fmt.format(new Date(s.next)) : "—"}</td>
                   </tr>
                 );
               })}

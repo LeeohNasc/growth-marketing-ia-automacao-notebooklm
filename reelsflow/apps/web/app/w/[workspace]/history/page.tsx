@@ -29,7 +29,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
     `/w/${slug}/history?${new URLSearchParams({ ...(sp.show ? { show: sp.show } : {}), ...(account ? { account } : {}), ...patch })}`;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
+    <div className="grid max-w-6xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Publicadas</h1>
@@ -88,8 +88,8 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
             ) : (
               items.map((j) => (
                 <tr key={j.id}>
-                  <td className="px-3 py-2 tabular-nums">{fmt.format(new Date(j.scheduled_at))}</td>
-                  <td className="px-3 py-2 tabular-nums">{j.published_at ? fmt.format(new Date(j.published_at)) : "—"}</td>
+                  <td className="px-3 py-2 text-tech">{fmt.format(new Date(j.scheduled_at))}</td>
+                  <td className="px-3 py-2 text-tech">{j.published_at ? fmt.format(new Date(j.published_at)) : "—"}</td>
                   <td className="max-w-56 truncate px-3 py-2">{j.media ?? "Vídeo removido"}</td>
                   <td className="px-3 py-2">
                     {j.account ?? "—"}

@@ -32,7 +32,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
+    <div className="grid max-w-3xl gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-page-title">Avisos</h1>
         {hasUnread && (

@@ -27,7 +27,7 @@ export default async function AddVideosPage({ params }: { params: Promise<{ work
   ]);
   const thumbs = await signPaths((videos ?? []).map((v) => v.thumbnail_path).filter((p): p is string => Boolean(p)), 3600);
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <h1 className="text-page-title">Adicionar vídeos</h1>
         <p className="text-sm text-muted-foreground">

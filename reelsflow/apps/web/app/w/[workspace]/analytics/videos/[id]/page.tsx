@@ -41,7 +41,7 @@ export default async function VideoAnalyticsPage({ params }: { params: Promise<{
   const day = p.publishedAt ? Temporal.Instant.from(p.publishedAt).toZonedDateTimeISO(tz).toPlainDate().toString() : null;
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <Link href={`/w/${slug}/analytics?tab=ranking`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" aria-hidden /> Ranking de vídeos

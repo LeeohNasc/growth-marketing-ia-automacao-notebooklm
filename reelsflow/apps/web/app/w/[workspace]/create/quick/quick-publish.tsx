@@ -188,7 +188,7 @@ export function QuickPublish(props: {
                 </span>
                 <span className="flex-1 truncate">{v.name}</span>
                 {v.fromCard && <Badge variant="outline">Card Editorial</Badge>}
-                {v.durationMs ? <span className="tabular-nums text-xs text-muted-foreground">{Math.round(v.durationMs / 1000)} s</span> : null}
+                {v.durationMs ? <span className="text-tech text-xs text-muted-foreground">{Math.round(v.durationMs / 1000)} s</span> : null}
               </label>
             ))}
           </div>
