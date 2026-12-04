@@ -65,7 +65,7 @@ export type MediaAssetRow = {
   created_at: string;
   updated_at: string;
   /** Gerado pelo banco a partir do MIME: video | image. */
-  kind: "video" | "image";
+  kind: "video" | "image" | "audio"; // "audio" a partir da migration 28 (MP3/M4A, só música)
   /** Card Editorial que gerou este arquivo final (se houver). */
   source_card_id: string | null;
   source_split_id?: string | null;

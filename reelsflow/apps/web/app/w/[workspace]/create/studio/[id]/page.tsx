@@ -20,9 +20,9 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
 
   const { data: media } = await supabase
     .from("media_assets")
-    .select("id, name, duration_ms, width, height, status, has_audio, created_at")
+    .select("id, name, kind, duration_ms, width, height, status, has_audio, created_at")
     .eq("workspace_id", workspace.id)
-    .eq("kind", "video")
+    .in("kind", ["video", "audio"])
     .is("deleted_at", null)
     .in("status", ["uploaded", "processing", "ready"])
     .order("created_at", { ascending: false })
@@ -32,8 +32,9 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
     name: m.name,
     durationS: m.duration_ms ? m.duration_ms / 1000 : null,
     size: m.width && m.height ? `${m.width}×${m.height}` : null,
-    hasAudio: m.has_audio,
+    hasAudio: m.kind === "audio" ? true : m.has_audio,
     status: m.status,
+    kind: m.kind === "audio" ? "audio" : "video",
   }));
 
   return (

@@ -24,7 +24,7 @@ Base: a auditoria em [AUDITORIA_STUDIO.md](AUDITORIA_STUDIO.md).
 | Desfazer e refazer | **Operacional** | Botões e atalhos Ctrl+Z, Ctrl+Shift+Z e Ctrl+Y. Até 100 etapas. Arrastar um controle conta como uma etapa só. |
 | Zoom e enquadramento por clipe | **Operacional** | Zoom de 1 a 3× e posição horizontal/vertical, sem distorção (mesma regra da Tela Dividida). |
 | Áudio dos clipes | **Operacional** | Volume de 0 a 200% e mudo por clipe. Na prévia o volume é limitado a 100% (limite do navegador); o arquivo final aplica o valor real. |
-| Música de fundo | **Operacional, com limitação** | Áudio de um vídeo da Biblioteca. Volume, fade de entrada e de saída, posição de início e trecho. Termina com o vídeo. **Arquivos só de áudio (MP3/M4A) não são aceitos** (ver Limitações). Não há biblioteca de músicas. |
+| Música de fundo | **Operacional, com limitação** | Áudio de um vídeo da Biblioteca. Volume, fade de entrada e de saída, posição de início e trecho. Termina com o vídeo. Com a entrega separada de áudio (migration 28, `docs/studio/AUDIO_MP3_M4A.md`), MP3 e M4A também servem como música. Não há biblioteca de músicas. |
 | Salvar e autosave | **Operacional** | Salva a configuração 0,7 s depois de cada alteração. Recarregar mantém tudo (verificado no banco). |
 | Exportar MP4 | **Operacional** | H.264 + AAC, 9:16, 30 fps. Resolução 1080×1920 ou 720×1280; qualidade alta ou média. Barra de progresso, cancelar e baixar o MP4. |
 | Biblioteca e Composer | **Operacional** | A exportação vira uma mídia nova na Biblioteca. Depois da verificação automática, "Agendar publicação" abre Criar publicação com o vídeo já escolhido; o agendamento segue para o Calendário como qualquer publicação. |

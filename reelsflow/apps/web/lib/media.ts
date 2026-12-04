@@ -34,10 +34,11 @@ export type LibraryItem = Pick<
   | "created_at"
   | "deleted_at"
   | "thumbnail_path"
+  | "kind"
 > & { thumbUrl: string | null; position?: number; collectionIds: string[] };
 
 const COLUMNS =
-  "id, name, original_filename, status, failure_reason, size_bytes, duration_ms, width, height, fps, video_codec, audio_codec, compatibility, default_caption, default_hashtags, created_at, deleted_at, thumbnail_path";
+  "id, name, original_filename, status, failure_reason, size_bytes, duration_ms, width, height, fps, video_codec, audio_codec, compatibility, default_caption, default_hashtags, created_at, deleted_at, thumbnail_path, kind";
 
 const STATUSES = new Set(["uploaded", "processing", "ready", "failed"]);
 
