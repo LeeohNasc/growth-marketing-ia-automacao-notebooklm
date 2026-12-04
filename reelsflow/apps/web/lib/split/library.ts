@@ -31,7 +31,10 @@ export async function uploadToLibrary(
     throw new SplitRenderError("begin", beginErr?.message.includes("plan limit") ? "O limite do plano para mídias foi atingido." : "Não foi possível registrar o arquivo na Biblioteca.");
   }
   args.onStep?.("uploading");
-  const { error: upErr } = await supabase.storage.from("media").upload(row.storage_path, blob, { contentType: mime, upsert: false });
+  // Com Blob/File o supabase-js envia o tipo do PRÓPRIO arquivo e ignora contentType. O navegador pode rotular
+  // .m4a como "audio/x-m4a" (ou MP3 como "audio/mp3"), que o bucket recusa: reembala com o tipo já validado.
+  const body = blob.type === mime ? blob : new Blob([blob], { type: mime });
+  const { error: upErr } = await supabase.storage.from("media").upload(row.storage_path, body, { contentType: mime, upsert: false });
   if (upErr) {
     await supabase.rpc("cancel_media_upload", { p_media: row.media_id });
     throw new SplitRenderError("upload", "Falha ao enviar o arquivo. Verifique a conexão e tente novamente.");
