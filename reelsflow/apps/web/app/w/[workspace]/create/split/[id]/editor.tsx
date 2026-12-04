@@ -22,6 +22,8 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isStaleStudioRender } from "@reelsflow/domain";
+import { makeThumbnail } from "@/lib/upload/thumbnail";
 import type { CardRenderStatus } from "@/lib/database.types";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError, probeSplitSource, renderSplitVideo, type SplitSourceInfo } from "@/lib/split/render";
@@ -34,7 +36,7 @@ type Props = {
   slug: string;
   workspaceId: string;
   canEdit: boolean;
-  project: { id: string; title: string; config: SplitConfig; topMediaId: string | null; bottomMediaId: string | null; renderStatus: CardRenderStatus; renderError: string | null };
+  project: { id: string; title: string; config: SplitConfig; topMediaId: string | null; bottomMediaId: string | null; renderStatus: CardRenderStatus; renderError: string | null; renderStartedAt: string | null };
   library: LibraryVideo[];
   rendered: { id: string; status: string } | null;
 };
@@ -80,7 +82,19 @@ export function SplitEditor(props: Props) {
   const total = ready ? outputDuration(cfg, durations) : 0;
   const issues = validateSplit(cfg, { top: src.top?.info ?? null, bottom: src.bottom?.info ?? null });
   const blocking = issues.filter((i) => i.blocking);
-  const edit = props.canEdit && render.phase !== "rendering" && render.phase !== "uploading";
+  const busy = render.phase === "rendering" || render.phase === "uploading";
+  const edit = props.canEdit && !busy;
+  const interrupted = isStaleStudioRender(props.project.renderStatus, props.project.renderStartedAt);
+
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   // ------------------------------------------------------------ carregar origem (Biblioteca ou envio)
   const loadFromLibrary = useCallback(
@@ -304,17 +318,22 @@ export function SplitEditor(props: Props) {
 
   // ------------------------------------------------------------ gerar vídeo final
   async function generate() {
-    if (!src.top || !src.bottom || blocking.length || !rights) return;
+    if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights) return;
     setPlaying(false);
     const ac = new AbortController();
     abortRef.current = ac;
     setRender({ phase: "rendering", progress: 0 });
-    await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: "rendering" });
     try {
+      const { error } = await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: "rendering" });
+      if (error) {
+        setRender({ phase: "error", progress: 0, message: "Não foi possível iniciar a exportação. Verifique a conexão e tente novamente." });
+        return;
+      }
       const r = await renderSplitVideo(cfg, { top: src.top.blob, bottom: src.bottom.blob }, { signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
       const url = URL.createObjectURL(r.blob);
       setRender({ phase: "uploading", progress: 1, url, audioPath: r.audioPath });
-      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: r.blob, name: title || "Tela dividida", thumbnail: r.thumbnail });
+      const thumbnail = r.thumbnail ?? await makeThumbnail(new File([r.blob], "tela-dividida.mp4", { type: "video/mp4" }));
+      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: r.blob, name: title || "Tela dividida", thumbnail });
       const { error } = await supabase.rpc("attach_split_render", { p_project: props.project.id, p_media: mediaId });
       if (error) throw new SplitRenderError("attach", "O vídeo foi para a Biblioteca, mas não foi possível ligá-lo ao projeto.");
       setRender({ phase: "done", progress: 1, url, mediaId, audioPath: r.audioPath });
@@ -645,6 +664,9 @@ export function SplitEditor(props: Props) {
                 </a>
               </Button>
             </div>
+          )}
+          {render.phase === "idle" && interrupted && (
+            <Alert>A exportação anterior foi interrompida. Gere o vídeo novamente para retomar.</Alert>
           )}
           {render.phase === "idle" && props.rendered && (
             <p className="text-xs text-muted-foreground">
