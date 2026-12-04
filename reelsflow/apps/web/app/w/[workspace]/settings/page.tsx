@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { can, isWorkspaceRole } from "@reelsflow/domain";
+import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -33,11 +34,46 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
   const ws = { id: workspace.id, slug: workspace.slug, name: workspace.name, timezone: workspace.default_timezone };
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
-      <h1 className="text-page-title">Configurações</h1>
+    <div className="mx-auto grid max-w-5xl gap-6">
+      <PageHeader title="Configurações" description="Ajustes deste workspace. Perfil, segurança e dados pessoais ficam em Minha conta." />
+      <div className="grid items-start gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav aria-label="Seções das configurações" className="grid gap-4 text-sm lg:sticky lg:top-20">
+          <ul className="flex flex-wrap gap-1 lg:grid">
+            {[
+              ["#workspace", "Workspace"],
+              ["#equipe", "Equipe"],
+              ["#automacoes", "Automações"],
+              ["#zona-de-risco", "Zona de risco"],
+            ].map(([href, label]) => (
+              <li key={href}>
+                <a href={href} className="block rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+          <div className="grid gap-1">
+            <p className="text-eyebrow px-2.5 text-muted-foreground">Em outras páginas</p>
+            <ul className="flex flex-wrap gap-1 lg:grid">
+              {[
+                ["/account", "Perfil e segurança"],
+                ["/account#privacidade", "Privacidade e dados"],
+                [`/w/${slug}/accounts`, "Integrações (contas)"],
+                [`/w/${slug}/billing`, "Assinatura"],
+              ].map(([href, label]) => [href!, label!] as const).map(([href, label]) => (
+                <li key={href}>
+                  <Link href={href} className="block rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {label} <span aria-hidden>→</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </nav>
+        <div className="grid min-w-0 gap-6">
 
       <Card>
-        <CardHeader>
+        <CardHeader id="workspace" className="scroll-mt-20">
           <CardTitle>Workspace</CardTitle>
           <CardDescription>O fuso horário padrão é usado nos modelos de publicação, salvo configuração específica.</CardDescription>
         </CardHeader>
@@ -47,7 +83,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
       </Card>
 
       <Card>
-        <CardHeader>
+        <CardHeader id="equipe" className="scroll-mt-20">
           <CardTitle>Equipe</CardTitle>
           <CardDescription>Papéis: Leitura (vê tudo), Editor (vídeos, campanhas, calendário), Administrador (contas, membros, configurações), Proprietário.</CardDescription>
         </CardHeader>
@@ -63,7 +99,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
       </Card>
 
       <Card>
-        <CardHeader>
+        <CardHeader id="automacoes" className="scroll-mt-20">
           <CardTitle>Automações</CardTitle>
           <CardDescription>Regras de retry, avisos de pouco conteúdo, conclusão de campanhas e reação à perda de autorização.</CardDescription>
         </CardHeader>
@@ -75,7 +111,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
       </Card>
 
       <Card className="border-destructive/40">
-        <CardHeader>
+        <CardHeader id="zona-de-risco" className="scroll-mt-20">
           <CardTitle>Zona de risco</CardTitle>
           <CardDescription>Ações irreversíveis.</CardDescription>
         </CardHeader>
@@ -96,6 +132,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
           )}
         </CardContent>
       </Card>
+        </div>
+      </div>
     </div>
   );
 }

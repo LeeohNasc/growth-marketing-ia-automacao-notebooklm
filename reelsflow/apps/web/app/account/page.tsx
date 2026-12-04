@@ -50,6 +50,15 @@ export default async function AccountPage() {
         </Card>
         <Card>
           <CardHeader>
+            <CardTitle>Preferências</CardTitle>
+            <CardDescription>Tema da interface: claro, escuro ou o mesmo do sistema. A escolha fica salva neste navegador.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center gap-3 text-sm">
+            <ThemeToggle /> <span className="text-muted-foreground">Escolher tema</span>
+          </CardContent>
+        </Card>
+        <Card id="privacidade" className="scroll-mt-6">
+          <CardHeader>
             <CardTitle>Exportar meus dados</CardTitle>
             <CardDescription>
               Baixe um arquivo (JSON) com seu perfil, suas participações e todo o conteúdo dos workspaces em que você é
