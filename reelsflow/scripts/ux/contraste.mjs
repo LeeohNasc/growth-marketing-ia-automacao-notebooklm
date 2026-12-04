@@ -1,4 +1,4 @@
-// Verifica contraste WCAG 2.2 dos pares de tokens do CriaFlow Signature System. Uso: node scripts/ux/contraste.mjs
+// Verifica contraste WCAG 2.2 dos pares de tokens do CriaFlow (identidade das referências). Uso: node scripts/ux/contraste.mjs
 const L = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
@@ -11,13 +11,17 @@ export const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 const T = {
-  // CriaFlow Clean Premium. Valores da especificação; ajustes marcados com (ajuste) quando a especificação reprova AA.
-  light: { bg: "#f8fafc", card: "#ffffff", s2: "#f1f5f9", fg: "#111827", muted: "#606f85", primary: "#2563eb", pfg: "#ffffff", ontint: "#1d4ed8", tint: "#eff6ff",
-    destr: "#b91c1c", success: "#166534", warning: "#92400e", info: "#075985", pending: "#475569", processing: "#4338ca", ai: "#7c3aed", disabled: "#94a3b8",
-    border: "#e2e8f0", input: "#8592a6", ring: "#2563eb", chart1: "#2563eb", chart2: "#0d9488", chart3: "#7c3aed" },
-  dark: { bg: "#0b1120", card: "#111827", s2: "#1e293b", fg: "#f8fafc", muted: "#94a3b8", primary: "#3b82f6", pfg: "#0b1120", ontint: "#60a5fa", tint: "#172554",
-    destr: "#f87171", success: "#4ade80", warning: "#fbbf24", info: "#38bdf8", pending: "#cbd5e1", processing: "#a5b4fc", ai: "#a78bfa", disabled: "#64748b",
-    border: "#334155", input: "#6b7a90", ring: "#60a5fa", chart1: "#3b82f6", chart2: "#2dd4bf", chart3: "#a78bfa" },
+  // CriaFlow — identidade das referências (roxo, barra lateral azul-marinho). Valores de apps/web/app/globals.css.
+  light: { bg: "#f7f6fd", card: "#ffffff", s2: "#f1f0fa", fg: "#12131f", muted: "#5d6075", primary: "#5419d8", pfg: "#ffffff", ontint: "#4a1fb8", tint: "#ede9fe",
+    destr: "#b91c1c", success: "#166534", warning: "#92400e", info: "#075985", pending: "#4b4f66", processing: "#4338ca", ai: "#7c3aed", disabled: "#9a9cb0",
+    border: "#e8e7f3", input: "#8b8da6", ring: "#5419d8", chart1: "#6d3be6", chart2: "#4f3fea", chart3: "#6f8cf2",
+    tintV: "#edeafe", tintVfg: "#5b3fd0", tintB: "#edf2fe", tintBfg: "#3f63d6", tintP: "#faeafa", tintPfg: "#b0218a",
+    sb: "#11152c", sbfg: "#ffffff", sbmuted: "#b4b8cf", sbactive: "#39357d", sbcard: "#222946" },
+  dark: { bg: "#0d1023", card: "#151a31", s2: "#1c2140", fg: "#f4f3fb", muted: "#a3a7c2", primary: "#8f72ff", pfg: "#0d1023", ontint: "#c4b5fd", tint: "#2a2160",
+    destr: "#f87171", success: "#4ade80", warning: "#fbbf24", info: "#38bdf8", pending: "#cfd2e3", processing: "#a5b4fc", ai: "#b39dff", disabled: "#6b6f8a",
+    border: "#2a3052", input: "#737896", ring: "#a28bff", chart1: "#a084ff", chart2: "#7b6cff", chart3: "#8fb0ff",
+    tintV: "#2a2160", tintVfg: "#c4b5fd", tintB: "#1b2a5a", tintBfg: "#a9c0ff", tintP: "#4a1a45", tintPfg: "#f5a6e3",
+    sb: "#0a0d1d", sbfg: "#ffffff", sbmuted: "#b4b8cf", sbactive: "#39357d", sbcard: "#1a1f3a" },
 };
 const checks = [
   ["fg", "bg", 4.5], ["fg", "card", 4.5], ["muted", "bg", 4.5], ["muted", "card", 4.5], ["muted", "s2", 4.5],
@@ -25,6 +29,8 @@ const checks = [
   ["ontint", "tint", 4.5], ["pending", "card", 4.5], ["processing", "card", 4.5], ["ai", "card", 4.5], ["ai", "s2", 4.5], ["primary", "s2", 3],
   ["destr", "card", 4.5], ["success", "card", 4.5], ["warning", "card", 4.5], ["info", "card", 4.5], 
   ["ring", "bg", 3], ["ring", "card", 3], ["input", "card", 3], ["muted", "tint", 4.5], ["chart1", "card", 3], ["chart2", "card", 3], ["chart3", "card", 3],
+  ["tintVfg", "tintV", 3], ["tintBfg", "tintB", 3], ["tintPfg", "tintP", 3], // ícones dos indicadores (não-texto, 3:1)
+  ["sbfg", "sb", 4.5], ["sbmuted", "sb", 4.5], ["sbfg", "sbactive", 4.5], ["sbfg", "sbcard", 4.5], ["sbmuted", "sbcard", 4.5],
 ];
 // Selos e alertas: texto da cor sobre o próprio fundo tingido (12% sobre o fundo da página).
 const mix = (c, p, base) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * p + parseInt(base.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, "0")).join("");

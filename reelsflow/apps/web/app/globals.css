@@ -48,7 +48,7 @@
   /* Semânticas: cada estado tem cor E ícone/rótulo próprios (nunca só cor). */
   --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
-  --success: #15803d;
+  --success: #166534;
   --warning: #92400e;
   --info: #075985;
   --pending: #4b4f66;
@@ -69,7 +69,7 @@
   /* Gráficos: roxo (alcance), anil (engajamento), pervinca (cliques/apoio) */
   --chart-1: #6d3be6;
   --chart-2: #4f3fea;
-  --chart-3: #7b97f7;
+  --chart-3: #6f8cf2; /* #7b97f7 amostrado (2,76:1) escurecido para 3:1 */
   /* Banner do Studio */
   --banner-from: #f1e4fe;
   --banner-via: #e3d9fd;
