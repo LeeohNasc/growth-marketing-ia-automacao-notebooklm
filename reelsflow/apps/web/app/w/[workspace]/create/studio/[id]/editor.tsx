@@ -781,7 +781,7 @@ export function StudioEditor(props: Props) {
                 </div>
               )}
               <p className="text-[11px] text-muted-foreground">
-                A música vem do áudio de um vídeo da Biblioteca e termina junto com o vídeo. Arquivos só de áudio (MP3, M4A) ainda não são aceitos. Use apenas músicas que você tem direito de usar; o CriaFlow não oferece biblioteca de músicas.
+                A música pode ser um MP3 ou M4A, ou o áudio de um vídeo da Biblioteca, e termina junto com o vídeo. Use apenas músicas que você tem direito de usar; o CriaFlow não oferece biblioteca de músicas.
               </p>
               <p className="text-[11px] text-muted-foreground">O volume e o mudo de cada clipe ficam em Propriedades, ao selecionar o clipe.</p>
             </>
