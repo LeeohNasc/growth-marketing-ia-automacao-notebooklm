@@ -75,6 +75,31 @@ const api = {
     }
   },
 
+  /**
+   * Homologação (vídeos longos): renderiza, mede o pico de heap JS (performance.memory, com
+   * --enable-precise-memory-info) e envia o MP4 ao servidor de teste (PUT), sem passar o arquivo
+   * inteiro em base64 pelo protocolo do Playwright.
+   */
+  async studioToServer(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality">, name: string) {
+    const mem = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
+    let peak = mem();
+    const timer = setInterval(() => (peak = Math.max(peak, mem())), 250);
+    try {
+      const blobs: Record<string, Blob> = {};
+      for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      const t0 = performance.now();
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, opts);
+      const ms = Math.round(performance.now() - t0);
+      peak = Math.max(peak, mem());
+      await fetch(`/upload/${name}`, { method: "PUT", body: r.blob });
+      return { ms, bytes: r.blob.size, durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, peakHeap: peak };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    } finally {
+      clearInterval(timer);
+    }
+  },
+
   async layout(cfg: Cfg) {
     await ensureCardFonts();
     const ctx = new OffscreenCanvas(10, 10).getContext("2d")!;
