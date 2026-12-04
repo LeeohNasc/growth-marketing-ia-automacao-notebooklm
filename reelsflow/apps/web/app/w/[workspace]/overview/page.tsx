@@ -7,7 +7,6 @@ import { periodTotal, rankPosts, type JobStatus } from "@reelsflow/domain";
 import { JobStatusBadge } from "@/components/job-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/page-header";
 import { StatCard } from "@/components/stat-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadContentAnalytics, resolvePeriod } from "@/lib/content-analytics";
@@ -17,6 +16,11 @@ import { getProfile, requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Visão geral" };
+
+/** Instante (ms) daqui a `n` dias. */
+function inDays(n: number): number {
+  return Date.now() + n * 86_400_000;
+}
 
 /** Worker sem sinal há mais de 5 minutos. */
 function isStale(lastSeen: string | null): boolean {
@@ -61,7 +65,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
 
   const upcoming = next.items;
   const accountList = accounts.data ?? [];
-  const soon = Date.now() + 7 * 86_400_000;
+  const soon = inDays(7);
   const expiring = accountList.filter((a) => a.status === "active" && a.token_expires_at && Date.parse(a.token_expires_at) < soon);
   const pausedAccounts = accountList.filter((a) => a.paused && a.status !== "disconnected");
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date()));

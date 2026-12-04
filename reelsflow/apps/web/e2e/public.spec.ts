@@ -3,10 +3,12 @@ import { expect, test } from "@playwright/test";
 test.describe("páginas públicas", () => {
   test("landing apresenta proposta e chamadas", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Seus vídeos. Suas regras. Tudo no automático.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Da ideia à publicação. Tudo sob seu controle.");
     for (const cta of await page.getByRole("link", { name: "Começar agora" }).all()) await expect(cta).toHaveAttribute("href", "/signup");
     // Sem preço, depoimento ou número inventado: a seção de planos diz que os preços ainda não existem.
     await expect(page.locator("#planos")).toContainText("ainda não estão disponíveis");
+    // A demonstração usa capturas reais e avisa que os dados são fictícios.
+    await expect(page.locator("#produto")).toContainText("workspace de exemplo");
   });
 
   test("sem rolagem horizontal", async ({ page }) => {

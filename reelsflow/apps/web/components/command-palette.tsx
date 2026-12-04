@@ -67,7 +67,6 @@ export function CommandPalette({ slug }: { slug: string }) {
     return commands.filter((c) => t.split(/\s+/).every((w) => norm(c.label).includes(w) || c.keywords.includes(w)));
   }, [commands, q]);
 
-  useEffect(() => setActive(0), [q]);
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
@@ -97,7 +96,10 @@ export function CommandPalette({ slug }: { slug: string }) {
             aria-label="Buscar tela ou ação"
             placeholder="Buscar tela ou ação…"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setActive(0);
+            }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
