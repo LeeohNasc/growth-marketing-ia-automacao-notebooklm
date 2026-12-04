@@ -4,13 +4,13 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "CriaFlow", template: "%s · CriaFlow" },
-  description: "Seus vídeos. Suas regras. Tudo no automático.",
+  description: "Da ideia à publicação. Tudo sob seu controle.",
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0c0d10" },
-    { media: "(prefers-color-scheme: light)", color: "#f8f8fa" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0e14" },
+    { media: "(prefers-color-scheme: light)", color: "#f5f3ef" },
   ],
 };
 

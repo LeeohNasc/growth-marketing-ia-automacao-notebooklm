@@ -3,6 +3,7 @@ import { can } from "@reelsflow/domain";
 import { HeaderContext } from "@/components/app-header";
 import { AppSidebar, SIDEBAR_COOKIE } from "@/components/app-sidebar";
 import { AreaTabs } from "@/components/area-tabs";
+import { CommandPalette, CommandPaletteTrigger } from "@/components/command-palette";
 import { MobileNav } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,7 @@ export default async function WorkspaceLayout({
             </Badge>
           )}
           <div className="ml-auto flex items-center gap-1 sm:ml-2">
+            <CommandPaletteTrigger />
             <ThemeToggle />
             <UserMenu name={profile?.display_name ?? ""} email={user.email ?? ""} slug={slug} />
           </div>
@@ -46,6 +48,7 @@ export default async function WorkspaceLayout({
           <AreaTabs slug={slug} />
           {children}
         </main>
+        <CommandPalette slug={slug} />
       </div>
     </div>
   );
