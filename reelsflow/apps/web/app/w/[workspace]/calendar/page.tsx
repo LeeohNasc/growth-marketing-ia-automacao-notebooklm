@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { Temporal } from "temporal-polyfill";
 import { can } from "@reelsflow/domain";
 import { listJobs, STATUS_GROUPS } from "@/lib/jobs";
@@ -81,10 +82,7 @@ export default async function CalendarPage({
 
   return (
     <div className="grid max-w-7xl gap-4">
-      <div>
-        <h1 className="text-page-title">Calendário</h1>
-        <p className="text-sm text-muted-foreground">Horários em {tz.replaceAll("_", " ")}. Arraste uma publicação para outro dia ou clique para editar.</p>
-      </div>
+      <PageHeader title="Calendário editorial" description={`Planeje e organize seu conteúdo com facilidade. Horários em ${tz.replaceAll("_", " ")}.`} />
       <CalendarView
         key={`${view}|${anchor}|${sp.campaign}|${sp.account}`}
         slug={slug}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { Megaphone, Plus } from "lucide-react";
 import { MODE_LABELS, can } from "@reelsflow/domain";
@@ -32,19 +33,19 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
 
   return (
     <div className="grid max-w-7xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-page-title">Campanhas</h1>
-          <p className="text-sm text-muted-foreground">Cada campanha distribui um conjunto de vídeos automaticamente.</p>
-        </div>
-        {can(role, "editContent") && (
-          <Button asChild>
-            <Link href={`/w/${slug}/campaigns/new`}>
-              <Plus /> Nova campanha
-            </Link>
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Campanhas"
+        description="Cada campanha distribui um conjunto de vídeos automaticamente."
+        actions={
+          can(role, "editContent") && (
+            <Button asChild size="lg" variant="outline" className="rounded-xl">
+              <Link href={`/w/${slug}/campaigns/new`}>
+                <Plus /> Nova campanha
+              </Link>
+            </Button>
+          )
+        }
+      />
       {(campaigns?.length ?? 0) === 0 ? (
         <div className="grid place-items-center gap-2 rounded-xl border border-dashed py-14 text-center">
           <Megaphone className="size-8 text-muted-foreground" aria-hidden />

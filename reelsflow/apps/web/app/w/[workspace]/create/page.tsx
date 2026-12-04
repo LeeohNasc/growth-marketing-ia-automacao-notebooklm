@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { Columns2, Newspaper, Plus } from "lucide-react";
 import { CARD_FORMATS, can } from "@reelsflow/domain";
@@ -50,10 +51,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <div>
-        <h1 className="text-page-title">Editores</h1>
-        <p className="text-sm text-muted-foreground">Monte conteúdos no próprio CriaFlow. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia.</p>
-      </div>
+      <PageHeader title="Editor de vídeos" description="Monte conteúdos no próprio CriaFlow. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia." />
       {sp.e && ERRORS[sp.e] && <Alert variant="destructive">{ERRORS[sp.e]}</Alert>}
       {sp.ok === "deleted" && <Alert variant="success">Card excluído. O arquivo final (se houver) continua na Biblioteca.</Alert>}
       {sp.ok === "split_deleted" && <Alert variant="success">Projeto excluído. Os vídeos de origem e os vídeos finais continuam na Biblioteca.</Alert>}

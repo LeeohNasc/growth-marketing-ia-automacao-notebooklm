@@ -1,14 +1,15 @@
 import {
   CalendarDays,
-  ChartColumn,
-  CreditCard,
-  FolderOpen,
-  House,
-  ListChecks,
+  ChartNoAxesColumn,
+  Clapperboard,
+  Clock3,
+  FolderClosed,
+  LayoutDashboard,
+  LayoutGrid,
   Megaphone,
+  Rocket,
   Settings,
   Share2,
-  SquarePen,
   type LucideIcon,
 } from "lucide-react";
 
@@ -22,20 +23,21 @@ export type NavItem = {
   icon: LucideIcon;
   description: string;
   sections: NavSection[];
-  /** "main" = trabalho do dia a dia; "workspace" = administração (rodapé da barra lateral). */
-  group: "main" | "workspace";
+  /** "main" = trabalho do dia a dia; "studio" = editores; "workspace" = administração (fim da barra lateral). */
+  group: "main" | "studio" | "workspace";
 };
 
 /**
- * Menu principal: 10 áreas em 2 grupos. Todas as telas continuam nos mesmos endereços (links salvos
- * funcionam); telas relacionadas aparecem como abas dentro da área.
+ * Menu na ordem das referências visuais (docs/design/CRIAFLOW_REFERENCE_SPEC.md). Todas as telas continuam nos
+ * mesmos endereços (links salvos funcionam); telas relacionadas aparecem como abas dentro da área.
+ * "IA Criativa" (presente nas referências) não existe no produto e por isso não aparece.
  */
 export const NAV_ITEMS: NavItem[] = [
   {
     key: "overview",
     label: "Visão geral",
-    icon: House,
-    description: "Próximas publicações, o que já saiu e o que precisa da sua atenção.",
+    icon: LayoutDashboard,
+    description: "Gerencie suas publicações, resultados e o desempenho das suas redes sociais.",
     group: "main",
     sections: [
       { path: "overview", label: "Resumo" },
@@ -45,26 +47,23 @@ export const NAV_ITEMS: NavItem[] = [
   {
     key: "create",
     label: "Criar publicação",
-    icon: SquarePen,
-    description: "Publicação rápida, Card Editorial e Tela Dividida.",
+    icon: Rocket,
+    description: "Escolha o vídeo, personalize por rede e agende.",
     group: "main",
-    sections: [
-      { path: "create/quick", label: "Publicação rápida" },
-      { path: "create", label: "Editores" },
-    ],
+    sections: [{ path: "create/quick", label: "Publicação rápida" }],
   },
   {
     key: "calendar",
     label: "Calendário",
     icon: CalendarDays,
-    description: "Tudo o que está agendado, saindo agora ou já publicado, por dia.",
+    description: "Planeje e organize seu conteúdo com facilidade.",
     group: "main",
     sections: [{ path: "calendar", label: "Calendário" }],
   },
   {
     key: "library",
     label: "Biblioteca",
-    icon: FolderOpen,
+    icon: FolderClosed,
     description: "Seus vídeos e imagens, coleções e envios.",
     group: "main",
     sections: [{ path: "library", label: "Biblioteca" }],
@@ -78,13 +77,20 @@ export const NAV_ITEMS: NavItem[] = [
     sections: [
       { path: "campaigns", label: "Campanhas" },
       { path: "campaigns/new", label: "Nova campanha" },
-      { path: "templates", label: "Padrões de publicação" },
     ],
   },
   {
+    key: "analytics",
+    label: "Analytics",
+    icon: ChartNoAxesColumn,
+    description: "Resultados reais das publicações e dos conteúdos nas redes.",
+    group: "main",
+    sections: [{ path: "analytics", label: "Analytics" }],
+  },
+  {
     key: "queue",
-    label: "Fila de publicação",
-    icon: ListChecks,
+    label: "Fila de publicações",
+    icon: Clock3,
     description: "Pendentes, em processamento, publicadas e com falha.",
     group: "main",
     sections: [
@@ -93,38 +99,39 @@ export const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    key: "analytics",
-    label: "Resultados",
-    icon: ChartColumn,
-    description: "Como as publicações e os conteúdos estão indo.",
-    group: "main",
-    sections: [{ path: "analytics", label: "Resultados" }],
-  },
-  {
     key: "accounts",
     label: "Contas conectadas",
     icon: Share2,
     description: "Redes sociais conectadas ao workspace.",
-    group: "workspace",
+    group: "main",
     sections: [{ path: "accounts", label: "Contas" }],
   },
   {
-    key: "billing",
-    label: "Assinatura",
-    icon: CreditCard,
-    description: "Plano, limites e faturamento.",
-    group: "workspace",
-    sections: [{ path: "billing", label: "Plano e faturamento" }],
+    key: "editor",
+    label: "Editor de vídeos",
+    icon: Clapperboard,
+    description: "Tela Dividida e Card Editorial.",
+    group: "studio",
+    sections: [{ path: "create", label: "Editores" }],
+  },
+  {
+    key: "templates",
+    label: "Templates",
+    icon: LayoutGrid,
+    description: "Padrões de publicação reutilizáveis (legenda, horário, contas).",
+    group: "studio",
+    sections: [{ path: "templates", label: "Padrões de publicação" }],
   },
   {
     key: "settings",
     label: "Configurações",
     icon: Settings,
-    description: "Workspace, equipe, automações e privacidade.",
+    description: "Workspace, equipe, automações, plano e privacidade.",
     group: "workspace",
     sections: [
       { path: "settings", label: "Geral" },
       { path: "automations", label: "Automações" },
+      { path: "billing", label: "Plano e faturamento" },
     ],
   },
 ];

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { PlatformLabel } from "@/components/platform-label";
 import Link from "next/link";
 import { SOCIAL_PLATFORM_LABELS, type JobStatus, type SocialPlatform } from "@reelsflow/domain";
@@ -30,11 +31,8 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
 
   return (
     <div className="grid max-w-7xl gap-6">
+      <PageHeader title="Fila de publicações" description="O que já saiu e o que não foi possível publicar. O registro continua aqui mesmo se o vídeo for excluído." />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-page-title">Publicadas</h1>
-          <p className="text-sm text-muted-foreground">O que já saiu e o que não foi possível publicar. O registro continua aqui mesmo se o vídeo for excluído.</p>
-        </div>
         <div className="flex flex-wrap items-center gap-2">
           <form action={`/w/${slug}/history`} className="flex min-w-0 max-w-full items-center gap-2">
             {sp.show && <input type="hidden" name="show" value={sp.show} />}

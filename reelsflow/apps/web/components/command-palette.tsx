@@ -140,19 +140,3 @@ export function CommandPalette({ slug }: { slug: string }) {
     </Dialog>
   );
 }
-
-/** Botão do cabeçalho que abre a paleta (também abre com Ctrl/⌘ + K). */
-export function CommandPaletteTrigger() {
-  return (
-    <button
-      type="button"
-      onClick={() => window.dispatchEvent(new Event("cf:command-palette"))}
-      className="flex h-8 items-center gap-2 rounded-md border bg-card px-2.5 text-sm text-muted-foreground shadow-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Search className="size-3.5" aria-hidden />
-      <span className="hidden md:inline">Buscar</span>
-      <kbd className="hidden rounded border bg-muted px-1 font-sans text-[11px] md:inline">Ctrl K</kbd>
-      <span className="sr-only md:hidden">Abrir busca de telas e ações</span>
-    </button>
-  );
-}

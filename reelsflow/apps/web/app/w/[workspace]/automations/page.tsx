@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { can } from "@reelsflow/domain";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireWorkspace } from "@/lib/session";
@@ -30,10 +31,7 @@ export default async function AutomationsPage({ params }: { params: Promise<{ wo
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <div>
-        <h1 className="text-page-title">Automações</h1>
-        <p className="text-sm text-muted-foreground">Regras executadas pelo sistema. Toda execução fica registrada abaixo.</p>
-      </div>
+      <PageHeader title="Configurações" description="Automações: regras executadas pelo sistema. Toda execução fica registrada abaixo." />
       <Card>
         <CardHeader>
           <CardTitle>Regras</CardTitle>
