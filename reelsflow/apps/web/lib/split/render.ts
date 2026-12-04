@@ -82,8 +82,8 @@ export async function canMixAudio(): Promise<boolean> {
   return ok();
 }
 
-/** Leitor de PCM em fluxo: entrega blocos estéreo a 48 kHz do trecho (com repetição opcional). */
-class PcmReader {
+/** Leitor de PCM em fluxo: entrega blocos estéreo a 48 kHz do trecho (com repetição opcional). Reusado pelo Studio. */
+export class PcmReader {
   private iter: AsyncGenerator<AudioSample, void, unknown> | null = null;
   private buf: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)];
   private pos = 0; // posição fracionária no buffer de origem (resampler linear)

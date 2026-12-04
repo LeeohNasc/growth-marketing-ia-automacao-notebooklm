@@ -9,6 +9,8 @@ import { ensureCardFonts } from "../lib/editorial/fonts";
 import { renderPreview } from "../lib/editorial/preview";
 import { normalizeSplit } from "@reelsflow/domain";
 import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
+import { normalizeStudio } from "@reelsflow/domain";
+import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -60,6 +62,18 @@ const api = {
     }
   },
   canMixAudio: () => canMixAudio(),
+  /** Studio (vários clipes + música): `urls` mapeia mediaId → fixture. */
+  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> = {}) {
+    try {
+      const blobs: Record<string, Blob> = {};
+      for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      const t0 = performance.now();
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, opts);
+      return { data: await b64(r.blob), durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
 
   async layout(cfg: Cfg) {
     await ensureCardFonts();
