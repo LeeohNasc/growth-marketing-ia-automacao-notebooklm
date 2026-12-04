@@ -152,7 +152,7 @@ export function RankingTab(props: { slug: string; tz: string; period: Period; da
       {ranked.length === 0 ? (
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nenhum vídeo com métricas neste período e filtro.</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border">
+        <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs">
           <table className="w-full min-w-[760px] text-sm">
             <caption className="sr-only">Ranking por {sortLabel}</caption>
             <thead className="bg-muted/50 text-left text-xs text-muted-foreground">

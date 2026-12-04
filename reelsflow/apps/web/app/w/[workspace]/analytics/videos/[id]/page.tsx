@@ -135,7 +135,7 @@ export default async function VideoAnalyticsPage({ params }: { params: Promise<{
           {history.length === 0 ? (
             <p className="text-sm text-muted-foreground">Sem fotos diárias ainda.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[520px] text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>

@@ -13,7 +13,7 @@ export function AreaTabs({ slug }: { slug: string }) {
   const here = locate(pathname, slug);
   if (!here || here.item.sections.length < 2) return null;
   return (
-    <nav aria-label={`Seções de ${here.item.label}`} className="-mx-4 -mt-6 mb-6 overflow-x-auto border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+    <nav aria-label={`Seções de ${here.item.label}`} className="relative -mx-4 -mt-6 mb-6 overflow-x-auto border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
       <ul className="flex min-w-max gap-1">
         {here.item.sections.map((s) => {
           const active = s.path === here.section.path;

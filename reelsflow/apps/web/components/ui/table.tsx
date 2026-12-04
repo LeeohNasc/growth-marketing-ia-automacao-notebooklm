@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 /** Tabela com rolagem horizontal própria (nunca a página). Em telas pequenas, prefira listas em cards. */
 export function Table({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="w-full overflow-x-auto rounded-xl border bg-card shadow-xs">
+    <div className="relative w-full overflow-x-auto rounded-xl border bg-card shadow-xs">
       <table className={cn("w-full caption-bottom text-sm", className)} {...props} />
     </div>
   );

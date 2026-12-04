@@ -66,7 +66,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
           ))}
         </div>
       </div>
-      <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Histórico de publicações">
+      <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs" tabIndex={0} role="region" aria-label="Histórico de publicações">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-muted/50 text-left text-muted-foreground">
             <tr>

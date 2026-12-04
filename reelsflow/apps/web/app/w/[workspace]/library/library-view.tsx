@@ -152,7 +152,7 @@ export function LibraryView(props: Props) {
             </option>
           ))}
         </FilterSelect>
-        <div className="flex items-center gap-1 rounded-md border p-1" role="group" aria-label="Visualização">
+        <div className="flex items-center gap-0.5 rounded-lg border bg-card p-0.5 shadow-xs" role="group" aria-label="Visualização">
           <Button asChild size="icon" variant={filters.view === "grid" ? "secondary" : "ghost"} className="size-8">
             <Link href={href({ view: null, page: String(props.page) })} aria-label="Grade" aria-current={filters.view === "grid"}>
               <LayoutGrid />
@@ -236,7 +236,7 @@ export function LibraryView(props: Props) {
       {items.length === 0 ? (
         <EmptyState slug={slug} canEdit={canEdit} filtered={Boolean(filters.q || filters.status || filters.collection || filters.trash)} />
       ) : filters.view === "list" ? (
-        <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de vídeos">
+        <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs" tabIndex={0} role="region" aria-label="Lista de vídeos">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>

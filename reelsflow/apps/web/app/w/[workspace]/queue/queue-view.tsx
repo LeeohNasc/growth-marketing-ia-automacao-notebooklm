@@ -2,11 +2,12 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { PlatformLabel } from "@/components/platform-label";
 import { useState, useTransition } from "react";
-import { Pause, Play } from "lucide-react";
+import { Pause, Play, ExternalLink } from "lucide-react";
 import { EDITABLE_STATUSES, type JobStatus } from "@reelsflow/domain";
 import { JobSheet } from "@/components/job-sheet";
 import { JobStatusBadge } from "@/components/job-status";
 import { Alert } from "@/components/ui/alert";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,9 +66,26 @@ export function QueueView(p: Props) {
       {p.queuePaused && (
         <Alert variant="warning">A fila do workspace está pausada: nenhuma publicação será enviada até ser retomada.</Alert>
       )}
+      <div className="relative -mx-1 overflow-x-auto px-1 pb-1">
+        <div role="group" aria-label="Situação" className="inline-flex gap-0.5 rounded-lg border bg-card p-0.5 shadow-xs">
+          {p.groups.map((g) => (
+            <button
+              key={g.key}
+              type="button"
+              aria-pressed={p.filters.group === g.key}
+              onClick={() => go({ group: g.key === "all" ? "" : g.key })}
+              className={cn(
+                "h-8 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                p.filters.group === g.key && "bg-secondary text-foreground",
+              )}
+            >
+              {g.key === "all" ? "Todas" : g.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="flex flex-wrap items-end gap-3">
         {[
-          { id: "group", label: "Situação", value: p.filters.group, options: p.groups.map((g) => [g.key, g.label]) },
           { id: "campaign", label: "Campanha", value: p.filters.campaign, options: [["", "Todas"], ...p.campaigns.map((c) => [c.id, c.name])] },
           { id: "account", label: "Conta", value: p.filters.account, options: [["", "Todas"], ...p.accounts.map((a) => [a.id, a.display_name])] },
         ].map((f) => (
@@ -120,7 +138,7 @@ export function QueueView(p: Props) {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de publicações">
+      <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs" tabIndex={0} role="region" aria-label="Lista de publicações">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-muted/50 text-left text-muted-foreground">
             <tr>
@@ -175,8 +193,9 @@ export function QueueView(p: Props) {
                   </td>
                   <td className="max-w-56 px-3 py-2 text-xs">
                     {j.permalink ? (
-                      <a href={j.permalink} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-                        {j.externalId ?? "Abrir"}
+                      <a href={j.permalink} target="_blank" rel="noopener noreferrer" title={j.externalId ?? undefined} className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline">
+                        Ver na rede <ExternalLink className="size-3" aria-hidden />
+                        <span className="sr-only">(abre em nova aba)</span>
                       </a>
                     ) : j.last_error_class ? (
                       <span className="text-muted-foreground" title={`${ERROR_CLASS_LABELS[j.last_error_class] ?? j.last_error_class}${j.last_error_message ? `: ${j.last_error_message}` : ""} · ${j.attempt_count} tentativa(s)`}>
