@@ -31,7 +31,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Campanhas</h1>

@@ -29,7 +29,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
     `/w/${slug}/history?${new URLSearchParams({ ...(sp.show ? { show: sp.show } : {}), ...(account ? { account } : {}), ...patch })}`;
 
   return (
-    <div className="grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Publicadas</h1>

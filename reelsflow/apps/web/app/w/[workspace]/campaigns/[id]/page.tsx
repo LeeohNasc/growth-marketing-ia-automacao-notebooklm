@@ -159,7 +159,7 @@ export default async function CampaignPage({
   const st = CAMPAIGN_STATUS[campaign.status];
 
   return (
-    <div className="grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="grid gap-1">
           <Link href={`/w/${slug}/campaigns`} className="text-sm text-muted-foreground hover:underline">

@@ -56,7 +56,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const zernioSelfConnect = process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
 
   return (
-    <div className="grid max-w-4xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <h1 className="text-page-title">Contas conectadas</h1>
         <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes.</p>

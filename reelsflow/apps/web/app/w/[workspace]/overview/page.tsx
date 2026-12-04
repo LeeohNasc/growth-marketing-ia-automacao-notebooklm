@@ -124,7 +124,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ works
 
   const toneCls = { destructive: "text-destructive bg-destructive/10", warning: "text-warning bg-warning/12", info: "text-info bg-info/10" };
   return (
-    <div className="grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <header className="animate-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <p className="text-caption text-muted-foreground first-letter:uppercase">{longDate}</p>

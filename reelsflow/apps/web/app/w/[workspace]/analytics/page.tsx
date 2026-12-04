@@ -61,7 +61,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
   const content = await loadContentAnalytics(workspace.id, period);
 
   return (
-    <div className="grid max-w-6xl gap-6">
+    <div className="grid max-w-7xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-page-title">Resultados</h1>

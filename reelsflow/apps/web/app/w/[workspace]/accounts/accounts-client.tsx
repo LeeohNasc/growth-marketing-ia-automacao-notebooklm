@@ -74,7 +74,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
   return (
     <li className="grid gap-3 px-4 py-4 text-sm">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
           {acc.avatar_url ? (
             // Foto do perfil vinda do CDN da rede (URL temporária; atualizada na renovação do token).
             // eslint-disable-next-line @next/next/no-img-element

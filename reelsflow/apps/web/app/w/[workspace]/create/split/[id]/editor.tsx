@@ -368,7 +368,7 @@ export function SplitEditor(props: Props) {
             </span>
           </div>
           {ready && (
-            <div className="grid gap-1 text-[11px] text-muted-foreground" aria-label="Trechos usados">
+            <div className="grid gap-1 text-xs text-muted-foreground" aria-label="Trechos usados">
               {SLOTS.map((s) => {
                 const len = clipLength(cfg[s], durations[s]);
                 const shown = Math.min(1, len / Math.max(0.1, total));

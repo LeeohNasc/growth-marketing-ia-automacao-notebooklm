@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /**
- * Marca CriaFlow (Signature): monograma em bloco obsidian/ivory com um "C" aberto que conduz a um ponto iris,
+ * Marca CriaFlow (Clean Premium): monograma em bloco foreground/background com um "C" aberto que conduz a um ponto primário,
  * a ideia que flui até a publicação. O ponto usa a cor de ação; o bloco inverte com o tema.
  */
 export function LogoMark({ className }: { className?: string }) {
