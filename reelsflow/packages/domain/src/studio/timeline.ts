@@ -1,0 +1,387 @@
+/**
+ * CriaFlow Studio — linha do tempo de vídeos curtos. Regras puras, sem I/O.
+ * Usadas pela prévia E pelo arquivo final (mesmas contas = mesmo resultado).
+ *
+ * Modelo NÃO destrutivo: cada clipe aponta para um vídeo da Biblioteca (`mediaId`) e guarda só o trecho
+ * (inS–outS) e os ajustes; os arquivos de origem nunca são alterados.
+ * Saída: 1080×1920 (9:16), 30 fps. Clipes tocam em sequência, na ordem da lista.
+ */
+
+export const STUDIO_OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
+/** Clipe mais curto permitido (s) — evita pedaços invisíveis ao cortar/dividir. */
+export const MIN_CLIP_S = 0.2;
+export const MAX_CLIPS = 60;
+export const MAX_TOTAL_S = 900;
+/**
+ * Uma exportação roda na aba do navegador. Se a aba fechar no meio, o projeto fica "renderizando"
+ * no banco. Depois deste prazo (bem acima do pior caso medido: 15 min de vídeo levam cerca de 21 min)
+ * o estado é tratado como interrompido.
+ */
+export const STUDIO_STALE_RENDER_S = 3600;
+/**
+ * Taxa média do arquivo exportado (vídeo + áudio), em Mbit/s, MEDIDA na homologação
+ * (e2e-render/studio-long.spec.ts, Chromium, H.264 do navegador): a taxa segue a meta do codificador,
+ * quase independente do conteúdo. Usada para avisar ANTES de renderizar que o arquivo passaria do
+ * limite de envio, em vez de falhar depois de minutos de trabalho.
+ */
+export const STUDIO_EXPORT_MBPS: Record<"1920-high" | "1920-medium" | "1280-high" | "1280-medium", number> = {
+  "1920-high": 4.0,
+  "1920-medium": 2.55,
+  "1280-high": 1.94,
+  "1280-medium": 1.26,
+};
+const EXPORT_MARGIN = 1.08; // folga para variação do codificador entre navegadores
+export function estimateStudioExportBytes(totalS: number, resolution: 1920 | 1280, quality: "high" | "medium"): number {
+  return Math.ceil(((totalS * STUDIO_EXPORT_MBPS[`${resolution}-${quality}`] * 1e6) / 8) * EXPORT_MARGIN);
+}
+/** Maior duração (s) que cabe em `limitBytes` com essas opções. */
+export function maxStudioSecondsFor(limitBytes: number, resolution: 1920 | 1280, quality: "high" | "medium"): number {
+  return Math.floor((limitBytes * 8) / (STUDIO_EXPORT_MBPS[`${resolution}-${quality}`] * 1e6 * EXPORT_MARGIN));
+}
+export const isStaleStudioRender = (status: string, startedAt: string | null, now = Date.now()) =>
+  status === "rendering" && (!startedAt || now - Date.parse(startedAt) > STUDIO_STALE_RENDER_S * 1000);
+export const MIN_TOTAL_S = 1;
+
+export type StudioClip = {
+  id: string;
+  mediaId: string;
+  /** Duração do vídeo de origem (s), lida ao adicionar; limita o corte. */
+  sourceDurationS: number;
+  /** Trecho usado da origem (s). */
+  inS: number;
+  outS: number;
+  /** 0–2 (100% = 1). */
+  volume: number;
+  muted: boolean;
+  /** Enquadramento "cover": 1 = preenche exatamente; até 3×. Posição -1…1. */
+  zoom: number;
+  offsetX: number;
+  offsetY: number;
+};
+
+export type StudioMusic = {
+  /** Áudio enviado pela pessoa (mídia da Biblioteca com faixa de áudio). */
+  mediaId: string;
+  name: string | null;
+  sourceDurationS: number;
+  /** Trecho usado da música (s). */
+  inS: number;
+  outS: number;
+  /** Onde a música começa na linha do tempo (s). */
+  startAtS: number;
+  volume: number;
+  fadeInS: number;
+  fadeOutS: number;
+};
+
+export type StudioConfig = { version: 1; clips: StudioClip[]; music: StudioMusic | null };
+
+export const EMPTY_STUDIO: StudioConfig = { version: 1, clips: [], music: null };
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+/** Arredonda a milissegundos (evita lixo de ponto flutuante no JSON e nas comparações). */
+const ms = (v: number) => Math.round(v * 1000) / 1000;
+
+export const clipDuration = (c: Pick<StudioClip, "inS" | "outS">) => Math.max(0, c.outS - c.inS);
+export const totalDuration = (cfg: StudioConfig) => ms(cfg.clips.reduce((a, c) => a + clipDuration(c), 0));
+
+/** Início de cada clipe na linha do tempo (s). */
+export function clipStarts(cfg: StudioConfig): number[] {
+  const out: number[] = [];
+  let t = 0;
+  for (const c of cfg.clips) {
+    out.push(ms(t));
+    t += clipDuration(c);
+  }
+  return out;
+}
+
+export type Located = { index: number; clip: StudioClip; startAtS: number; localS: number; sourceS: number };
+
+/**
+ * Qual clipe aparece no tempo `t` e em que instante da origem.
+ * Fronteira exata pertence ao clipe seguinte; depois do fim, mostra o último quadro do último clipe.
+ */
+export function locate(cfg: StudioConfig, t: number): Located | null {
+  if (cfg.clips.length === 0) return null;
+  let start = 0;
+  for (let i = 0; i < cfg.clips.length; i++) {
+    const c = cfg.clips[i]!;
+    const d = clipDuration(c);
+    if (t < start + d - 1e-9 || i === cfg.clips.length - 1) {
+      const local = clamp(t - start, 0, Math.max(0, d - 1e-3));
+      return { index: i, clip: c, startAtS: start, localS: local, sourceS: c.inS + local };
+    }
+    start += d;
+  }
+  return null;
+}
+
+const replace = (cfg: StudioConfig, clips: StudioClip[]): StudioConfig => ({ ...cfg, clips });
+const idx = (cfg: StudioConfig, id: string) => cfg.clips.findIndex((c) => c.id === id);
+
+/** Novo clipe com o vídeo inteiro e ajustes neutros. */
+export function makeClip(id: string, mediaId: string, sourceDurationS: number): StudioClip {
+  const d = Math.max(0, num(sourceDurationS, 0));
+  return { id, mediaId, sourceDurationS: ms(d), inS: 0, outS: ms(d), volume: 1, muted: false, zoom: 1, offsetX: 0, offsetY: 0 };
+}
+
+/** Acrescenta (ou insere na posição `at`) um clipe. Respeita o limite de clipes. */
+export function addClip(cfg: StudioConfig, clip: StudioClip, at = cfg.clips.length): StudioConfig {
+  if (cfg.clips.length >= MAX_CLIPS || clipDuration(clip) < MIN_CLIP_S) return cfg;
+  const clips = [...cfg.clips];
+  clips.splice(clamp(at, 0, clips.length), 0, clip);
+  return replace(cfg, clips);
+}
+
+/**
+ * Divide o clipe sob o tempo `t` da linha do tempo em dois. Não divide a menos de MIN_CLIP_S das bordas
+ * (devolve a mesma configuração). `newId` vai para a segunda metade.
+ */
+export function splitAt(cfg: StudioConfig, t: number, newId: string): StudioConfig {
+  const at = locate(cfg, t);
+  if (!at || cfg.clips.length >= MAX_CLIPS) return cfg;
+  const c = at.clip;
+  const cut = ms(c.inS + (t - at.startAtS));
+  if (cut - c.inS < MIN_CLIP_S || c.outS - cut < MIN_CLIP_S) return cfg;
+  const clips = [...cfg.clips];
+  clips.splice(at.index, 1, { ...c, outS: cut }, { ...c, id: newId, inS: cut });
+  return replace(cfg, clips);
+}
+
+/** Corta início/fim de um clipe (s da ORIGEM), sem sair do vídeo e sem ficar menor que MIN_CLIP_S. */
+export function trimClip(cfg: StudioConfig, id: string, patch: { inS?: number; outS?: number }): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0) return cfg;
+  const c = cfg.clips[i]!;
+  let inS = clamp(num(patch.inS, c.inS), 0, c.sourceDurationS);
+  let outS = clamp(num(patch.outS, c.outS), 0, c.sourceDurationS);
+  if (patch.inS !== undefined) inS = Math.min(inS, outS - MIN_CLIP_S);
+  if (patch.outS !== undefined) outS = Math.max(outS, inS + MIN_CLIP_S);
+  inS = clamp(inS, 0, c.sourceDurationS);
+  outS = clamp(outS, 0, c.sourceDurationS);
+  if (outS - inS < MIN_CLIP_S - 1e-9) return cfg;
+  const clips = [...cfg.clips];
+  clips[i] = { ...c, inS: ms(inS), outS: ms(outS) };
+  return replace(cfg, clips);
+}
+
+/** Move um clipe para a posição `to` (reordenar). */
+export function moveClip(cfg: StudioConfig, id: string, to: number): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0) return cfg;
+  const j = clamp(Math.round(to), 0, cfg.clips.length - 1);
+  if (i === j) return cfg;
+  const clips = [...cfg.clips];
+  const [c] = clips.splice(i, 1);
+  clips.splice(j, 0, c!);
+  return replace(cfg, clips);
+}
+
+/** Duplica o clipe logo depois dele mesmo. */
+export function duplicateClip(cfg: StudioConfig, id: string, newId: string): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0 || cfg.clips.length >= MAX_CLIPS) return cfg;
+  const clips = [...cfg.clips];
+  clips.splice(i + 1, 0, { ...cfg.clips[i]!, id: newId });
+  return replace(cfg, clips);
+}
+
+export function removeClip(cfg: StudioConfig, id: string): StudioConfig {
+  return idx(cfg, id) < 0 ? cfg : replace(cfg, cfg.clips.filter((c) => c.id !== id));
+}
+
+/** Ajustes do clipe (volume, mudo, enquadramento), dentro das faixas válidas. */
+export function updateClip(cfg: StudioConfig, id: string, patch: Partial<Pick<StudioClip, "volume" | "muted" | "zoom" | "offsetX" | "offsetY">>): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0) return cfg;
+  const c = cfg.clips[i]!;
+  const clips = [...cfg.clips];
+  clips[i] = {
+    ...c,
+    volume: clamp(num(patch.volume, c.volume), 0, 2),
+    muted: typeof patch.muted === "boolean" ? patch.muted : c.muted,
+    zoom: clamp(num(patch.zoom, c.zoom), 1, 3),
+    offsetX: clamp(num(patch.offsetX, c.offsetX), -1, 1),
+    offsetY: clamp(num(patch.offsetY, c.offsetY), -1, 1),
+  };
+  return replace(cfg, clips);
+}
+
+// ---------------------------------------------------------------- música de fundo
+
+export function makeMusic(mediaId: string, name: string | null, sourceDurationS: number): StudioMusic {
+  const d = ms(Math.max(0, num(sourceDurationS, 0)));
+  return { mediaId, name, sourceDurationS: d, inS: 0, outS: d, startAtS: 0, volume: 0.6, fadeInS: 0, fadeOutS: 1 };
+}
+
+/** Ajusta a música dentro das faixas válidas (corte, posição, volume e fades). */
+export function updateMusic(cfg: StudioConfig, patch: Partial<Omit<StudioMusic, "mediaId" | "name" | "sourceDurationS">>): StudioConfig {
+  const m = cfg.music;
+  if (!m) return cfg;
+  let inS = clamp(num(patch.inS, m.inS), 0, m.sourceDurationS);
+  let outS = clamp(num(patch.outS, m.outS), 0, m.sourceDurationS);
+  if (patch.inS !== undefined) inS = Math.min(inS, Math.max(0, outS - MIN_CLIP_S));
+  if (patch.outS !== undefined) outS = Math.max(outS, Math.min(m.sourceDurationS, inS + MIN_CLIP_S));
+  return {
+    ...cfg,
+    music: {
+      ...m,
+      inS: ms(inS),
+      outS: ms(outS),
+      startAtS: ms(clamp(num(patch.startAtS, m.startAtS), 0, MAX_TOTAL_S)),
+      volume: clamp(num(patch.volume, m.volume), 0, 2),
+      fadeInS: ms(clamp(num(patch.fadeInS, m.fadeInS), 0, 10)),
+      fadeOutS: ms(clamp(num(patch.fadeOutS, m.fadeOutS), 0, 10)),
+    },
+  };
+}
+
+/** Janela em que a música toca na linha do tempo: [início, fim), limitada ao fim do vídeo. */
+export function musicWindow(cfg: StudioConfig): { from: number; to: number } | null {
+  const m = cfg.music;
+  if (!m) return null;
+  const total = totalDuration(cfg);
+  const from = Math.min(m.startAtS, total);
+  const to = Math.min(total, m.startAtS + Math.max(0, m.outS - m.inS));
+  return to - from > 1e-3 ? { from, to } : null;
+}
+
+/** Instante da música (s da origem) no tempo `t` do vídeo; null = a música não toca nesse instante. */
+export function musicSourceTime(cfg: StudioConfig, t: number): number | null {
+  const w = musicWindow(cfg);
+  if (!w || t < w.from || t >= w.to) return null;
+  return cfg.music!.inS + (t - w.from);
+}
+
+/**
+ * Ganho da música no tempo `t` (volume × fades). Fade de entrada a partir do início da janela; fade de saída
+ * terminando no fim da janela (fim da música ou do vídeo, o que vier primeiro). Fades maiores que a janela
+ * são reduzidos proporcionalmente para não se sobreporem.
+ */
+export function musicGainAt(cfg: StudioConfig, t: number): number {
+  const w = musicWindow(cfg);
+  const m = cfg.music;
+  if (!w || !m || t < w.from || t >= w.to) return 0;
+  const len = w.to - w.from;
+  const scale = m.fadeInS + m.fadeOutS > len ? len / (m.fadeInS + m.fadeOutS) : 1;
+  const fi = m.fadeInS * scale;
+  const fo = m.fadeOutS * scale;
+  let g = 1;
+  if (fi > 0 && t - w.from < fi) g = Math.min(g, (t - w.from) / fi);
+  if (fo > 0 && w.to - t < fo) g = Math.min(g, (w.to - t) / fo);
+  return clamp(g, 0, 1) * m.volume;
+}
+
+/** Ganho do áudio original do clipe (0 se mudo). */
+export const clipGain = (c: Pick<StudioClip, "volume" | "muted">) => (c.muted ? 0 : c.volume);
+
+// ---------------------------------------------------------------- validação e normalização
+
+export type StudioSourceInfo = { durationS: number; hasAudio: boolean; width: number; height: number };
+export type StudioIssue = { code: string; message: string; blocking: boolean };
+
+/** Bloqueios e avisos antes de exportar. `sources` por mediaId (null = não encontrado/ilegível). */
+export function validateStudio(cfg: StudioConfig, sources: Record<string, StudioSourceInfo | null>): StudioIssue[] {
+  const out: StudioIssue[] = [];
+  if (cfg.clips.length === 0) return [{ code: "empty", message: "Adicione pelo menos um vídeo à linha do tempo.", blocking: true }];
+  const total = totalDuration(cfg);
+  if (total < MIN_TOTAL_S) out.push({ code: "too_short", message: "O vídeo final teria menos de 1 segundo.", blocking: true });
+  if (total > MAX_TOTAL_S) out.push({ code: "too_long", message: "O vídeo final passaria de 15 minutos. Corte ou remova clipes.", blocking: true });
+  const seen = new Set<string>();
+  cfg.clips.forEach((c, i) => {
+    const s = sources[c.mediaId];
+    if (!s) {
+      if (!seen.has(c.mediaId)) out.push({ code: `missing_${c.mediaId}`, message: `O vídeo do clipe ${i + 1} não está mais disponível na Biblioteca.`, blocking: true });
+      seen.add(c.mediaId);
+      return;
+    }
+    if (c.outS > s.durationS + 0.05) out.push({ code: `range_${c.id}`, message: `O corte do clipe ${i + 1} passa do fim do vídeo.`, blocking: true });
+  });
+  if (cfg.music) {
+    const s = sources[cfg.music.mediaId];
+    if (!s) out.push({ code: "music_missing", message: "A música de fundo não está mais disponível na Biblioteca.", blocking: true });
+    else if (!s.hasAudio) out.push({ code: "music_no_audio", message: "O arquivo escolhido como música não tem áudio.", blocking: true });
+    if (cfg.music.startAtS >= total) out.push({ code: "music_after_end", message: "A música começa depois do fim do vídeo e não vai tocar.", blocking: false });
+  }
+  return out;
+}
+
+/** Normaliza uma configuração vinda do banco (valores fora da faixa viram o padrão; clipes inválidos saem). */
+export function normalizeStudio(raw: unknown): StudioConfig {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<StudioConfig>;
+  const clips: StudioClip[] = [];
+  const ids = new Set<string>();
+  for (const x of Array.isArray(r.clips) ? r.clips.slice(0, MAX_CLIPS) : []) {
+    const c = (x && typeof x === "object" ? x : {}) as Partial<StudioClip>;
+    if (typeof c.id !== "string" || !c.id || ids.has(c.id) || typeof c.mediaId !== "string" || !c.mediaId) continue;
+    const dur = Math.max(0, num(c.sourceDurationS, 0));
+    const inS = clamp(num(c.inS, 0), 0, dur);
+    const outS = clamp(num(c.outS, dur), inS, dur);
+    if (outS - inS < MIN_CLIP_S - 1e-9) continue;
+    ids.add(c.id);
+    clips.push({
+      id: c.id,
+      mediaId: c.mediaId,
+      sourceDurationS: ms(dur),
+      inS: ms(inS),
+      outS: ms(outS),
+      volume: clamp(num(c.volume, 1), 0, 2),
+      muted: c.muted === true,
+      zoom: clamp(num(c.zoom, 1), 1, 3),
+      offsetX: clamp(num(c.offsetX, 0), -1, 1),
+      offsetY: clamp(num(c.offsetY, 0), -1, 1),
+    });
+  }
+  let music: StudioMusic | null = null;
+  const m = (r.music && typeof r.music === "object" ? r.music : null) as Partial<StudioMusic> | null;
+  if (m && typeof m.mediaId === "string" && m.mediaId) {
+    const dur = Math.max(0, num(m.sourceDurationS, 0));
+    const inS = clamp(num(m.inS, 0), 0, dur);
+    const outS = clamp(num(m.outS, dur), inS, dur);
+    if (outS - inS >= MIN_CLIP_S - 1e-9) {
+      music = {
+        mediaId: m.mediaId,
+        name: typeof m.name === "string" ? m.name.slice(0, 200) : null,
+        sourceDurationS: ms(dur),
+        inS: ms(inS),
+        outS: ms(outS),
+        startAtS: ms(clamp(num(m.startAtS, 0), 0, MAX_TOTAL_S)),
+        volume: clamp(num(m.volume, 0.6), 0, 2),
+        fadeInS: ms(clamp(num(m.fadeInS, 0), 0, 10)),
+        fadeOutS: ms(clamp(num(m.fadeOutS, 1), 0, 10)),
+      };
+    }
+  }
+  return { version: 1, clips, music };
+}
+
+/** IDs de mídia usados pelo projeto (vídeos e música), sem repetição. */
+export function studioMediaIds(cfg: StudioConfig): string[] {
+  return [...new Set([...cfg.clips.map((c) => c.mediaId), ...(cfg.music ? [cfg.music.mediaId] : [])])];
+}
+
+// ---------------------------------------------------------------- desfazer / refazer
+
+export type History<T> = { past: T[]; present: T; future: T[] };
+export const HISTORY_LIMIT = 100;
+
+export const startHistory = <T>(present: T): History<T> => ({ past: [], present, future: [] });
+
+/** Registra um novo estado (descarta o "refazer"). Estado idêntico (mesma referência) não entra. */
+export function pushHistory<T>(h: History<T>, next: T, limit = HISTORY_LIMIT): History<T> {
+  if (next === h.present) return h;
+  const past = [...h.past, h.present];
+  return { past: past.length > limit ? past.slice(past.length - limit) : past, present: next, future: [] };
+}
+
+export function undoHistory<T>(h: History<T>): History<T> {
+  if (h.past.length === 0) return h;
+  return { past: h.past.slice(0, -1), present: h.past.at(-1)!, future: [h.present, ...h.future] };
+}
+
+export function redoHistory<T>(h: History<T>): History<T> {
+  if (h.future.length === 0) return h;
+  return { past: [...h.past, h.present], present: h.future[0]!, future: h.future.slice(1) };
+}

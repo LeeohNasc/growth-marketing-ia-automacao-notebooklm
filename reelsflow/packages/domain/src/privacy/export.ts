@@ -105,6 +105,7 @@ export type ExportTable =
   | "external_publications"
   | "editorial_cards"
   | "split_projects"
+  | "studio_projects"
   | "social_posts"
   | "publication_templates"
   | "automation_rules"
@@ -124,6 +125,7 @@ export const EXPORT_SPEC: Record<ExportTable, readonly string[]> = {
   external_publications: ["id", "job_id", "social_account_id", "platform", "external_id", "permalink", "published_at", "source", "created_at"],
   editorial_cards: ["id", "template_type", "title", "page_name", "username", "headline", "caption", "hashtags", "format", "media_kind", "social_account_id", "render_status", "rendered_media_id", "created_at", "updated_at"],
   split_projects: ["id", "title", "config", "top_media_id", "bottom_media_id", "render_status", "render_error", "rendered_media_id", "rendered_at", "created_at", "updated_at"],
+  studio_projects: ["id", "title", "config", "render_status", "render_error", "rendered_media_id", "rendered_at", "created_at", "updated_at"],
   social_posts: ["id", "social_account_id", "platform", "platform_post_id", "permalink", "published_at", "origin", "media_asset_id", "views", "reach", "likes", "comments", "shares", "saves", "metrics_updated_at", "created_at"],
   publication_templates: ["id", "name", "mode", "timezone", "weekdays", "times", "caption", "hashtags", "order_strategy", "max_lateness_minutes", "created_at", "updated_at"],
   automation_rules: ["rule_key", "enabled", "params", "updated_at"],

@@ -1,0 +1,1009 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarPlus,
+  Copy,
+  Download,
+  Film,
+  Loader2,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  RotateCcw,
+  Scissors,
+  Trash2,
+  Undo2,
+  Upload,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
+  STUDIO_OUTPUT,
+  addClip,
+  clipDuration,
+  clipStarts,
+  coverCrop,
+  duplicateClip,
+  locate,
+  makeClip,
+  makeMusic,
+  moveClip,
+  musicGainAt,
+  musicSourceTime,
+  pushHistory,
+  redoHistory,
+  removeClip,
+  splitAt,
+  startHistory,
+  studioMediaIds,
+  totalDuration,
+  trimClip,
+  undoHistory,
+  updateClip,
+  updateMusic,
+  validateStudio,
+  type History,
+  type StudioConfig,
+  type StudioSourceInfo,
+  isStaleStudioRender,
+  estimateStudioExportBytes,
+  maxStudioSecondsFor,
+} from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { CardRenderStatus } from "@/lib/database.types";
+import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
+import { SplitRenderError } from "@/lib/split/render";
+import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
+import { createClient } from "@/lib/supabase/client";
+import { makeThumbnail } from "@/lib/upload/thumbnail";
+import { cn } from "@/lib/utils";
+import { getPlaybackUrlAction } from "../../../library/actions";
+import { deleteStudioAction, duplicateStudioAction } from "../../actions";
+import { Timeline } from "./timeline";
+
+export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string };
+type Source = { blob: Blob; url: string; info: StudioSourceInfo };
+type Props = {
+  slug: string;
+  workspaceId: string;
+  canEdit: boolean;
+  project: { id: string; title: string; config: StudioConfig; renderStatus: CardRenderStatus; renderError: string | null; renderedMediaId: string | null; renderStartedAt: string | null };
+  library: LibraryVideo[];
+};
+type Tool = "media" | "audio";
+type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; mediaStatus?: string };
+
+const PREVIEW_W = 360;
+const SCALE = PREVIEW_W / STUDIO_OUTPUT.width;
+const PREVIEW_H = Math.round(STUDIO_OUTPUT.height * SCALE);
+const TL_MIN = 132;
+const TL_MAX = 360;
+const fmtS = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const fmtP = (s: number) => `${fmtS(s)}.${Math.floor((s % 1) * 10)}`;
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `c${Date.now()}${Math.random().toString(36).slice(2)}`);
+
+async function sniffVideo(file: Blob): Promise<"video/mp4" | "video/quicktime" | null> {
+  const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const at = (i: number, s: string) => s.split("").every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (at(4, "ftyp")) return at(8, "qt  ") ? "video/quicktime" : "video/mp4";
+  if (at(4, "moov") || at(4, "wide") || at(4, "mdat") || at(4, "free")) return "video/quicktime";
+  return null;
+}
+const isTyping = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+
+/** Campo numérico em segundos: mantém o texto digitado (ex.: "1," ou "1.") e só aplica valores completos. */
+function SecondsField({ label, value, onCommit, disabled }: { label: string; value: number; onCommit: (v: number) => void; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (txt: string) => {
+    const v = Number(txt.trim().replace(",", "."));
+    if (txt.trim() !== "" && Number.isFinite(v)) onCommit(v);
+  };
+  return (
+    <label className="grid gap-1 text-[11px] text-muted-foreground">
+      {label}
+      <Input
+        inputMode="decimal"
+        className="h-8 text-xs"
+        value={draft ?? String(value)}
+        disabled={disabled}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (/^\s*\d+([.,]\d+)?\s*$/.test(e.target.value)) commit(e.target.value);
+        }}
+        onBlur={(e) => (commit(e.target.value), setDraft(null))}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+      />
+    </label>
+  );
+}
+
+export function StudioEditor(props: Props) {
+  const supabase = useMemo(() => createClient(), []);
+  const ask = useConfirm();
+  const [hist, setHist] = useState<History<StudioConfig>>(() => startHistory(props.project.config));
+  const histRef = useRef(hist);
+  const cfg = hist.present;
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
+  const [title, setTitle] = useState(props.project.title);
+  const [saveState, setSaveState] = useState<"saved" | "pending" | "error">("saved");
+  const [library, setLibrary] = useState(props.library);
+  const [sources, setSources] = useState<Record<string, Source>>({});
+  const [loading, setLoading] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState<Record<string, string>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tool, setTool] = useState<Tool>("media");
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [zoomPx, setZoomPx] = useState<number | null>(null); // null = ajustar à largura
+  const [tlWidth, setTlWidth] = useState(800);
+  const tlRef = useRef<HTMLElement>(null);
+  const [tlH, setTlH] = useState(170);
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const [rights, setRights] = useState(false);
+  const [resolution, setResolution] = useState<1920 | 1280>(1920);
+  const [quality, setQuality] = useState<"high" | "medium">("high");
+  const [render, setRender] = useState<RenderState>({ phase: "idle", progress: 0 });
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoEls = useRef<Record<string, HTMLVideoElement | null>>({});
+  const musicEl = useRef<HTMLVideoElement | null>(null);
+  const lastFrame = useRef<Record<string, HTMLCanvasElement>>({});
+  const abortRef = useRef<AbortController | null>(null);
+  const lastGroup = useRef<{ g: string; at: number } | null>(null);
+  const firstSave = useRef(true);
+  const loadingRef = useRef<Set<string>>(new Set());
+
+  const busy = render.phase === "rendering" || render.phase === "uploading";
+  const edit = props.canEdit && !busy;
+
+  // Exportação interrompida (aba fechada no meio): o banco ficou em "renderizando". Volta para rascunho.
+  useEffect(() => {
+    if (!props.canEdit || !isStaleStudioRender(props.project.renderStatus, props.project.renderStartedAt)) return;
+    // A consulta do supabase-js só é enviada quando aguardada (then); `void` sozinho não a executa.
+    supabase
+      .rpc("set_studio_render_state", { p_project: props.project.id, p_state: "error", p_error: "A exportação anterior foi interrompida antes de terminar. Exporte de novo." })
+      .then(() => undefined, () => undefined);
+  }, [props.canEdit, props.project.id, props.project.renderStatus, props.project.renderStartedAt, supabase]);
+
+  // Fechar ou recarregar a aba durante a exportação perde o trabalho: o navegador pede confirmação.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
+  const total = totalDuration(cfg);
+  const fitPx = Math.max(8, Math.min(240, (tlWidth - 96) / Math.max(1, total)));
+  const pxPerS = zoomPx ?? fitPx;
+  const names = useMemo(() => Object.fromEntries(library.map((m) => [m.id, m.name])), [library]);
+  const infos = useMemo(() => {
+    const out: Record<string, StudioSourceInfo | null> = {};
+    for (const id of studioMediaIds(cfg)) out[id] = sources[id]?.info ?? null;
+    return out;
+  }, [cfg, sources]);
+  const issues = validateStudio(cfg, infos);
+  // Origem ainda não baixada não é "indisponível": só vira pendência quando o carregamento falhou.
+  const notLoaded = studioMediaIds(cfg).filter((id) => !sources[id] && !loadError[id]);
+  const pendingLoad = notLoaded.length > 0;
+  const shownIssues = issues.filter((i) => !(pendingLoad && (i.code.startsWith("missing_") || i.code === "music_missing")));
+  // Tamanho estimado (taxas medidas): acima do limite de envio, bloqueia ANTES de gastar minutos renderizando.
+  const estBytes = estimateStudioExportBytes(total, resolution, quality);
+  const tooBig = total > 0 && estBytes > MAX_SPLIT_BYTES;
+  if (tooBig) {
+    const alt = (
+      [
+        [1920, "medium", "1080×1920 em qualidade média"],
+        [1280, "high", "720×1280 em qualidade alta"],
+        [1280, "medium", "720×1280 em qualidade média"],
+      ] as const
+    ).find(([r, q]) => estimateStudioExportBytes(total, r, q) <= MAX_SPLIT_BYTES);
+    shownIssues.push({
+      code: "too_big",
+      message:
+        `O arquivo ficaria com cerca de ${Math.round(estBytes / 1048576)} MB; o limite de envio é 50 MB (cerca de ${fmtS(maxStudioSecondsFor(MAX_SPLIT_BYTES, resolution, quality))} nesta configuração). ` +
+        (alt ? `Escolha ${alt[2]} ou encurte o vídeo.` : "Encurte o vídeo."),
+      blocking: true,
+    });
+  }
+  const blocking = shownIssues.filter((i) => i.blocking);
+  const sel = cfg.clips.find((c) => c.id === selected) ?? null;
+  const selIndex = sel ? cfg.clips.indexOf(sel) : -1;
+
+  // ------------------------------------------------------------ histórico (desfazer/refazer)
+  /** Aplica uma edição. `group` junta ajustes contínuos (arrastar um controle) numa só etapa de desfazer. */
+  const apply = useCallback((fn: (c: StudioConfig) => StudioConfig, group?: string) => {
+    const h = histRef.current;
+    const next = fn(h.present);
+    if (next === h.present) return;
+    const now = Date.now();
+    const lg = lastGroup.current;
+    const nh = group && lg && lg.g === group && now - lg.at < 900 ? { ...h, present: next } : pushHistory(h, next);
+    lastGroup.current = group ? { g: group, at: now } : null;
+    histRef.current = nh;
+    setHist(nh);
+  }, []);
+  const undo = useCallback(() => {
+    lastGroup.current = null;
+    histRef.current = undoHistory(histRef.current);
+    setHist(histRef.current);
+  }, []);
+  const redo = useCallback(() => {
+    lastGroup.current = null;
+    histRef.current = redoHistory(histRef.current);
+    setHist(histRef.current);
+  }, []);
+
+  // ------------------------------------------------------------ origens (baixadas da Biblioteca, nunca alteradas)
+  const ensureSource = useCallback(
+    async (mediaId: string): Promise<StudioSourceInfo | null> => {
+      if (sources[mediaId]) return sources[mediaId]!.info;
+      if (loadingRef.current.has(mediaId)) return null;
+      loadingRef.current.add(mediaId);
+      setLoading((l) => ({ ...l, [mediaId]: "Carregando…" }));
+      setLoadError((e) => {
+        const rest = { ...e };
+        delete rest[mediaId];
+        return rest;
+      });
+      try {
+        const url = await getPlaybackUrlAction(props.slug, mediaId);
+        if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+        const res = await fetch(url);
+        if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
+        const blob = await res.blob();
+        const info = await probeStudioSource(blob);
+        setSources((s) => ({ ...s, [mediaId]: { blob, url: URL.createObjectURL(blob), info } }));
+        return info;
+      } catch (e) {
+        setLoadError((x) => ({ ...x, [mediaId]: e instanceof SplitRenderError ? e.message : "Falha ao carregar o vídeo." }));
+        return null;
+      } finally {
+        loadingRef.current.delete(mediaId);
+        setLoading((l) => {
+          const rest = { ...l };
+          delete rest[mediaId];
+          return rest;
+        });
+      }
+    },
+    [props.slug, sources],
+  );
+
+  useEffect(() => {
+    for (const id of studioMediaIds(cfg)) if (!sources[id] && !loadingRef.current.has(id) && !loadError[id]) void ensureSource(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg]);
+  useEffect(() => () => Object.values(sources).forEach((s) => URL.revokeObjectURL(s.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function addFromLibrary(mediaId: string) {
+    const info = await ensureSource(mediaId);
+    if (!info) return;
+    const clip = makeClip(newId(), mediaId, info.durationS);
+    const at = selIndex >= 0 ? selIndex + 1 : cfgRef.current.clips.length;
+    apply((c) => addClip(c, clip, at));
+    setSelected(clip.id);
+  }
+
+  async function chooseMusic(mediaId: string | null) {
+    if (!mediaId) return apply((c) => ({ ...c, music: null }));
+    const info = await ensureSource(mediaId);
+    if (!info) return;
+    if (!info.hasAudio) {
+      setLoadError((x) => ({ ...x, [mediaId]: "Este vídeo não tem áudio; não serve como música." }));
+      return;
+    }
+    apply((c) => ({ ...c, music: makeMusic(mediaId, names[mediaId] ?? "Música", info.durationS) }));
+  }
+
+  async function upload(file: File) {
+    setUploadMsg(null);
+    try {
+      if (file.size > MAX_SPLIT_BYTES) throw new SplitRenderError("too_large", "Arquivo grande demais: o limite atual é 50 MB por vídeo.");
+      const mime = await sniffVideo(file);
+      if (!mime) throw new SplitRenderError("bad_type", "Formato não aceito. Use MP4 ou MOV.");
+      setUploadMsg("Verificando o vídeo…");
+      const info = await probeStudioSource(file);
+      setUploadMsg("Enviando para a Biblioteca…");
+      const name = file.name.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+      // Miniatura feita no navegador: em produção o worker (Edge Function) não tem ffmpeg para gerá-la.
+      const thumbnail = await makeThumbnail(file).catch(() => null);
+      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: file, name, mime, thumbnail });
+      setLibrary((l) => [{ id: mediaId, name, durationS: info.durationS, size: `${info.width}×${info.height}`, hasAudio: info.hasAudio, status: "uploaded" }, ...l]);
+      setSources((s) => ({ ...s, [mediaId]: { blob: file, url: URL.createObjectURL(file), info } }));
+      setUploadMsg(null);
+    } catch (e) {
+      setUploadMsg(e instanceof SplitRenderError ? e.message : "Falha ao enviar o vídeo.");
+    }
+  }
+
+  // ------------------------------------------------------------ salvamento automático (só a configuração)
+  useEffect(() => {
+    if (firstSave.current) {
+      firstSave.current = false;
+      return;
+    }
+    if (!props.canEdit) return;
+    setSaveState("pending");
+    const h = setTimeout(async () => {
+      const { error } = await supabase
+        .from("studio_projects")
+        .update({ title: title.trim() || "Vídeo sem título", config: cfg })
+        .eq("id", props.project.id);
+      setSaveState(error ? "error" : "saved");
+    }, 700);
+    return () => clearTimeout(h);
+  }, [cfg, title, props.canEdit, props.project.id, supabase]);
+
+  // ------------------------------------------------------------ prévia: mesmo tempo e enquadramento do arquivo final
+  const draw = useCallback(() => {
+    const c = canvasRef.current;
+    const ctx = c?.getContext("2d");
+    if (!c || !ctx) return;
+    const conf = cfgRef.current;
+    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+    const loc = locate(conf, tRef.current);
+    if (!loc) {
+      ctx.fillStyle = "#8b8b99";
+      ctx.font = "600 44px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Adicione clipes à linha do tempo", STUDIO_OUTPUT.width / 2, STUDIO_OUTPUT.height / 2);
+      return;
+    }
+    const id = loc.clip.mediaId;
+    const v = videoEls.current[id];
+    if (v && v.readyState >= 2 && !v.seeking && v.videoWidth) {
+      let cache = lastFrame.current[id];
+      if (!cache || cache.width !== v.videoWidth || cache.height !== v.videoHeight) {
+        cache = document.createElement("canvas");
+        cache.width = v.videoWidth;
+        cache.height = v.videoHeight;
+        lastFrame.current[id] = cache;
+      }
+      cache.getContext("2d")!.drawImage(v, 0, 0);
+    }
+    const frame = lastFrame.current[id];
+    if (frame) {
+      const crop = coverCrop({ width: frame.width, height: frame.height }, { w: STUDIO_OUTPUT.width, h: STUDIO_OUTPUT.height }, loc.clip);
+      ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+    } else {
+      ctx.fillStyle = "#8b8b99";
+      ctx.font = "600 44px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", STUDIO_OUTPUT.width / 2, STUDIO_OUTPUT.height / 2);
+    }
+  }, [loading, loadError]);
+  const tRef = useRef(0);
+  tRef.current = t;
+
+  /** Posiciona os elementos de mídia no instante `time` (pausado). */
+  const seek = useCallback(
+    (time: number) => {
+      const conf = cfgRef.current;
+      const tt = Math.max(0, Math.min(time, totalDuration(conf)));
+      tRef.current = tt;
+      setT(tt);
+      const loc = locate(conf, tt);
+      if (loc) {
+        const v = videoEls.current[loc.clip.mediaId];
+        if (v && Math.abs(v.currentTime - loc.sourceS) > 0.01) v.currentTime = loc.sourceS;
+      }
+      const m = musicEl.current;
+      const ms = musicSourceTime(conf, tt);
+      if (m && ms !== null) m.currentTime = ms;
+      draw();
+    },
+    [draw],
+  );
+
+  useEffect(() => {
+    if (!playing) seek(Math.min(tRef.current, total));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg, sources]);
+  useEffect(() => {
+    const els = Object.values(videoEls.current).filter(Boolean) as HTMLVideoElement[];
+    els.forEach((v) => (v.addEventListener("seeked", draw), v.addEventListener("loadeddata", draw)));
+    draw();
+    return () => els.forEach((v) => (v.removeEventListener("seeked", draw), v.removeEventListener("loadeddata", draw)));
+  }, [draw, sources]);
+
+  // reprodução: relógio próprio; o vídeo do clipe ativo é ressincronizado se desviar; a música segue o fade
+  useEffect(() => {
+    if (!playing) return;
+    const conf = cfgRef.current;
+    const end = totalDuration(conf);
+    const t0 = performance.now() - tRef.current * 1000;
+    let raf = 0;
+    let active: string | null = null;
+    const stopAll = () => {
+      Object.values(videoEls.current).forEach((v) => v?.pause());
+      musicEl.current?.pause();
+    };
+    const tick = () => {
+      const tt = (performance.now() - t0) / 1000;
+      if (tt >= end - 0.02) {
+        stopAll();
+        setPlaying(false);
+        tRef.current = end;
+        setT(end);
+        draw();
+        return;
+      }
+      const loc = locate(conf, tt);
+      if (loc) {
+        const id = loc.clip.mediaId;
+        const v = videoEls.current[id];
+        if (active !== id) {
+          if (active) videoEls.current[active]?.pause();
+          active = id;
+        }
+        if (v) {
+          v.muted = loc.clip.muted || loc.clip.volume === 0;
+          v.volume = Math.min(1, loc.clip.volume);
+          if (Math.abs(v.currentTime - loc.sourceS) > 0.3) v.currentTime = loc.sourceS;
+          if (v.paused) void v.play().catch(() => undefined);
+        }
+      }
+      const m = musicEl.current;
+      const ms = musicSourceTime(conf, tt);
+      if (m) {
+        if (ms === null) m.pause();
+        else {
+          m.volume = Math.min(1, musicGainAt(conf, tt));
+          if (Math.abs(m.currentTime - ms) > 0.3) m.currentTime = ms;
+          if (m.paused) void m.play().catch(() => undefined);
+        }
+      }
+      tRef.current = tt;
+      setT(tt);
+      draw();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopAll();
+    };
+  }, [playing, draw]);
+
+  const togglePlay = useCallback(() => {
+    if (total <= 0) return;
+    if (!playing && tRef.current >= total - 0.05) seek(0);
+    setPlaying((p) => !p);
+  }, [playing, total, seek]);
+
+  // ------------------------------------------------------------ comandos de edição
+  const splitHere = useCallback(() => {
+    const id = newId();
+    const before = cfgRef.current;
+    apply((c) => splitAt(c, tRef.current, id));
+    if (cfgRef.current !== before || histRef.current.present !== before) setSelected(id);
+  }, [apply]);
+  const removeSelected = useCallback(() => {
+    if (!selected) return;
+    apply((c) => removeClip(c, selected));
+    setSelected(null);
+  }, [apply, selected]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || !props.canEdit || busy) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if (!mod && e.key === " " && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        setPlaying(false);
+        togglePlay();
+      } else if (!mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setPlaying(false);
+        splitHere();
+      } else if (!mod && (e.key === "Delete" || e.key === "Backspace") && selected) {
+        e.preventDefault();
+        removeSelected();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [props.canEdit, busy, undo, redo, togglePlay, splitHere, removeSelected, selected]);
+
+  useEffect(() => {
+    const el = tlRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setTlWidth(e!.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // ------------------------------------------------------------ painel da linha do tempo redimensionável
+  useEffect(() => {
+    try {
+      const v = Number(localStorage.getItem("rf.studio.tlh"));
+      if (v >= TL_MIN && v <= TL_MAX) setTlH(v);
+    } catch {
+      /* sem armazenamento local: usa o padrão */
+    }
+  }, []);
+  const setTimelineHeight = (h: number) => {
+    const v = Math.round(Math.max(TL_MIN, Math.min(TL_MAX, h)));
+    setTlH(v);
+    try {
+      localStorage.setItem("rf.studio.tlh", String(v));
+    } catch {
+      /* ignora */
+    }
+  };
+  const startResize = (e: React.PointerEvent) => {
+    const y0 = e.clientY;
+    const h0 = tlH;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => setTimelineHeight(h0 - (ev.clientY - y0));
+    const up = () => (el.removeEventListener("pointermove", move), el.removeEventListener("pointerup", up));
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  };
+
+  // ------------------------------------------------------------ exportar
+  async function exportVideo() {
+    if (blocking.length || !rights || total <= 0) return;
+    setPlaying(false);
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setRender({ phase: "rendering", progress: 0 });
+    await supabase.rpc("set_studio_render_state", { p_project: props.project.id, p_state: "rendering" });
+    try {
+      const blobs = Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, s.blob]));
+      const r = await renderStudioVideo(cfg, blobs, { resolution, quality, signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
+      const url = URL.createObjectURL(r.blob);
+      setRender({ phase: "uploading", progress: 1, url });
+      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: r.blob, name: title || "Vídeo", thumbnail: r.thumbnail });
+      const { error } = await supabase.rpc("attach_studio_render", { p_project: props.project.id, p_media: mediaId });
+      if (error) throw new SplitRenderError("attach", "O vídeo foi para a Biblioteca, mas não foi possível ligá-lo ao projeto.");
+      setRender({ phase: "done", progress: 1, url, mediaId, mediaStatus: "uploaded" });
+    } catch (e) {
+      const message = e instanceof SplitRenderError ? e.message : "Falha inesperada ao gerar o vídeo.";
+      await supabase.rpc("set_studio_render_state", { p_project: props.project.id, p_state: e instanceof SplitRenderError && e.code === "canceled" ? "draft" : "error", p_error: message });
+      setRender((x) => ({ ...x, phase: "error", message }));
+    } finally {
+      abortRef.current = null;
+    }
+  }
+
+  // Depois de exportar: acompanha a verificação do worker; só então o vídeo pode ser agendado.
+  useEffect(() => {
+    if (render.phase !== "done" || !render.mediaId || render.mediaStatus === "ready" || render.mediaStatus === "failed") return;
+    let tries = 0;
+    const h = setInterval(async () => {
+      tries++;
+      const { data } = await supabase.from("media_assets").select("status").eq("id", render.mediaId!).maybeSingle();
+      if (data?.status) setRender((x) => ({ ...x, mediaStatus: data.status }));
+      if (tries > 100) clearInterval(h);
+    }, 4000);
+    return () => clearInterval(h);
+  }, [render.phase, render.mediaId, render.mediaStatus, supabase]);
+
+  // ------------------------------------------------------------ UI
+  const pct = Math.round(render.progress * 100);
+  const starts = clipStarts(cfg);
+  const toolBtn = (k: Tool, Icon: typeof Film, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tool === k}
+      aria-controls="studio-tool-panel"
+      onClick={() => setTool(k)}
+      className={cn(
+        "flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        tool === k ? "bg-primary/20 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+      )}
+    >
+      <Icon className="size-5" aria-hidden />
+      {label}
+    </button>
+  );
+  const slider = (label: string, value: number, min: number, max: number, step: number, show: string, onChange: (v: number) => void, disabled = !edit) => (
+    <label className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} className="accent-[var(--color-primary)]" />
+      <span className="text-right text-xs tabular-nums text-muted-foreground">{show}</span>
+    </label>
+  );
+  const music = cfg.music;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto lg:overflow-hidden">
+      {!props.canEdit && <Alert>Você tem acesso de leitura: pode ver, mas não editar.</Alert>}
+      <div className="contents lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[4rem_15rem_minmax(0,1fr)_18rem] lg:gap-3">
+        {/* ferramentas: só as que funcionam de ponta a ponta */}
+        <nav aria-label="Ferramentas" className="order-3 flex gap-1 rounded-xl border p-1 lg:order-none lg:flex-col" role="tablist">
+          {toolBtn("media", Film, "Mídia")}
+          {toolBtn("audio", Music, "Áudio")}
+        </nav>
+
+        <section id="studio-tool-panel" role="tabpanel" aria-label={tool === "media" ? "Mídia" : "Áudio"} className="scrollbar-rf order-4 grid max-h-[60dvh] content-start gap-3 overflow-y-auto rounded-xl border p-3 lg:order-none lg:max-h-none lg:min-h-0">
+          {tool === "media" ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">Biblioteca</h2>
+                <label className={cn("inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-accent", !edit && "pointer-events-none opacity-60")}>
+                  <Upload className="size-3.5" aria-hidden /> Enviar
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime"
+                    className="sr-only"
+                    aria-label="Enviar vídeo para a Biblioteca"
+                    disabled={!edit}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) void upload(f);
+                    }}
+                  />
+                </label>
+              </div>
+              {uploadMsg && <p className="text-xs text-muted-foreground" aria-live="polite">{uploadMsg}</p>}
+              {library.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhum vídeo na Biblioteca. Envie um MP4 ou MOV (até 50 MB).</p>
+              ) : (
+                <ul className="grid gap-1.5" aria-label="Vídeos da Biblioteca">
+                  {library.map((m) => (
+                    <li key={m.id} className="flex items-center gap-2 rounded-lg border px-2 py-1.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium">{m.name}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {m.durationS ? fmtS(m.durationS) : sources[m.id] ? fmtS(sources[m.id]!.info.durationS) : "—"}
+                          {m.hasAudio === false ? " · sem áudio" : ""}
+                          {loading[m.id] ? " · carregando…" : ""}
+                        </p>
+                        {loadError[m.id] && <p className="text-[11px] text-destructive">{loadError[m.id]}</p>}
+                      </div>
+                      <Button type="button" size="icon" variant="outline" className="size-8" onClick={() => void addFromLibrary(m.id)} disabled={!edit || Boolean(loading[m.id])} aria-label={`Adicionar ${m.name} à linha do tempo`}>
+                        {loading[m.id] ? <Loader2 className="animate-spin" /> : <Plus />}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-[11px] text-muted-foreground">Use só vídeos seus ou que você tem autorização para usar.</p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-sm font-semibold">Música de fundo</h2>
+              <NativeSelect aria-label="Música de fundo" value={music?.mediaId ?? ""} disabled={!edit} onChange={(e) => void chooseMusic(e.target.value || null)}>
+                <option value="">Sem música</option>
+                {library
+                  .filter((m) => m.hasAudio !== false)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+              </NativeSelect>
+              {music && loadError[music.mediaId] && <p className="text-xs text-destructive">{loadError[music.mediaId]}</p>}
+              {music && (
+                <div className="grid gap-2">
+                  {slider("Volume", music.volume, 0, 2, 0.05, `${Math.round(music.volume * 100)}%`, (v) => apply((c) => updateMusic(c, { volume: v }), "m-vol"))}
+                  {slider("Entrada", music.fadeInS, 0, 10, 0.1, `${music.fadeInS.toFixed(1)} s`, (v) => apply((c) => updateMusic(c, { fadeInS: v }), "m-fi"))}
+                  {slider("Saída", music.fadeOutS, 0, 10, 0.1, `${music.fadeOutS.toFixed(1)} s`, (v) => apply((c) => updateMusic(c, { fadeOutS: v }), "m-fo"))}
+                  <div className="grid grid-cols-3 items-end gap-2">
+                    <SecondsField label="Começa em (s)" value={music.startAtS} disabled={!edit} onCommit={(v) => apply((c) => updateMusic(c, { startAtS: Math.max(0, v) }), "m-at")} />
+                    <SecondsField label="Trecho de (s)" value={music.inS} disabled={!edit} onCommit={(v) => apply((c) => updateMusic(c, { inS: v }), "m-in")} />
+                    <SecondsField label="até (s)" value={music.outS} disabled={!edit} onCommit={(v) => apply((c) => updateMusic(c, { outS: v }), "m-out")} />
+                  </div>
+                  <Button type="button" size="sm" variant="outline" disabled={!edit} onClick={() => apply((c) => updateMusic(c, { startAtS: Math.round(tRef.current * 10) / 10 }))}>
+                    Começar no cursor ({fmtP(t)})
+                  </Button>
+                </div>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                A música vem do áudio de um vídeo da Biblioteca e termina junto com o vídeo. Arquivos só de áudio (MP3, M4A) ainda não são aceitos. Use apenas músicas que você tem direito de usar; o CriaFlow não oferece biblioteca de músicas.
+              </p>
+              <p className="text-[11px] text-muted-foreground">O volume e o mudo de cada clipe ficam em Propriedades, ao selecionar o clipe.</p>
+            </>
+          )}
+        </section>
+
+        {/* prévia */}
+        <section aria-label="Prévia" className="order-1 flex min-h-0 flex-col items-center gap-2 rounded-xl border bg-black/30 p-3 lg:order-none">
+          <div className="flex w-full justify-center lg:min-h-0 lg:flex-1">
+            <canvas ref={canvasRef} width={PREVIEW_W} height={PREVIEW_H} role="img" aria-label="Prévia do vídeo (9:16)" className="block aspect-[9/16] h-[56dvh] max-w-full rounded-lg border bg-black object-contain lg:h-full" />
+          </div>
+          {Object.entries(sources).map(([id, s]) => (
+            <video
+              key={id}
+              ref={(el) => {
+                videoEls.current[id] = el;
+              }}
+              src={s.url}
+              playsInline
+              preload="auto"
+              className="pointer-events-none fixed left-0 top-0 size-px opacity-0"
+              aria-hidden
+              tabIndex={-1}
+            />
+          ))}
+          {music && sources[music.mediaId] && <video ref={musicEl} src={sources[music.mediaId]!.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" aria-hidden tabIndex={-1} />}
+          <div className="flex w-full max-w-md flex-wrap items-center justify-center gap-1.5">
+            <Button type="button" size="icon" variant="ghost" onClick={undo} disabled={!edit || hist.past.length === 0} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
+              <Undo2 />
+            </Button>
+            <Button type="button" size="icon" variant="ghost" onClick={redo} disabled={!edit || hist.future.length === 0} aria-label="Refazer (Ctrl+Shift+Z)" title="Refazer (Ctrl+Shift+Z)">
+              <Redo2 />
+            </Button>
+            <Button type="button" size="icon" variant="secondary" onClick={togglePlay} disabled={total <= 0} aria-label={playing ? "Pausar (espaço)" : "Reproduzir (espaço)"}>
+              {playing ? <Pause /> : <Play />}
+            </Button>
+            <span className="whitespace-nowrap px-1 text-center text-xs text-tech text-muted-foreground" aria-live="off">
+              {fmtP(t)} / {fmtP(total)}
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={() => (setPlaying(false), splitHere())} disabled={!edit || total <= 0} title="Dividir no cursor (S)">
+              <Scissors /> Dividir
+            </Button>
+          </div>
+        </section>
+
+        {/* propriedades + exportação */}
+        <aside aria-label="Propriedades" className="scrollbar-rf order-5 grid content-start gap-3 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <section className="grid gap-2 rounded-xl border p-3">
+            <Label htmlFor="studio-title">Nome do projeto</Label>
+            <Input id="studio-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} disabled={!edit} />
+          </section>
+
+          <section className="grid gap-3 rounded-xl border p-3" aria-label="Clipe selecionado">
+            <h2 className="text-sm font-semibold">{sel ? `Clipe ${selIndex + 1} de ${cfg.clips.length}` : "Clipe"}</h2>
+            {!sel ? (
+              <p className="text-xs text-muted-foreground">Selecione um clipe na linha do tempo para cortar, ajustar o áudio ou o enquadramento.</p>
+            ) : (
+              <fieldset className="grid gap-3" disabled={!edit}>
+                <legend className="sr-only">Ajustes do clipe</legend>
+                <p className="truncate text-xs text-muted-foreground">
+                  {names[sel.mediaId] ?? "Vídeo"} · na linha do tempo de {fmtP(starts[selIndex]!)} a {fmtP(starts[selIndex]! + clipDuration(sel))}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <SecondsField label="Início no original (s)" value={sel.inS} disabled={!edit} onCommit={(v) => apply((c) => trimClip(c, sel.id, { inS: v }), `in-${sel.id}`)} />
+                  <SecondsField label="Fim no original (s)" value={sel.outS} disabled={!edit} onCommit={(v) => apply((c) => trimClip(c, sel.id, { outS: v }), `out-${sel.id}`)} />
+                </div>
+                {slider("Volume", sel.volume, 0, 2, 0.05, sel.muted ? "mudo" : `${Math.round(sel.volume * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { volume: v }), `vol-${sel.id}`))}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={sel.muted} onChange={(e) => apply((c) => updateClip(c, sel.id, { muted: e.target.checked }))} />
+                  Silenciar este clipe
+                </label>
+                {slider("Zoom", sel.zoom, 1, 3, 0.05, `${Math.round(sel.zoom * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { zoom: v }), `z-${sel.id}`))}
+                {slider("Horizontal", sel.offsetX, -1, 1, 0.02, sel.offsetX === 0 ? "centro" : sel.offsetX < 0 ? "esquerda" : "direita", (v) => apply((c) => updateClip(c, sel.id, { offsetX: v }), `x-${sel.id}`))}
+                {slider("Vertical", sel.offsetY, -1, 1, 0.02, sel.offsetY === 0 ? "centro" : sel.offsetY < 0 ? "acima" : "abaixo", (v) => apply((c) => updateClip(c, sel.id, { offsetY: v }), `y-${sel.id}`))}
+                <div className="flex flex-wrap gap-1.5">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => apply((c) => updateClip(c, sel.id, { zoom: 1, offsetX: 0, offsetY: 0 }))}>
+                    <RotateCcw /> Centralizar
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => apply((c) => moveClip(c, sel.id, selIndex - 1))} disabled={selIndex <= 0} aria-label="Mover clipe para a esquerda">
+                    <ArrowLeft />
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => apply((c) => moveClip(c, sel.id, selIndex + 1))} disabled={selIndex >= cfg.clips.length - 1} aria-label="Mover clipe para a direita">
+                    <ArrowRight />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const id = newId();
+                      apply((c) => duplicateClip(c, sel.id, id));
+                      setSelected(id);
+                    }}
+                  >
+                    <Copy /> Duplicar
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={removeSelected}>
+                    <Trash2 /> Excluir
+                  </Button>
+                </div>
+              </fieldset>
+            )}
+          </section>
+
+          <section id="exportar" className="grid scroll-mt-4 gap-3 rounded-xl border p-3">
+            <h2 className="text-sm font-semibold">Exportar</h2>
+            {pendingLoad && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+                <Loader2 className="size-3 animate-spin" aria-hidden /> Carregando {notLoaded.length === 1 ? "1 vídeo" : `${notLoaded.length} vídeos`} da Biblioteca…
+              </p>
+            )}
+            {shownIssues.length > 0 && (
+              <ul className="grid gap-1 text-xs" aria-label="Pendências">
+                {shownIssues.map((i) => (
+                  <li key={i.code} className={i.blocking ? "text-destructive" : "text-warning"}>
+                    {i.blocking ? "• " : "Aviso: "}
+                    {i.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="grid gap-1 text-[11px] text-muted-foreground">
+                Resolução
+                <NativeSelect value={String(resolution)} onChange={(e) => setResolution(e.target.value === "1280" ? 1280 : 1920)} disabled={busy}>
+                  <option value="1920">1080×1920</option>
+                  <option value="1280">720×1280</option>
+                </NativeSelect>
+              </label>
+              <label className="grid gap-1 text-[11px] text-muted-foreground">
+                Qualidade
+                <NativeSelect value={quality} onChange={(e) => setQuality(e.target.value === "medium" ? "medium" : "high")} disabled={busy}>
+                  <option value="high">Alta</option>
+                  <option value="medium">Média (arquivo menor)</option>
+                </NativeSelect>
+              </label>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              MP4 (H.264 + AAC), vertical 9:16, 30 fps. Gerado no seu navegador; mantenha a aba aberta.
+              {total > 0 && ` Tamanho estimado: ~${Math.max(1, Math.round(estBytes / 1048576))} MB.`}
+            </p>
+            <label className="flex items-start gap-2 text-xs">
+              <input type="checkbox" className="mt-0.5" checked={rights} onChange={(e) => setRights(e.target.checked)} disabled={!edit} />
+              Confirmo que os vídeos e a música são meus ou que tenho autorização para usá-los e publicá-los.
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" onClick={exportVideo} disabled={!edit || total <= 0 || blocking.length > 0 || pendingLoad || !rights}>
+                {busy ? <Loader2 className="animate-spin" /> : <Download />} Exportar vídeo
+              </Button>
+              {render.phase === "rendering" && (
+                <Button type="button" variant="ghost" onClick={() => abortRef.current?.abort()}>
+                  Cancelar
+                </Button>
+              )}
+            </div>
+            {busy && (
+              <div className="grid gap-1" aria-live="polite">
+                <div className="h-2 overflow-hidden rounded bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Progresso da exportação">
+                  <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+                </div>
+                <p className="text-xs text-muted-foreground">{render.phase === "rendering" ? `Gerando no seu navegador… ${pct}%` : "Salvando na Biblioteca…"}</p>
+              </div>
+            )}
+            {render.phase === "error" && <Alert variant="destructive">{render.message}</Alert>}
+            {render.phase === "done" && (
+              <Alert variant="success">
+                Salvo na Biblioteca como mídia nova; os originais não foram alterados.{" "}
+                {render.mediaStatus === "ready" ? "Pronto para agendar." : render.mediaStatus === "failed" ? "A verificação automática recusou o arquivo." : "Em verificação automática…"}
+              </Alert>
+            )}
+            {render.url && (
+              <div className="grid gap-2">
+                <video src={render.url} controls playsInline className="max-h-64 rounded-lg border bg-black" aria-label="Vídeo exportado" />
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild size="sm" variant="outline">
+                    <a href={render.url} download={`${(title || "video").replace(/[\\/:*?"<>|]+/g, " ").trim()}.mp4`}>
+                      <Download /> Baixar MP4
+                    </a>
+                  </Button>
+                  {render.phase === "done" &&
+                    (render.mediaStatus === "ready" ? (
+                      <Button asChild size="sm">
+                        <Link href={`/w/${props.slug}/create/quick?media=${render.mediaId}`}>
+                          <CalendarPlus /> Agendar publicação
+                        </Link>
+                      </Button>
+                    ) : (
+                      <Button type="button" size="sm" disabled title="Disponível quando a verificação automática terminar">
+                        <CalendarPlus /> Agendar publicação
+                      </Button>
+                    ))}
+                </div>
+              </div>
+            )}
+            {render.phase === "idle" && props.project.renderedMediaId && (
+              <p className="text-[11px] text-muted-foreground">
+                Já existe uma exportação deste projeto na Biblioteca.{props.project.renderStatus === "draft" ? " O projeto mudou desde então." : ""}
+              </p>
+            )}
+            {render.phase === "idle" && props.project.renderStatus === "error" && props.project.renderError && <p className="text-[11px] text-destructive">Última tentativa: {props.project.renderError}</p>}
+          </section>
+
+          {props.canEdit && (
+            <section className="flex flex-wrap gap-1 rounded-xl border p-2" aria-label="Projeto">
+              <form action={duplicateStudioAction}>
+                <input type="hidden" name="slug" value={props.slug} />
+                <input type="hidden" name="project" value={props.project.id} />
+                <Button type="submit" size="sm" variant="ghost" disabled={busy}>
+                  <Copy /> Duplicar projeto
+                </Button>
+              </form>
+              <form
+                action={deleteStudioAction}
+                onSubmit={(e) => {
+                  const form = e.currentTarget;
+                  if (form.dataset.confirmed) return;
+                  e.preventDefault();
+                  void ask({ title: "Excluir este projeto?", description: "Os vídeos de origem e as exportações continuam na Biblioteca.", confirmLabel: "Excluir projeto", destructive: true }).then((ok) => {
+                    if (!ok) return;
+                    form.dataset.confirmed = "1";
+                    form.requestSubmit();
+                  });
+                }}
+              >
+                <input type="hidden" name="slug" value={props.slug} />
+                <input type="hidden" name="project" value={props.project.id} />
+                <Button type="submit" size="sm" variant="ghost" className="text-destructive" disabled={busy}>
+                  <Trash2 /> Excluir projeto
+                </Button>
+              </form>
+            </section>
+          )}
+        </aside>
+      </div>
+
+      {/* linha do tempo (altura ajustável) */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Ajustar altura da linha do tempo"
+        aria-valuemin={TL_MIN}
+        aria-valuemax={TL_MAX}
+        aria-valuenow={tlH}
+        tabIndex={0}
+        onPointerDown={startResize}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          setTimelineHeight(tlH + (e.key === "ArrowUp" ? 16 : -16));
+        }}
+        className="order-2 mx-auto hidden h-2 w-16 shrink-0 cursor-ns-resize rounded-full bg-border hover:bg-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:block"
+      />
+      <section ref={tlRef} aria-label="Linha do tempo" className="order-2 grid shrink-0 grid-rows-[auto_minmax(0,1fr)] gap-1 rounded-xl border p-2 lg:h-[var(--tl-h)]" style={{ ["--tl-h" as string]: `${tlH}px` }}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Linha do tempo</span>
+          <span aria-live="polite" className={saveState === "error" ? "text-destructive" : undefined}>
+            {saveState === "pending" ? "Salvando…" : saveState === "error" ? "Não foi possível salvar. Verifique a conexão." : "Alterações salvas"}
+          </span>
+          <span>
+            {cfg.clips.length} {cfg.clips.length === 1 ? "clipe" : "clipes"} · {fmtP(total)}
+          </span>
+          <span className="ml-auto max-md:hidden">Arraste para reordenar · alças para cortar · S divide · Del exclui</span>
+          {zoomPx !== null && (
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setZoomPx(null)}>
+              Ajustar
+            </Button>
+          )}
+          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={() => setZoomPx(Math.max(8, pxPerS / 1.5))} aria-label="Diminuir zoom da linha do tempo">
+            <ZoomOut />
+          </Button>
+          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={() => setZoomPx(Math.min(240, pxPerS * 1.5))} aria-label="Aumentar zoom da linha do tempo">
+            <ZoomIn />
+          </Button>
+        </div>
+        <Timeline
+          cfg={cfg}
+          t={t}
+          pxPerS={pxPerS}
+          selected={selected}
+          names={names}
+          canEdit={edit}
+          onSelect={setSelected}
+          onSeek={(x) => (setPlaying(false), seek(x))}
+          onTrim={(id, patch) => apply((c) => trimClip(c, id, patch), `trim-${id}-${"inS" in patch ? "in" : "out"}`)}
+          onMove={(id, to) => apply((c) => moveClip(c, id, to))}
+        />
+      </section>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 // Tour visual de UX: abre cada rota do app (ambiente local de scripts/ux/ambiente-ux.sh), tira capturas e verifica
 // rolagem horizontal, erros de JavaScript e violações do axe (WCAG 2.2 AA).
 // uso: node scripts/ux/tour.cjs <pasta-saida> [larguras=1440,390] [temas=light,dark] [filtro-de-rota]
-// Variáveis: APP, UX_EMAIL, UX_EMAIL_VAZIO, UX_SENHA (do arquivo env do ambiente), AXE_FILE (opcional).
+// Variáveis: APP, UX_EMAIL, UX_EMAIL_VAZIO, UX_SENHA (do arquivo env do ambiente), AXE_FILE, STUDIO_ID, STUDIO_ERRO_ID (opcionais).
 const { chromium } = require("@playwright/test");
 const fs = require("fs");
 const path = require("path");
@@ -27,6 +27,9 @@ const ROTAS = [
   ["configuracoes", `${WS}/settings`],
   ["automacoes", `${WS}/automations`],
   ["minha-conta", "/account"],
+  // Editor de vídeo: passe STUDIO_ID (projeto com clipes) e, opcional, STUDIO_ERRO_ID (projeto com erro)
+  ...(process.env.STUDIO_ID ? [["studio-editor", `${WS}/create/studio/${process.env.STUDIO_ID}`]] : []),
+  ...(process.env.STUDIO_ERRO_ID ? [["studio-erro", `${WS}/create/studio/${process.env.STUDIO_ERRO_ID}`]] : []),
 ];
 const PUBLICAS = [["landing", "/"], ["login", "/login"], ["cadastro", "/signup"], ["termos", "/terms"]];
 const VAZIO = [["vazio-inicio", "/w/vazio/overview"], ["vazio-biblioteca", "/w/vazio/library"], ["vazio-fila", "/w/vazio/queue"], ["vazio-resultados", "/w/vazio/analytics"]];
