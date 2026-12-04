@@ -4,6 +4,7 @@ import { Columns2, Newspaper, Plus } from "lucide-react";
 import { CARD_FORMATS, can } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { CardRenderStatus } from "@/lib/database.types";
@@ -58,8 +59,9 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
       {sp.ok === "split_deleted" && <Alert variant="success">Projeto excluído. Os vídeos de origem e os vídeos finais continuam na Biblioteca.</Alert>}
 
       <section className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">Modelos</h2>
-        <Card>
+        <h2 className="text-eyebrow text-muted-foreground">Modelos</h2>
+        <div className="grid gap-4 md:grid-cols-2">
+        <Card className="flex flex-col">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Newspaper className="size-5" aria-hidden /> Card Editorial
@@ -68,7 +70,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
               Manchete com sua foto de perfil, nome e @, seguida de foto, duas fotos ou vídeo. Formatos 4:5, 1:1 e 9:16. Gera JPEG ou MP4 prontos para publicar.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="mt-auto">
             {canEdit ? (
               <form action={createCardAction}>
                 <input type="hidden" name="slug" value={slug} />
@@ -81,7 +83,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
             )}
           </CardContent>
         </Card>
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Columns2 className="size-5 rotate-90" aria-hidden /> Tela Dividida
@@ -90,7 +92,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
               Dois vídeos em um só Reel vertical (1080×1920): um em cima, outro embaixo. Proporção 50/50, 60/40 ou 40/60, enquadramento, trechos e escolha do áudio. Gera MP4 pronto para publicar.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="mt-auto">
             {canEdit ? (
               <form action={createSplitAction}>
                 <input type="hidden" name="slug" value={slug} />
@@ -103,14 +105,15 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
             )}
           </CardContent>
         </Card>
+        </div>
       </section>
 
       <section className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">Seus cards</h2>
+        <h2 className="text-eyebrow text-muted-foreground">Seus cards</h2>
         {(cards?.length ?? 0) === 0 ? (
-          <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">Nenhum card ainda.</p>
+          <EmptyState compact icon={Newspaper} title="Nenhum card ainda" description="Crie um Card Editorial para transformar uma foto ou vídeo em post com manchete." />
         ) : (
-          <ul className="divide-y rounded-xl border">
+          <ul className="divide-y rounded-xl border bg-card shadow-xs">
             {cards!.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
@@ -131,11 +134,11 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
       </section>
 
       <section className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">Suas telas divididas</h2>
+        <h2 className="text-eyebrow text-muted-foreground">Suas telas divididas</h2>
         {(splits?.length ?? 0) === 0 ? (
-          <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">Nenhum projeto de tela dividida ainda.</p>
+          <EmptyState compact icon={Columns2} title="Nenhuma tela dividida ainda" description="Junte dois vídeos da Biblioteca em um Reel vertical." />
         ) : (
-          <ul className="divide-y rounded-xl border">
+          <ul className="divide-y rounded-xl border bg-card shadow-xs">
             {splits!.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <Link href={`/w/${slug}/create/split/${p.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">
