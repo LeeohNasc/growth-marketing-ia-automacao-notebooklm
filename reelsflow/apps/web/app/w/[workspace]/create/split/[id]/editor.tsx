@@ -324,8 +324,8 @@ export function SplitEditor(props: Props) {
     abortRef.current = ac;
     setRender({ phase: "rendering", progress: 0 });
     try {
-      const { error } = await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: "rendering" });
-      if (error) {
+      const { error: startError } = await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: "rendering" });
+      if (startError) {
         setRender({ phase: "error", progress: 0, message: "Não foi possível iniciar a exportação. Verifique a conexão e tente novamente." });
         return;
       }
