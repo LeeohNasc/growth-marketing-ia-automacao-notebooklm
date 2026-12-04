@@ -50,6 +50,9 @@ import {
   type History,
   type StudioConfig,
   type StudioSourceInfo,
+  isStaleStudioRender,
+  estimateStudioExportBytes,
+  maxStudioSecondsFor,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -61,6 +64,7 @@ import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
 import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
 import { createClient } from "@/lib/supabase/client";
+import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../../library/actions";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
@@ -72,7 +76,7 @@ type Props = {
   slug: string;
   workspaceId: string;
   canEdit: boolean;
-  project: { id: string; title: string; config: StudioConfig; renderStatus: CardRenderStatus; renderError: string | null; renderedMediaId: string | null };
+  project: { id: string; title: string; config: StudioConfig; renderStatus: CardRenderStatus; renderError: string | null; renderedMediaId: string | null; renderStartedAt: string | null };
   library: LibraryVideo[];
 };
 type Tool = "media" | "audio";
@@ -169,6 +173,26 @@ export function StudioEditor(props: Props) {
 
   const busy = render.phase === "rendering" || render.phase === "uploading";
   const edit = props.canEdit && !busy;
+
+  // Exportação interrompida (aba fechada no meio): o banco ficou em "renderizando". Volta para rascunho.
+  useEffect(() => {
+    if (!props.canEdit || !isStaleStudioRender(props.project.renderStatus, props.project.renderStartedAt)) return;
+    // A consulta do supabase-js só é enviada quando aguardada (then); `void` sozinho não a executa.
+    supabase
+      .rpc("set_studio_render_state", { p_project: props.project.id, p_state: "error", p_error: "A exportação anterior foi interrompida antes de terminar. Exporte de novo." })
+      .then(() => undefined, () => undefined);
+  }, [props.canEdit, props.project.id, props.project.renderStatus, props.project.renderStartedAt, supabase]);
+
+  // Fechar ou recarregar a aba durante a exportação perde o trabalho: o navegador pede confirmação.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
   const total = totalDuration(cfg);
   const fitPx = Math.max(8, Math.min(240, (tlWidth - 96) / Math.max(1, total)));
   const pxPerS = zoomPx ?? fitPx;
@@ -184,6 +208,25 @@ export function StudioEditor(props: Props) {
   const notLoaded = studioMediaIds(cfg).filter((id) => !sources[id] && !loadError[id]);
   const pendingLoad = notLoaded.length > 0;
   const shownIssues = issues.filter((i) => !(pendingLoad && (i.code.startsWith("missing_") || i.code === "music_missing")));
+  // Tamanho estimado (taxas medidas): acima do limite de envio, bloqueia ANTES de gastar minutos renderizando.
+  const estBytes = estimateStudioExportBytes(total, resolution, quality);
+  const tooBig = total > 0 && estBytes > MAX_SPLIT_BYTES;
+  if (tooBig) {
+    const alt = (
+      [
+        [1920, "medium", "1080×1920 em qualidade média"],
+        [1280, "high", "720×1280 em qualidade alta"],
+        [1280, "medium", "720×1280 em qualidade média"],
+      ] as const
+    ).find(([r, q]) => estimateStudioExportBytes(total, r, q) <= MAX_SPLIT_BYTES);
+    shownIssues.push({
+      code: "too_big",
+      message:
+        `O arquivo ficaria com cerca de ${Math.round(estBytes / 1048576)} MB; o limite de envio é 50 MB (cerca de ${fmtS(maxStudioSecondsFor(MAX_SPLIT_BYTES, resolution, quality))} nesta configuração). ` +
+        (alt ? `Escolha ${alt[2]} ou encurte o vídeo.` : "Encurte o vídeo."),
+      blocking: true,
+    });
+  }
   const blocking = shownIssues.filter((i) => i.blocking);
   const sel = cfg.clips.find((c) => c.id === selected) ?? null;
   const selIndex = sel ? cfg.clips.indexOf(sel) : -1;
@@ -285,7 +328,9 @@ export function StudioEditor(props: Props) {
       if (!(info.width > 0)) throw new SplitRenderError("no_video", "Esse arquivo não tem imagem. Para usar como música, envie em Áudio.");
       setUploadMsg("Enviando para a Biblioteca…");
       const name = file.name.replace(/\.[A-Za-z0-9]{1,5}$/, "");
-      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: file, name, mime });
+      // Miniatura feita no navegador: em produção o worker (Edge Function) não tem ffmpeg para gerá-la.
+      const thumbnail = await makeThumbnail(file).catch(() => null);
+      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: file, name, mime, thumbnail });
       setLibrary((l) => [{ id: mediaId, name, durationS: info.durationS, size: `${info.width}×${info.height}`, hasAudio: info.hasAudio, status: "uploaded", kind: "video" }, ...l]);
       setSources((s) => ({ ...s, [mediaId]: { blob: file, url: URL.createObjectURL(file), info } }));
       setUploadMsg(null);
@@ -874,7 +919,10 @@ export function StudioEditor(props: Props) {
                 </NativeSelect>
               </label>
             </div>
-            <p className="text-[11px] text-muted-foreground">MP4 (H.264 + AAC), vertical 9:16, 30 fps. Gerado no seu navegador; mantenha a aba aberta.</p>
+            <p className="text-[11px] text-muted-foreground">
+              MP4 (H.264 + AAC), vertical 9:16, 30 fps. Gerado no seu navegador; mantenha a aba aberta.
+              {total > 0 && ` Tamanho estimado: ~${Math.max(1, Math.round(estBytes / 1048576))} MB.`}
+            </p>
             <label className="flex items-start gap-2 text-xs">
               <input type="checkbox" className="mt-0.5" checked={rights} onChange={(e) => setRights(e.target.checked)} disabled={!edit} />
               Confirmo que os vídeos e a música são meus ou que tenho autorização para usá-los e publicá-los.

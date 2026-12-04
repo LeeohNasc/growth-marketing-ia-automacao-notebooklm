@@ -12,6 +12,34 @@ export const STUDIO_OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
 export const MIN_CLIP_S = 0.2;
 export const MAX_CLIPS = 60;
 export const MAX_TOTAL_S = 900;
+/**
+ * Uma exportação roda na aba do navegador. Se a aba fechar no meio, o projeto fica "renderizando"
+ * no banco. Depois deste prazo (bem acima do pior caso medido: 15 min de vídeo levam cerca de 21 min)
+ * o estado é tratado como interrompido.
+ */
+export const STUDIO_STALE_RENDER_S = 3600;
+/**
+ * Taxa média do arquivo exportado (vídeo + áudio), em Mbit/s, MEDIDA na homologação
+ * (e2e-render/studio-long.spec.ts, Chromium, H.264 do navegador): a taxa segue a meta do codificador,
+ * quase independente do conteúdo. Usada para avisar ANTES de renderizar que o arquivo passaria do
+ * limite de envio, em vez de falhar depois de minutos de trabalho.
+ */
+export const STUDIO_EXPORT_MBPS: Record<"1920-high" | "1920-medium" | "1280-high" | "1280-medium", number> = {
+  "1920-high": 4.0,
+  "1920-medium": 2.55,
+  "1280-high": 1.94,
+  "1280-medium": 1.26,
+};
+const EXPORT_MARGIN = 1.08; // folga para variação do codificador entre navegadores
+export function estimateStudioExportBytes(totalS: number, resolution: 1920 | 1280, quality: "high" | "medium"): number {
+  return Math.ceil(((totalS * STUDIO_EXPORT_MBPS[`${resolution}-${quality}`] * 1e6) / 8) * EXPORT_MARGIN);
+}
+/** Maior duração (s) que cabe em `limitBytes` com essas opções. */
+export function maxStudioSecondsFor(limitBytes: number, resolution: 1920 | 1280, quality: "high" | "medium"): number {
+  return Math.floor((limitBytes * 8) / (STUDIO_EXPORT_MBPS[`${resolution}-${quality}`] * 1e6 * EXPORT_MARGIN));
+}
+export const isStaleStudioRender = (status: string, startedAt: string | null, now = Date.now()) =>
+  status === "rendering" && (!startedAt || now - Date.parse(startedAt) > STUDIO_STALE_RENDER_S * 1000);
 export const MIN_TOTAL_S = 1;
 
 export type StudioClip = {

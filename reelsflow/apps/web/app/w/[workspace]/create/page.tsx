@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { Clapperboard, Columns2, Newspaper, Plus } from "lucide-react";
-import { CARD_FORMATS, can } from "@reelsflow/domain";
+import { CARD_FORMATS, can, isStaleStudioRender } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/empty-state";
@@ -48,7 +48,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
     .limit(200);
   const { data: studios } = await supabase
     .from("studio_projects")
-    .select("id, title, config, render_status, updated_at")
+    .select("id, title, config, render_status, render_started_at, updated_at")
     .eq("workspace_id", workspace.id)
     .order("updated_at", { ascending: false })
     .limit(200);
@@ -151,7 +151,11 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
                   <span className="text-xs text-muted-foreground">
                     {n} {n === 1 ? "clipe" : "clipes"}
                   </span>
-                  <Badge variant={STATUS[p.render_status].variant}>{STATUS[p.render_status].label}</Badge>
+                  {isStaleStudioRender(p.render_status, p.render_started_at) ? (
+                    <Badge variant="outline">Exportação interrompida</Badge>
+                  ) : (
+                    <Badge variant={STATUS[p.render_status].variant}>{STATUS[p.render_status].label}</Badge>
+                  )}
                   <span className="text-xs text-tech text-muted-foreground">{fmt.format(new Date(p.updated_at))}</span>
                 </li>
               );

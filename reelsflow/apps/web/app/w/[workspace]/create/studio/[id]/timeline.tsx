@@ -40,7 +40,8 @@ export function Timeline({
   const rulerRef = useRef<HTMLDivElement>(null);
   const dragId = useRef<string | null>(null);
   const win = musicWindow(cfg);
-  const step = total > 120 ? 30 : total > 40 ? 10 : total > 12 ? 5 : 1;
+  // marcas da régua: o menor passo que deixa ≥ 44 px entre rótulos (no celular, 1 s pode ter só ~30 px)
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => s * pxPerS >= 44) ?? 600;
 
   const seekFromPointer = (clientX: number) => {
     const r = rulerRef.current?.getBoundingClientRect();
@@ -176,7 +177,7 @@ export function Timeline({
               <span className="truncate">{cfg.music.name ?? "Música"}</span>
             </div>
           ) : (
-            <p className="text-[11px] text-muted-foreground">{cfg.music ? "A música começa depois do fim do vídeo." : "Sem música de fundo."}</p>
+            <p className="pl-2 text-[11px] text-muted-foreground">{cfg.music ? "A música começa depois do fim do vídeo." : "Sem música de fundo."}</p>
           )}
         </div>
 

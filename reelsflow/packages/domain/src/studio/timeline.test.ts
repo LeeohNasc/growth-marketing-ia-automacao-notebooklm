@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  estimateStudioExportBytes,
+  maxStudioSecondsFor,
+  isStaleStudioRender,
   EMPTY_STUDIO,
   MIN_CLIP_S,
   addClip,
@@ -178,5 +181,31 @@ describe("desfazer e refazer", () => {
     let h = startHistory(0);
     for (let i = 1; i <= 5; i++) h = pushHistory(h, i, 3);
     expect(h.past).toEqual([2, 3, 4]);
+  });
+});
+
+describe("exportação interrompida", () => {
+  it("só considera interrompido o estado 'rendering' antigo (ou sem início registrado)", () => {
+    const now = Date.parse("2026-12-04T12:00:00Z");
+    expect(isStaleStudioRender("rendering", "2026-12-04T11:30:00Z", now)).toBe(false);
+    expect(isStaleStudioRender("rendering", "2026-12-04T10:59:00Z", now)).toBe(true);
+    expect(isStaleStudioRender("rendering", null, now)).toBe(true);
+    expect(isStaleStudioRender("processing", "2026-12-01T00:00:00Z", now)).toBe(false);
+    expect(isStaleStudioRender("draft", null, now)).toBe(false);
+  });
+});
+
+describe("tamanho estimado da exportação", () => {
+  it("segue as taxas medidas e aponta o limite de 50 MB", () => {
+    const MB = 1048576;
+    // medido: 3 min em 1080p alta = 85,9 MB; 1 min em 720p alta = 13,9 MB
+    expect(estimateStudioExportBytes(180, 1920, "high") / MB).toBeGreaterThan(85.9);
+    expect(estimateStudioExportBytes(180, 1920, "high") / MB).toBeLessThan(85.9 * 1.15);
+    expect(estimateStudioExportBytes(60, 1280, "high") / MB).toBeGreaterThan(13.9);
+    expect(estimateStudioExportBytes(180, 1280, "medium")).toBeLessThan(50 * MB);
+    const max = maxStudioSecondsFor(50 * MB, 1920, "high");
+    expect(max).toBeGreaterThan(90);
+    expect(max).toBeLessThan(110);
+    expect(estimateStudioExportBytes(max, 1920, "high")).toBeLessThanOrEqual(50 * MB);
   });
 });

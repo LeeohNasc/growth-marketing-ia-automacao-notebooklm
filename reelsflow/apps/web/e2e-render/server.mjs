@@ -1,6 +1,6 @@
 // Servidor estático mínimo para o harness (sem Next, sem Supabase).
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -9,6 +9,15 @@ const types = { ".css": "text/css", ".html": "text/html", ".js": "text/javascrip
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/health") return res.writeHead(200).end("ok");
+  // Homologação: recebe o MP4 renderizado (vídeos longos) e grava em test-results/studio-long.
+  if (req.method === "PUT" && /^\/upload\/[\w.-]+\.mp4$/.test(url.pathname)) {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const dir = path.join(here, "..", "test-results", "studio-long");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, path.basename(url.pathname)), Buffer.concat(chunks));
+    return res.writeHead(204).end();
+  }
   if (url.pathname.startsWith("/slow/")) {
     await new Promise((r) => setTimeout(r, 2500));
     url.pathname = url.pathname.slice(5);
