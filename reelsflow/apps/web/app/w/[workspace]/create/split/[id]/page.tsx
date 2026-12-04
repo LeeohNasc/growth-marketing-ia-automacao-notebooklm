@@ -84,6 +84,7 @@ export default async function SplitProjectPage({
           bottomMediaId: project.bottom_media_id,
           renderStatus: project.render_status,
           renderError: project.render_error,
+          renderStartedAt: project.render_started_at,
         }}
         library={library}
         rendered={rendered}
