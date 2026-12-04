@@ -29,7 +29,7 @@ export default async function AddVideosPage({ params }: { params: Promise<{ work
   return (
     <div className="mx-auto grid max-w-5xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Adicionar vídeos</h1>
+        <h1 className="text-page-title">Adicionar vídeos</h1>
         <p className="text-sm text-muted-foreground">
           {campaign.name}: os vídeos entram no <strong>fim da fila</strong>, depois do último horário já agendado. Nada do que já está no calendário muda.
         </p>

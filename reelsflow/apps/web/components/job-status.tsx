@@ -1,25 +1,20 @@
 import { JOB_STATUS_LABELS, JOB_STATUS_TONE, type JobStatus } from "@reelsflow/domain";
-import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 
-const TONE = {
-  neutral: "bg-secondary text-secondary-foreground",
-  progress: "bg-primary/15 text-primary-on-tint",
-  success: "bg-success/15 text-success",
-  warning: "bg-warning/15 text-warning",
-  danger: "bg-destructive/15 text-destructive",
-} as const;
+const VARIANT = { neutral: "secondary", progress: "info", success: "success", warning: "warning", danger: "destructive" } as const;
 
+/** Status da publicação: selo com ponto da mesma cor e o texto do estado (nunca só a cor). */
 export function JobStatusBadge({ status, className }: { status: JobStatus; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", TONE[JOB_STATUS_TONE[status]], className)}>
+    <Badge variant={VARIANT[JOB_STATUS_TONE[status]]} dot className={className}>
       {JOB_STATUS_LABELS[status]}
-    </span>
+    </Badge>
   );
 }
 
 export const STATUS_DOT: Record<string, string> = {
   neutral: "bg-muted-foreground",
-  progress: "bg-primary",
+  progress: "bg-info",
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-destructive",

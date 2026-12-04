@@ -13,7 +13,7 @@ export function AreaTabs({ slug }: { slug: string }) {
   const here = locate(pathname, slug);
   if (!here || here.item.sections.length < 2) return null;
   return (
-    <nav aria-label={`Seções de ${here.item.label}`} className="-mx-4 -mt-6 mb-6 overflow-x-auto border-b px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+    <nav aria-label={`Seções de ${here.item.label}`} className="relative -mx-4 -mt-6 mb-6 overflow-x-auto border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
       <ul className="flex min-w-max gap-1">
         {here.item.sections.map((s) => {
           const active = s.path === here.section.path;
@@ -23,8 +23,8 @@ export function AreaTabs({ slug }: { slug: string }) {
                 href={`/w/${slug}/${s.path}`}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "-mb-px inline-flex h-10 items-center border-b-2 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                  "-mb-px inline-flex h-11 items-center border-b-2 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:border-border-strong hover:text-foreground",
                 )}
               >
                 {s.label}

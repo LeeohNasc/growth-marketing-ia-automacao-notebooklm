@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { CONNECTOR_AVAILABILITY, simulatedAccountsEnabled } from "@reelsflow/connectors";
 import { can, SOCIAL_PLATFORM_LABELS, type SocialPlatform } from "@reelsflow/domain";
@@ -57,20 +58,65 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   return (
     <div className="mx-auto grid max-w-4xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Contas Conectadas</h1>
-        <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O ReelsFlow nunca pede a senha das suas redes.</p>
+        <h1 className="text-page-title">Contas conectadas</h1>
+        <p className="text-sm text-muted-foreground">Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes.</p>
       </div>
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
       {igNotice && <Alert variant={igNotice.ok ? "success" : "destructive"}>{igNotice.text}</Alert>}
       {sp.connected && sp.zernio !== "retorno" && <Alert variant="success">{sp.connected} conta(s) conectada(s).</Alert>}
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Contas do workspace</CardTitle>
+          <CardDescription>
+            Pausar uma conta suspende as publicações dela sem alterar o calendário.{" "}
+            <Link href={`/w/${slug}/billing`} className="font-medium text-foreground underline underline-offset-2">
+              Ver limites do plano
+            </Link>
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {(accounts?.length ?? 0) === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>
+          ) : (
+            <ul className="divide-y rounded-lg border">
+              {accounts!.map((a) => (
+                <AccountRow
+                  key={a.id}
+                  slug={slug}
+                  canManage={canManage}
+                  metaEnabled={metaEnabled}
+                  igEnabled={igEnabled}
+                  acc={{
+                    id: a.id,
+                    display_name: a.display_name,
+                    username: ((a.settings as { username?: string }) ?? {}).username ?? null,
+                    avatar_url: a.avatar_url,
+                    token_expires_at: a.token_expires_at,
+                    provider: a.provider,
+                    platform: a.platform,
+                    status: a.status,
+                    paused: a.paused,
+                    min_spacing_minutes: a.min_spacing_minutes,
+                    behavior: ((a.settings as { mock_behavior?: string }) ?? {}).mock_behavior ?? null,
+                    capabilities: (caps ?? []).filter((c) => c.social_account_id === a.id).map((c) => ({ capability: c.capability, granted: c.granted })),
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <h2 className="text-section-title mt-2">Conectar novas contas</h2>
+
       {zernioSelfConnect && canManage && (
         <Card>
           <CardHeader>
             <CardTitle>Conectar uma rede</CardTitle>
             <CardDescription>
-              Escolha a rede e autorize na própria plataforma. Você volta para cá e a conta aparece na lista. O ReelsFlow nunca vê a sua senha.
+              Escolha a rede e autorize na própria plataforma. Você volta para cá e a conta aparece na lista. O CriaFlow nunca vê a sua senha.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -122,43 +168,6 @@ export default async function AccountsPage({ params, searchParams }: { params: P
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Contas do workspace</CardTitle>
-          <CardDescription>Pausar uma conta suspende as publicações dela sem alterar o calendário.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {(accounts?.length ?? 0) === 0 ? (
-            <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>
-          ) : (
-            <ul className="divide-y rounded-lg border">
-              {accounts!.map((a) => (
-                <AccountRow
-                  key={a.id}
-                  slug={slug}
-                  canManage={canManage}
-                  metaEnabled={metaEnabled}
-                  igEnabled={igEnabled}
-                  acc={{
-                    id: a.id,
-                    display_name: a.display_name,
-                    username: ((a.settings as { username?: string }) ?? {}).username ?? null,
-                    avatar_url: a.avatar_url,
-                    token_expires_at: a.token_expires_at,
-                    provider: a.provider,
-                    platform: a.platform,
-                    status: a.status,
-                    paused: a.paused,
-                    min_spacing_minutes: a.min_spacing_minutes,
-                    behavior: ((a.settings as { mock_behavior?: string }) ?? {}).mock_behavior ?? null,
-                    capabilities: (caps ?? []).filter((c) => c.social_account_id === a.id).map((c) => ({ capability: c.capability, granted: c.granted })),
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
 
       <div className="grid gap-4 sm:grid-cols-2">
         {BLOCKED.map((p) => (
@@ -166,7 +175,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center justify-between text-base">
                 {SOCIAL_PLATFORM_LABELS[p]}
-                <Badge variant="outline">Indisponível</Badge>
+                <Badge variant="outline">Conexão direta indisponível</Badge>
               </CardTitle>
               <CardDescription>{CONNECTOR_AVAILABILITY[p].reason}</CardDescription>
             </CardHeader>
@@ -181,7 +190,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
               Conta simulada <Badge variant="warning">Teste</Badge>
             </CardTitle>
             <CardDescription>
-              Permite testar campanhas, fila e falhas sem redes reais. Nada é publicado fora do ReelsFlow; os links gerados
+              Permite testar campanhas, fila e falhas sem redes reais. Nada é publicado fora do CriaFlow; os links gerados
               não levam a conteúdo real.
             </CardDescription>
           </CardHeader>

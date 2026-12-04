@@ -31,7 +31,7 @@ export default async function AutomationsPage({ params }: { params: Promise<{ wo
   return (
     <div className="mx-auto grid max-w-4xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Automações</h1>
+        <h1 className="text-page-title">Automações</h1>
         <p className="text-sm text-muted-foreground">Regras executadas pelo sistema. Toda execução fica registrada abaixo.</p>
       </div>
       <Card>

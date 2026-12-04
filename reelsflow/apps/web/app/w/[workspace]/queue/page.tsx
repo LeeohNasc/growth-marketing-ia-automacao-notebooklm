@@ -5,7 +5,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { QueueView } from "./queue-view";
 
-export const metadata: Metadata = { title: "Lista de publicações" };
+export const metadata: Metadata = { title: "Fila de publicação" };
 
 const PAGE = 50;
 
@@ -37,7 +37,7 @@ export default async function QueuePage({
   return (
     <div className="mx-auto grid max-w-7xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Lista de publicações</h1>
+        <h1 className="text-page-title">Fila de publicação</h1>
         <p className="text-sm text-muted-foreground">Todas as publicações e a situação de cada uma. Clique no horário para ver detalhes ou reagendar.</p>
       </div>
       <QueueView

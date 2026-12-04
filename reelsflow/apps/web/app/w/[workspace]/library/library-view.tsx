@@ -50,6 +50,7 @@ import {
   retryProcessingAction,
   updateMediaAction,
 } from "./actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean };
 type Props = {
@@ -74,6 +75,7 @@ export function LibraryView(props: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const ask = useConfirm();
   const opened = items.find((i) => i.id === openId) ?? null;
   const manual = Boolean(filters.collection) && props.sort === "manual";
 
@@ -150,7 +152,7 @@ export function LibraryView(props: Props) {
             </option>
           ))}
         </FilterSelect>
-        <div className="flex items-center gap-1 rounded-md border p-1" role="group" aria-label="Visualização">
+        <div className="flex items-center gap-0.5 rounded-lg border bg-card p-0.5 shadow-xs" role="group" aria-label="Visualização">
           <Button asChild size="icon" variant={filters.view === "grid" ? "secondary" : "ghost"} className="size-8">
             <Link href={href({ view: null, page: String(props.page) })} aria-label="Grade" aria-current={filters.view === "grid"}>
               <LayoutGrid />
@@ -215,8 +217,8 @@ export function LibraryView(props: Props) {
                 size="sm"
                 variant="destructive"
                 disabled={pending}
-                onClick={() => {
-                  if (window.confirm(`Mover ${selected.size} vídeo(s) para a lixeira? Eles serão apagados definitivamente em 30 dias.`)) {
+                onClick={async () => {
+                  if (await ask({ title: `Mover ${selected.size} vídeo(s) para a lixeira?`, description: "Eles serão apagados definitivamente em 30 dias.", confirmLabel: "Mover para a lixeira", destructive: true })) {
                     run(() => deleteMediaAction(slug, sel), "{n} vídeo(s) movido(s) para a lixeira.");
                   }
                 }}
@@ -234,7 +236,7 @@ export function LibraryView(props: Props) {
       {items.length === 0 ? (
         <EmptyState slug={slug} canEdit={canEdit} filtered={Boolean(filters.q || filters.status || filters.collection || filters.trash)} />
       ) : filters.view === "list" ? (
-        <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de vídeos">
+        <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs" tabIndex={0} role="region" aria-label="Lista de vídeos">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>
@@ -453,6 +455,7 @@ function CollectionTools({ slug, current, onDone }: { slug: string; current?: { 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   return (
     <div className="flex flex-wrap items-center gap-2">
       {creating ? (
@@ -492,8 +495,8 @@ function CollectionTools({ slug, current, onDone }: { slug: string; current?: { 
           size="sm"
           variant="ghost"
           disabled={pending}
-          onClick={() => {
-            if (!window.confirm(`Excluir a coleção “${current.name}”? Os vídeos continuam na biblioteca.`)) return;
+          onClick={async () => {
+            if (!(await ask({ title: `Excluir a coleção “${current.name}”?`, description: "Os vídeos continuam na biblioteca.", confirmLabel: "Excluir coleção", destructive: true }))) return;
             start(async () => {
               await deleteCollectionAction(slug, current.id);
               onDone("Coleção excluída.");
@@ -522,6 +525,7 @@ function MediaDetail({
   onAction: (fn: () => Promise<{ ok: boolean; message?: string; count?: number }>, msg: string) => void;
 }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const ask = useConfirm();
   const [loadingVideo, setLoadingVideo] = useState(false);
   const [state, action] = useActionState(updateMediaAction, initialActionState);
   const compat = item.compatibility as Compatibility | null;
@@ -661,8 +665,8 @@ function MediaDetail({
                 )}
                 <Button
                   variant="destructive"
-                  onClick={() => {
-                    if (window.confirm("Mover este vídeo para a lixeira? Ele será apagado definitivamente em 30 dias.")) {
+                  onClick={async () => {
+                    if (await ask({ title: "Mover este vídeo para a lixeira?", description: "Ele será apagado definitivamente em 30 dias.", confirmLabel: "Mover para a lixeira", destructive: true })) {
                       onAction(() => deleteMediaAction(slug, [item.id]), "Vídeo movido para a lixeira.");
                     }
                   }}

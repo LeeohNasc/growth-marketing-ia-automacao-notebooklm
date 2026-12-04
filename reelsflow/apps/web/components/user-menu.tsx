@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
 import Link from "next/link";
-import { LogOut, UserRound } from "lucide-react";
+import { CreditCard, LogOut, Settings, UserRound } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-export function UserMenu({ name, email }: { name: string; email: string }) {
+export function UserMenu({ name, email, slug }: { name: string; email: string; slug?: string }) {
   const initial = (name || email).slice(0, 1).toUpperCase();
   const signOutForm = useRef<HTMLFormElement>(null);
   return (
@@ -19,7 +19,7 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
     <form ref={signOutForm} action="/auth/signout" method="post" hidden />
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="grid size-9 place-items-center rounded-full bg-secondary text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid size-8 place-items-center rounded-full bg-primary/12 text-sm font-semibold text-primary-on-tint ring-1 ring-border transition-shadow hover:ring-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="Menu da conta"
       >
         {initial}
@@ -35,6 +35,21 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
             <UserRound aria-hidden /> Minha conta
           </Link>
         </DropdownMenuItem>
+        {slug && (
+          <>
+            <DropdownMenuItem asChild>
+              <Link href={`/w/${slug}/settings`}>
+                <Settings aria-hidden /> Configurações do workspace
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href={`/w/${slug}/billing`}>
+                <CreditCard aria-hidden /> Assinatura
+              </Link>
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => signOutForm.current?.requestSubmit()}>
           <LogOut aria-hidden /> Sair
         </DropdownMenuItem>

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/ui/confirm";
 
 export type CalendarJob = {
   id: string;
@@ -60,6 +61,7 @@ export function CalendarView(p: Props) {
   const [overDate, setOverDate] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   const anchor = Temporal.PlainDate.from(p.anchor);
   const byDate = useMemo(() => {
     const m = new Map<string, CalendarJob[]>();
@@ -95,7 +97,7 @@ export function CalendarView(p: Props) {
     if (!job || job.date === date) return;
     start(async () => {
       let r = await rescheduleJobAction(p.slug, job.id, date, job.jobLocalTime);
-      if (!r.ok && r.conflict && window.confirm(r.message)) r = await rescheduleJobAction(p.slug, job.id, date, job.jobLocalTime, true);
+      if (!r.ok && r.conflict && (await ask({ title: "Conflito de horário", description: r.message, confirmLabel: "Mover mesmo assim" }))) r = await rescheduleJobAction(p.slug, job.id, date, job.jobLocalTime, true);
       setMsg(r.message ? { ok: r.ok, text: r.message } : null);
       router.refresh();
     });
@@ -116,7 +118,7 @@ export function CalendarView(p: Props) {
         onClick={() => setOpenId(j.id)}
         title={`${j.time} · ${j.media ?? "—"} · ${j.account ?? "—"} · ${JOB_STATUS_LABELS[j.status]}`}
         className={cn(
-          "flex w-full items-center gap-1.5 rounded-md border bg-card px-1.5 py-1 text-left text-xs hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex w-full min-w-0 items-center gap-1.5 rounded-md border bg-card px-1.5 py-1 text-left text-xs shadow-xs transition-colors hover:border-border-strong hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           draggable && "cursor-grab active:cursor-grabbing",
           dragId === j.id && "opacity-50",
         )}
@@ -132,7 +134,7 @@ export function CalendarView(p: Props) {
             <span className="h-8 w-5 shrink-0 rounded bg-muted" />
           ))}
         <span className="min-w-0 flex-1">
-          <span className="font-medium tabular-nums">{j.time}</span> <span className="truncate">{j.media ?? "—"}</span>
+          <span className="flex min-w-0 gap-1"><span className="shrink-0 font-medium tabular-nums">{j.time}</span> <span className="truncate">{j.media ?? "—"}</span></span>
           {!compact && (
             <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
               <span className="truncate">{j.account}</span>
@@ -166,12 +168,12 @@ export function CalendarView(p: Props) {
           e.preventDefault();
           if (!past) drop(key);
         }}
-        className={cn("grid content-start gap-1 border-b border-r p-1.5", opts.minH, outside && "bg-muted/30 text-muted-foreground", overDate === key && "bg-primary/10 ring-2 ring-inset ring-primary")}
+        className={cn("grid min-w-0 content-start gap-1 border-b border-r p-1.5", opts.minH, outside && "bg-muted/40 text-muted-foreground", overDate === key && "bg-info/10 ring-2 ring-inset ring-ring")}
       >
         <span className={cn("text-xs tabular-nums", key === p.today && "inline-grid size-6 place-items-center rounded-full bg-primary font-semibold text-primary-foreground")}>{d.day}</span>
         {shown.map((j) => chip(j, opts.compact))}
         {opts.maxItems && list.length > opts.maxItems && (
-          <button type="button" className="text-left text-xs text-primary hover:underline" onClick={() => go({ view: "day", date: key })}>
+          <button type="button" className="text-left text-xs font-medium text-primary-on-tint hover:underline" onClick={() => go({ view: "day", date: key })}>
             +{list.length - opts.maxItems} mais
           </button>
         )}
@@ -193,9 +195,9 @@ export function CalendarView(p: Props) {
             <ChevronRight />
           </Button>
         </div>
-        <h2 className="text-lg font-medium capitalize">{title}</h2>
+        <h2 className="text-section-title">{title.charAt(0).toUpperCase() + title.slice(1)}</h2>
         <div className="ml-auto flex flex-wrap items-end gap-2">
-          <div className="flex rounded-md border p-0.5" role="group" aria-label="Visualização">
+          <div className="flex rounded-lg border bg-card p-0.5 shadow-xs" role="group" aria-label="Visualização">
             {VIEWS.map(([v, l]) => (
               <Button key={v} size="sm" variant={p.view === v ? "secondary" : "ghost"} className="h-8" aria-pressed={p.view === v} onClick={() => go({ view: v })}>
                 {l}
@@ -265,8 +267,8 @@ export function CalendarView(p: Props) {
       )}
 
       {p.view === "month" && (
-        <div className="hidden overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="Calendário do mês">
-          <div className="grid min-w-[720px] grid-cols-7 border-l border-t">
+        <div className="relative hidden overflow-x-auto rounded-xl border-l border-t shadow-xs sm:block" tabIndex={0} role="region" aria-label="Calendário do mês">
+          <div className="grid min-w-[720px] grid-cols-[repeat(7,minmax(0,1fr))] bg-card">
             {WEEK.map((w) => (
               <div key={w} className="border-b border-r bg-muted/40 px-2 py-1 text-xs font-medium text-muted-foreground">
                 {w}
@@ -278,8 +280,8 @@ export function CalendarView(p: Props) {
       )}
 
       {p.view === "week" && (
-        <div className="hidden overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="Calendário da semana">
-          <div className="grid min-w-[840px] grid-cols-7 border-l border-t">
+        <div className="relative hidden overflow-x-auto rounded-xl border-l border-t shadow-xs sm:block" tabIndex={0} role="region" aria-label="Calendário da semana">
+          <div className="grid min-w-[840px] grid-cols-[repeat(7,minmax(0,1fr))] bg-card">
             {days.map((d, i) => (
               <div key={d.toString()} className="border-b border-r bg-muted/40 px-2 py-1 text-xs font-medium text-muted-foreground">
                 {WEEK[i]} {d.day}/{d.month}

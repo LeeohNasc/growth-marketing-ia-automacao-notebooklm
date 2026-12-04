@@ -4,8 +4,9 @@ test.describe("páginas públicas", () => {
   test("landing apresenta proposta e chamadas", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Seus vídeos. Suas regras. Tudo no automático.");
-    await expect(page.getByRole("link", { name: "Começar agora" })).toHaveAttribute("href", "/signup");
-    await expect(page.locator("html")).toHaveClass(/dark/);
+    for (const cta of await page.getByRole("link", { name: "Começar agora" }).all()) await expect(cta).toHaveAttribute("href", "/signup");
+    // Sem preço, depoimento ou número inventado: a seção de planos diz que os preços ainda não existem.
+    await expect(page.locator("#planos")).toContainText("ainda não estão disponíveis");
   });
 
   test("sem rolagem horizontal", async ({ page }) => {
@@ -16,9 +17,14 @@ test.describe("páginas públicas", () => {
     }
   });
 
-  test("alterna para tema claro", async ({ page }) => {
+  test("tema segue o sistema e a escolha manual persiste", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/");
-    await page.getByRole("button", { name: "Ativar tema claro" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Tema da interface" }).click();
+    await page.getByRole("menuitemradio", { name: "Claro" }).click();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.reload();
     await expect(page.locator("html")).not.toHaveClass(/dark/);
   });
 

@@ -53,7 +53,7 @@ export function DailyColumns({ days }: { days: Day[] }) {
                       <span className="mr-1.5 inline-block size-2 rounded-sm bg-chart-1 align-middle" />
                       {d.published} publicadas
                     </p>
-                    <p className="text-muted-foreground">{d.failed} falhas definitivas</p>
+                    <p className="text-muted-foreground">{d.failed} {d.failed === 1 ? "falha definitiva" : "falhas definitivas"}</p>
                     <p className="text-muted-foreground">{d.other} pendentes/em revisão</p>
                   </div>
                 )}
@@ -112,7 +112,7 @@ export function AccountBars({ rows, platformLabel }: { rows: AccountRow[]; platf
             <span className="h-3 rounded-r bg-chart-1" style={{ width: `${(r.published / max) * 85}%`, minWidth: r.published ? 4 : 0 }} aria-hidden />
             <span className="whitespace-nowrap tabular-nums">
               {r.published}
-              <span className="text-muted-foreground"> publicadas{r.failed ? ` · ${r.failed} falhas` : ""}</span>
+              <span className="text-muted-foreground"> publicadas{r.failed ? ` · ${r.failed} ${r.failed === 1 ? "falha" : "falhas"}` : ""}</span>
             </span>
           </span>
         </li>

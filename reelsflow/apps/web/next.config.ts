@@ -11,6 +11,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   transpilePackages: ["@reelsflow/domain"],
   poweredByHeader: false,
+  // O indicador do modo de desenvolvimento cobre o rodapé da barra lateral nas capturas de revisão.
+  devIndicators: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

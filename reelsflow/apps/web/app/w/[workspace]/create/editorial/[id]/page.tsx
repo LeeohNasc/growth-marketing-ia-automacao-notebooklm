@@ -62,7 +62,7 @@ export default async function EditorialCardPage({ params, searchParams }: { para
           <Link href={`/w/${slug}/create`} className="text-sm text-muted-foreground hover:underline">
             ← Card Editorial
           </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">Card Editorial</h1>
+          <h1 className="text-page-title">Card Editorial</h1>
           <p className="text-sm text-muted-foreground max-md:hidden">A prévia é desenhada pelo mesmo código que gera o arquivo final.</p>
         </div>
       </div>

@@ -1,7 +1,7 @@
 // GERADO por apps/worker/scripts/build-edge.mjs — não editar.
 
 
-// ../../packages/connectors/src/types.ts
+// packages/connectors/src/types.ts
 var ConnectorError = class extends Error {
   errorClass;
   code;
@@ -24,7 +24,7 @@ function toConnectorError(err, sideEffectStarted) {
   return new ConnectorError(isTimeout ? "timeout" : "unknown", msg, { sideEffectStarted });
 }
 
-// ../../packages/connectors/src/mock.ts
+// packages/connectors/src/mock.ts
 var MOCK_BEHAVIORS = [
   "success",
   "slow",
@@ -86,7 +86,7 @@ var MockConnector = class {
   }
 };
 
-// ../../packages/connectors/src/registry.ts
+// packages/connectors/src/registry.ts
 var SIMULATED_DISABLED_MESSAGE = "Contas simuladas est\xE3o desativadas neste ambiente. O post n\xE3o foi publicado em nenhuma rede.";
 var ConnectorRegistry = class {
   map = /* @__PURE__ */ new Map();
@@ -114,7 +114,7 @@ var ConnectorRegistry = class {
   }
 };
 
-// ../../packages/connectors/src/crypto.ts
+// packages/connectors/src/crypto.ts
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 var TokenCipher = class _TokenCipher {
   constructor(keys, current) {
@@ -155,7 +155,7 @@ var TokenCipher = class _TokenCipher {
   }
 };
 
-// ../../packages/connectors/src/meta/graph.ts
+// packages/connectors/src/meta/graph.ts
 var DEFAULT_GRAPH_VERSION = "v27.0";
 var MetaApiError = class extends Error {
   constructor(message, httpStatus, body, retryAfterSeconds) {
@@ -253,7 +253,7 @@ var GraphClient = class {
   }
 };
 
-// ../../packages/connectors/src/meta/instagram-login.ts
+// packages/connectors/src/meta/instagram-login.ts
 var INSTAGRAM_GRAPH_HOST = "graph.instagram.com";
 var expiresAt = (seconds) => seconds && seconds > 0 ? new Date(Date.now() + seconds * 1e3) : null;
 async function refreshInstagramToken(graph, token) {
@@ -287,7 +287,7 @@ async function fetchInstagramProfile(graph, token) {
   };
 }
 
-// ../../packages/connectors/src/meta/instagram.ts
+// packages/connectors/src/meta/instagram.ts
 var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var InstagramConnector = class {
   constructor(graph, opts = {}) {
@@ -450,7 +450,7 @@ var InstagramConnector = class {
   }
 };
 
-// ../../packages/connectors/src/meta/facebook.ts
+// packages/connectors/src/meta/facebook.ts
 var done = (s) => s === "complete" || s === "completed";
 var FacebookConnector = class {
   constructor(graph, opts = {}) {
@@ -560,10 +560,10 @@ var FacebookConnector = class {
   }
 };
 
-// ../../packages/connectors/src/meta/signed-request.ts
+// packages/connectors/src/meta/signed-request.ts
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// ../../packages/connectors/src/zernio/client.ts
+// packages/connectors/src/zernio/client.ts
 var ZERNIO_BASE_URL = "https://zernio.com/api/v1";
 var ZERNIO_SOCIAL_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube"];
 var zernioId = (v) => v == null ? null : typeof v === "string" ? v : v._id;
@@ -704,6 +704,23 @@ var ZernioClient = class _ZernioClient {
     const r = await this.request("GET", "accounts/health");
     return r.accounts ?? [];
   }
+  // ---------------------------------------------------------------- métricas
+  /**
+   * Métricas sincronizadas pela Zernio. Escopo: `postId` (até 100, separados por vírgula) OU `accountId`
+   * (lista do período, paginada). Exige a área `analytics` na conexão da conta.
+   */
+  async listPostMetrics(q) {
+    const query = {
+      postId: q.postId?.length ? q.postId.slice(0, 100).join(",") : void 0,
+      accountId: q.accountId,
+      fromDate: q.fromDate,
+      toDate: q.toDate,
+      cursor: q.cursor,
+      limit: q.limit ? String(Math.min(100, q.limit)) : void 0
+    };
+    const r = await this.request("GET", "metrics/posts", { query });
+    return { data: r?.data ?? [], pagination: r?.pagination, meta: r?.meta };
+  }
   // ---------------------------------------------------------------- posts
   /**
    * Cria o post. `idempotencyKey`: repetir com a mesma chave em 24 h devolve o post original
@@ -733,7 +750,7 @@ function redact(message, key) {
   return key ? message.split(key).join("[redacted]") : message;
 }
 
-// ../../packages/connectors/src/zernio/connector.ts
+// packages/connectors/src/zernio/connector.ts
 var TRANSIENT_CATEGORIES = /* @__PURE__ */ new Set(["platform_error", "platform_rate_limit", "quota_exhausted", "system_error"]);
 var AUTH_CATEGORIES = /* @__PURE__ */ new Set(["auth_expired", "account_issue"]);
 var PENDING_STATES = /* @__PURE__ */ new Set(["pending", "processing", "uploading", "publishing", "scheduled"]);
@@ -906,7 +923,7 @@ function classifyZernioError(e, sideEffect) {
   return new ConnectorError("permanent", e.message, opts);
 }
 
-// src/db.ts
+// apps/worker/src/db.ts
 function postgresJsDb(sql) {
   return {
     async query(text, values = []) {
@@ -930,7 +947,7 @@ var POSTGRES_JS_OPTIONS = {
   }
 };
 
-// src/log.ts
+// apps/worker/src/log.ts
 var SECRET_KEYS = /token|secret|key|authorization|password|signed/i;
 function sanitize(fields) {
   const out = {};
@@ -946,7 +963,7 @@ function createLogger(base = {}, sink = (l) => process.stdout.write(l + "\n")) {
   return { debug: emit("debug"), info: emit("info"), warn: emit("warn"), error: emit("error") };
 }
 
-// src/publishing/credentials.ts
+// apps/worker/src/publishing/credentials.ts
 var PgCredentialProvider = class {
   constructor(db, cipher) {
     this.db = db;
@@ -973,7 +990,7 @@ var PgCredentialProvider = class {
   }
 };
 
-// src/publishing/store.ts
+// apps/worker/src/publishing/store.ts
 var PgMockStore = class {
   constructor(db) {
     this.db = db;
@@ -999,7 +1016,7 @@ var PgMockStore = class {
   }
 };
 
-// src/storage.ts
+// apps/worker/src/storage.ts
 import { createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile, copyFile } from "node:fs/promises";
 import path from "node:path";
@@ -1007,7 +1024,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 
-// ../../supabase/functions/_shared/keys.ts
+// supabase/functions/_shared/keys.ts
 function apikeyOnlyFetch(base = fetch) {
   return ((input, init) => {
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : void 0));
@@ -1020,7 +1037,7 @@ function apikeyOnlyFetch(base = fetch) {
   });
 }
 
-// src/storage.ts
+// apps/worker/src/storage.ts
 var SupabaseStorage = class {
   constructor(url, serviceKey, bucket = "media") {
     this.bucket = bucket;
@@ -1076,7 +1093,7 @@ var SupabaseStorage = class {
   }
 };
 
-// src/notify/email.ts
+// apps/worker/src/notify/email.ts
 var EmailSendError = class extends Error {
   constructor(message, permanent) {
     super(message);
@@ -1206,7 +1223,7 @@ async function deliverEmails(db, deps) {
   return out;
 }
 
-// ../../packages/domain/src/validators.ts
+// packages/domain/src/validators.ts
 import { z } from "npm:zod@4.6.7";
 function isValidTimezone(tz) {
   if (!tz || tz.length > 64) return false;
@@ -1250,7 +1267,7 @@ var updateMediaSchema = z.object({
 });
 var collectionNameSchema = z.string().trim().min(1, { message: "Informe um nome." }).max(80, { message: "M\xE1ximo de 80 caracteres." });
 
-// ../../packages/domain/src/media.ts
+// packages/domain/src/media.ts
 var DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 var TUS_CHUNK_SIZE = 6 * 1024 * 1024;
 function formatBytes(bytes) {
@@ -1469,7 +1486,7 @@ function extraHashtags(caption, tags) {
   return tags.filter((t) => !inText.has(t.toLowerCase()));
 }
 
-// ../../packages/domain/src/scheduling/schedule.ts
+// packages/domain/src/scheduling/schedule.ts
 import { Temporal } from "npm:temporal-polyfill@1.0.8";
 import { z as z2 } from "npm:zod@4.6.7";
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -1515,7 +1532,7 @@ function generateSlots(rule, opts) {
   return out.sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
 }
 
-// ../../packages/domain/src/scheduling/precedence.ts
+// packages/domain/src/scheduling/precedence.ts
 var ORDER = ["media", "campaign", "account", "global"];
 function resolveContent(layers) {
   const pick = (key, isSet) => {
@@ -1539,7 +1556,7 @@ function composeCaption(content, maxLength = 2200) {
   return { text: full.slice(0, maxLength), truncated: true };
 }
 
-// ../../packages/domain/src/scheduling/plan.ts
+// packages/domain/src/scheduling/plan.ts
 import { Temporal as Temporal2 } from "npm:temporal-polyfill@1.0.8";
 var COMPAT_KEY = {
   instagram: "instagram_reels",
@@ -1555,9 +1572,9 @@ function isCompatible(item, platform, provider = "native") {
   const status = item.compatibility?.platforms?.[key]?.status;
   return status !== "error";
 }
-function shift(iso, minutes, timezone) {
+function shift(iso2, minutes, timezone) {
   if (!minutes) return null;
-  const z3 = Temporal2.Instant.from(iso).add({ minutes }).toZonedDateTimeISO(timezone);
+  const z3 = Temporal2.Instant.from(iso2).add({ minutes }).toZonedDateTimeISO(timezone);
   return {
     scheduledAt: z3.toInstant().toString(),
     localDate: z3.toPlainDate().toString(),
@@ -1635,7 +1652,7 @@ function buildPlan(input) {
   return { jobs: truncated ? jobs.slice(0, maxJobs) : jobs, skipped, truncated };
 }
 
-// ../../packages/domain/src/scheduling/job-state.ts
+// packages/domain/src/scheduling/job-state.ts
 function publicationBackoffSeconds(attempt, opts = {}) {
   if (opts.retryAfterSeconds && opts.retryAfterSeconds > 0) return Math.min(24 * 3600, Math.ceil(opts.retryAfterSeconds));
   const base = Math.min(3600, 60 * 2 ** Math.max(0, attempt - 1));
@@ -1647,7 +1664,7 @@ function reconcileDelaySeconds(attemptsDone) {
   return Math.min(3600, 30 * 2 ** Math.max(0, attemptsDone));
 }
 
-// ../../packages/domain/src/editorial/layout.ts
+// packages/domain/src/editorial/layout.ts
 var CARD_FORMATS = {
   feed: { width: 1080, height: 1350, label: "Feed 4:5 (1080\xD71350)" },
   square: { width: 1080, height: 1080, label: "Quadrado 1:1 (1080\xD71080)" },
@@ -1655,10 +1672,10 @@ var CARD_FORMATS = {
 };
 var CARD_FORMAT_KEYS = Object.keys(CARD_FORMATS);
 
-// ../../packages/domain/src/privacy/export.ts
+// packages/domain/src/privacy/export.ts
 var EXPORT_MEDIA_URL_TTL_SECONDS = 2 * 3600;
 
-// src/publishing/rules.ts
+// apps/worker/src/publishing/rules.ts
 var RULE_DEFAULTS = {
   append_from_collection: { enabled: true, params: {} },
   retry_transient: { enabled: true, params: { max_attempts: 6 } },
@@ -1700,7 +1717,7 @@ async function workspaceAdmins(db, workspaceId) {
   return r.rows.map((x) => x.user_id);
 }
 
-// src/publishing/automations.ts
+// apps/worker/src/publishing/automations.ts
 var PENDING = "('draft','scheduled','queued','preparing','uploading','processing_remote','publishing','failed_retryable','uncertain','needs_review')";
 async function appendFromCollections(db, log, now = /* @__PURE__ */ new Date()) {
   const { rows: campaigns } = await db.query(
@@ -1838,7 +1855,7 @@ async function completeCampaigns(db, now = /* @__PURE__ */ new Date()) {
   return done2;
 }
 
-// src/publishing/execute.ts
+// apps/worker/src/publishing/execute.ts
 var LeaseLost = class extends Error {
 };
 var NO_ATTEMPT_WAIT_CODES = /* @__PURE__ */ new Set(["ig_processing", "zernio_processing", "zernio_not_configured", "zernio_api_key", "zernio_payment_required"]);
@@ -2147,7 +2164,7 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
   return rows.length;
 }
 
-// src/publishing/tokens.ts
+// apps/worker/src/publishing/tokens.ts
 var REFRESH_WINDOW_DAYS = 15;
 var WARN_WINDOW_DAYS = 7;
 async function notifyOncePerDay(db, workspaceId, type, accountId, payload) {
@@ -2235,7 +2252,7 @@ async function maintainInstagramTokens(db, deps, limit = 5) {
   return { refreshed, failed, expired: expired.rowCount ?? 0 };
 }
 
-// src/publishing/zernio-accounts.ts
+// apps/worker/src/publishing/zernio-accounts.ts
 var ZERNIO_HEALTH_EVERY_MINUTES = 10;
 async function syncZernioAccounts(db, deps) {
   const due = await db.query(
@@ -2276,7 +2293,201 @@ async function syncZernioAccounts(db, deps) {
   return { checked: due.rows.length, changed };
 }
 
-// src/publishing/scheduler.ts
+// apps/worker/src/publishing/metrics-sync.ts
+var METRICS_SYNC_EVERY_MINUTES = 180;
+var WINDOW_DAYS = 92;
+var MAX_PAGES = 10;
+var INSIGHTS_PERMISSIONS = ["instagram_business_manage_insights", "instagram_manage_insights", "read_insights", "video.insights", "yt-analytics.readonly"];
+var iso = (d) => d.toISOString().slice(0, 10);
+var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+var int = (v) => {
+  const n = num(v);
+  return n === null ? null : Math.max(0, Math.round(n));
+};
+async function syncContentMetrics(db, deps) {
+  const now = deps.now?.() ?? /* @__PURE__ */ new Date();
+  const due = await db.query(
+    `select a.id, a.workspace_id, a.external_account_id, a.platform::text as platform
+       from public.social_accounts a
+       left join public.metrics_sync_state s on s.social_account_id = a.id
+      where a.provider = 'zernio' and a.status <> 'disconnected' and a.platform <> 'mock'
+        and coalesce(s.next_run_at, 'epoch') <= $1
+      order by coalesce(s.next_run_at, 'epoch') limit 1`,
+    [now.toISOString()]
+  );
+  const acc = due.rows[0];
+  if (!acc) return { synced: 0 };
+  const setState = async (status, nextMinutes, error, posts) => {
+    await db.query(
+      `insert into public.metrics_sync_state (social_account_id, workspace_id, status, last_run_at, last_success_at, next_run_at, last_error, posts_seen)
+       values ($1, $2, $3, $4, case when $3 = 'ok' then $4::timestamptz end, $4::timestamptz + make_interval(mins => $5), $6, coalesce($7, 0))
+       on conflict (social_account_id) do update set
+         status = excluded.status, last_run_at = excluded.last_run_at,
+         last_success_at = coalesce(excluded.last_success_at, metrics_sync_state.last_success_at),
+         next_run_at = excluded.next_run_at, last_error = excluded.last_error,
+         posts_seen = case when $7::int is null then metrics_sync_state.posts_seen else excluded.posts_seen end`,
+      [acc.id, acc.workspace_id, status, now.toISOString(), nextMinutes, error?.slice(0, 300) ?? null, posts ?? null]
+    );
+  };
+  try {
+    const account = await deps.zernio.getAccount(acc.external_account_id);
+    const perms = account.permissions ?? [];
+    const areas = account.scopeAreas ?? [];
+    const hasInsights = perms.some((p) => INSIGHTS_PERMISSIONS.includes(p)) || areas.length > 0 && areas.includes("analytics");
+    if (!hasInsights) {
+      await setState("needs_analytics_scope", 360, "Conex\xE3o sem permiss\xE3o de m\xE9tricas (\xE1rea analytics). Reconecte a conta incluindo m\xE9tricas.");
+      deps.log.warn("metrics sync skipped: no analytics scope", { account_id: acc.id });
+      return { synced: 0, status: "needs_analytics_scope" };
+    }
+    const ours = await db.query(
+      `select e.id as ext_pub_id, j.external_checkpoint ->> 'zernio_post_id' as zernio_post_id, j.media_asset_id, e.external_id
+         from public.external_publications e join public.publication_jobs j on j.id = e.job_id
+        where e.social_account_id = $1 and e.published_at > $2::timestamptz - interval '92 days'
+          and j.external_checkpoint ->> 'zernio_post_id' is not null`,
+      [acc.id, now.toISOString()]
+    );
+    const byZernioId = new Map(ours.rows.map((r) => [r.zernio_post_id, r]));
+    const byPlatformId = new Map(ours.rows.filter((r) => r.external_id).map((r) => [r.external_id, r]));
+    const rows = [];
+    const ids = [...byZernioId.keys()];
+    for (let i = 0; i < ids.length; i += 100) rows.push(...(await deps.zernio.listPostMetrics({ postId: ids.slice(i, i + 100) })).data);
+    const from = new Date(now.getTime() - (WINDOW_DAYS - 1) * 864e5);
+    let cursor;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const r = await deps.zernio.listPostMetrics({ accountId: acc.external_account_id, fromDate: iso(from), toDate: iso(now), limit: 100, cursor });
+      rows.push(...r.data);
+      if (!r.pagination?.hasMore || !r.pagination.nextCursor) break;
+      cursor = r.pagination.nextCursor;
+    }
+    const seen = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      if (!r.platformPostId || r.accountId !== acc.external_account_id) continue;
+      const prev = seen.get(r.platformPostId);
+      if (!prev || (r.lastSyncedAt ?? "") >= (prev.lastSyncedAt ?? "")) seen.set(r.platformPostId, r);
+    }
+    const day = iso(now);
+    for (const r of seen.values()) {
+      const link = r.postId && byZernioId.get(r.postId) || byPlatformId.get(r.platformPostId) || null;
+      const synced = Boolean(r.lastSyncedAt);
+      const m = synced ? r.metrics ?? {} : {};
+      const values = {
+        views: int(m.views),
+        reach: int(m.reach),
+        impressions: int(m.impressions),
+        likes: int(m.likes),
+        comments: int(m.comments),
+        shares: int(m.shares),
+        saves: int(m.saves),
+        engagement: int(m.engagement),
+        engagement_rate: num(m.engagementRate),
+        follows: int(m.follows),
+        profile_views: int(m.profileViews),
+        avg_watch_ms: int(m.averageWatchTime),
+        total_watch_ms: int(m.totalWatchTime),
+        skip_rate: num(m.skipRate),
+        completion_rate: num(m.completionRate)
+      };
+      const up = await db.query(
+        `insert into public.social_posts (workspace_id, social_account_id, platform, provider, provider_post_id, platform_post_id, permalink,
+            published_at, origin, external_publication_id, media_asset_id, provider_sync_status, provider_sync_error, provider_synced_at,
+            views, reach, impressions, likes, comments, shares, saves, engagement, engagement_rate, follows, profile_views,
+            avg_watch_ms, total_watch_ms, skip_rate, completion_rate, metrics_updated_at)
+         values ($1, $2, $3::public.social_platform, 'zernio', $4, $5, $6, coalesce($7::timestamptz, now()), $8, $9, $10, $11, $12, $13,
+            $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, case when $29 then $30::timestamptz end)
+         on conflict (social_account_id, platform_post_id) do update set
+            provider_post_id = coalesce(excluded.provider_post_id, social_posts.provider_post_id),
+            permalink = coalesce(excluded.permalink, social_posts.permalink),
+            origin = case when social_posts.external_publication_id is not null or excluded.external_publication_id is not null then 'reelsflow' else excluded.origin end,
+            external_publication_id = coalesce(social_posts.external_publication_id, excluded.external_publication_id),
+            media_asset_id = coalesce(social_posts.media_asset_id, excluded.media_asset_id),
+            provider_sync_status = excluded.provider_sync_status, provider_sync_error = excluded.provider_sync_error,
+            provider_synced_at = coalesce(excluded.provider_synced_at, social_posts.provider_synced_at),
+            -- s\xF3 substitui m\xE9tricas quando a Zernio j\xE1 sincronizou (n\xE3o apaga valores bons com "pendente")
+            views = case when $29 then excluded.views else social_posts.views end,
+            reach = case when $29 then excluded.reach else social_posts.reach end,
+            impressions = case when $29 then excluded.impressions else social_posts.impressions end,
+            likes = case when $29 then excluded.likes else social_posts.likes end,
+            comments = case when $29 then excluded.comments else social_posts.comments end,
+            shares = case when $29 then excluded.shares else social_posts.shares end,
+            saves = case when $29 then excluded.saves else social_posts.saves end,
+            engagement = case when $29 then excluded.engagement else social_posts.engagement end,
+            engagement_rate = case when $29 then excluded.engagement_rate else social_posts.engagement_rate end,
+            follows = case when $29 then excluded.follows else social_posts.follows end,
+            profile_views = case when $29 then excluded.profile_views else social_posts.profile_views end,
+            avg_watch_ms = case when $29 then excluded.avg_watch_ms else social_posts.avg_watch_ms end,
+            total_watch_ms = case when $29 then excluded.total_watch_ms else social_posts.total_watch_ms end,
+            skip_rate = case when $29 then excluded.skip_rate else social_posts.skip_rate end,
+            completion_rate = case when $29 then excluded.completion_rate else social_posts.completion_rate end,
+            metrics_updated_at = case when $29 then excluded.metrics_updated_at else social_posts.metrics_updated_at end
+         returning id`,
+        [
+          acc.workspace_id,
+          acc.id,
+          acc.platform,
+          r.postId,
+          r.platformPostId,
+          r.platformPostUrl,
+          r.publishedAt,
+          link ? "reelsflow" : "external",
+          link?.ext_pub_id ?? null,
+          link?.media_asset_id ?? null,
+          r.syncStatus,
+          r.syncError,
+          r.lastSyncedAt,
+          values.views,
+          values.reach,
+          values.impressions,
+          values.likes,
+          values.comments,
+          values.shares,
+          values.saves,
+          values.engagement,
+          values.engagement_rate,
+          values.follows,
+          values.profile_views,
+          values.avg_watch_ms,
+          values.total_watch_ms,
+          values.skip_rate,
+          values.completion_rate,
+          synced,
+          now.toISOString()
+        ]
+      );
+      if (synced && up.rows[0]) {
+        await db.query(
+          `insert into public.social_post_metrics_daily (social_post_id, workspace_id, day, captured_at, views, reach, likes, comments, shares, saves, engagement, follows, profile_views, total_watch_ms)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           on conflict (social_post_id, day) do update set captured_at = excluded.captured_at, views = excluded.views, reach = excluded.reach,
+             likes = excluded.likes, comments = excluded.comments, shares = excluded.shares, saves = excluded.saves, engagement = excluded.engagement,
+             follows = excluded.follows, profile_views = excluded.profile_views, total_watch_ms = excluded.total_watch_ms`,
+          [up.rows[0].id, acc.workspace_id, day, now.toISOString(), values.views, values.reach, values.likes, values.comments, values.shares, values.saves, values.engagement, values.follows, values.profile_views, values.total_watch_ms]
+        );
+      }
+    }
+    await setState("ok", deps.everyMinutes ?? METRICS_SYNC_EVERY_MINUTES, null, seen.size);
+    deps.log.info("metrics synced", { account_id: acc.id, posts: seen.size });
+    return { synced: seen.size, status: "ok" };
+  } catch (e) {
+    if (e instanceof ZernioApiError) {
+      if (e.status === 429) {
+        await setState("rate_limited", Math.max(15, Math.ceil((e.retryAfterSeconds ?? 900) / 60)), "Limite de consultas da Zernio atingido; nova tentativa mais tarde.");
+      } else if (e.status === 402) {
+        await setState("error", 24 * 60, "A Zernio informou que o plano n\xE3o inclui analytics (402).");
+      } else if (e.status === 403) {
+        await setState("needs_analytics_scope", 360, "A Zernio recusou a leitura de m\xE9tricas (403). Verifique a conex\xE3o da conta.");
+      } else {
+        await setState("error", 60, `Falha ao ler m\xE9tricas na Zernio (HTTP ${e.status}).`);
+      }
+      deps.log.warn("metrics sync failed", { account_id: acc.id, status: e.status, code: e.code });
+      return { synced: 0, status: "error" };
+    }
+    await setState("error", 60, "Falha inesperada na sincroniza\xE7\xE3o de m\xE9tricas.");
+    deps.log.error("metrics sync crashed", { account_id: acc.id, error: String(e) });
+    return { synced: 0, status: "error" };
+  }
+}
+
+// apps/worker/src/publishing/scheduler.ts
 async function promoteDue(db, prepLeadSeconds = 0) {
   const late = await db.query(
     `update public.publication_jobs j
@@ -2352,7 +2563,7 @@ async function reapPublicationLeases(db) {
   return { requeued: requeued.rowCount ?? 0, uncertain: uncertain.rowCount ?? 0 };
 }
 
-// src/handlers/purge.ts
+// apps/worker/src/handlers/purge.ts
 var handlePurge = async (job, { db, storage, log }) => {
   const paths = Array.isArray(job.payload.paths) ? job.payload.paths.filter((p) => typeof p === "string") : [];
   if (job.media_asset_id) {
@@ -2374,11 +2585,11 @@ var handlePurge = async (job, { db, storage, log }) => {
   log.info("purge done", { job_id: job.id, files: paths.length });
 };
 
-// src/handlers/probe.ts
+// apps/worker/src/handlers/probe.ts
 import { mkdtemp, readFile as readFile2, rm as rm2 } from "node:fs/promises";
 import path2 from "node:path";
 
-// src/ffmpeg.ts
+// apps/worker/src/ffmpeg.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var run = promisify(execFile);
@@ -2398,7 +2609,7 @@ async function makeThumbnail(paths, file, out, durationMs) {
   );
 }
 
-// src/media/mp4.ts
+// apps/worker/src/media/mp4.ts
 var MAX_MOOV_BYTES = 32 * 1024 * 1024;
 var fourcc = (b, o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
 function* boxes(view, buf, from, to) {
@@ -2578,7 +2789,7 @@ function bufferReader(buf) {
   return { size: buf.byteLength, read: async (o, l) => buf.subarray(o, o + l) };
 }
 
-// src/media/image.ts
+// apps/worker/src/media/image.ts
 var ImageProbeError = class extends Error {
   constructor(code) {
     super(code);
@@ -2614,7 +2825,7 @@ async function probeJpeg(reader) {
   throw new ImageProbeError("no_dimensions");
 }
 
-// src/handlers/probe.ts
+// apps/worker/src/handlers/probe.ts
 var PROBE_FAILURE_REASONS = {
   no_video_stream: "invalid_video",
   invalid_output: "invalid_video",
@@ -2773,7 +2984,7 @@ async function notifyBatchCompleted(deps, media) {
   );
 }
 
-// src/maintenance.ts
+// apps/worker/src/maintenance.ts
 async function expireStaleUploads(db, storage, log) {
   const { rows } = await db.query(
     `select id, workspace_id, storage_path from public.media_assets
@@ -2810,7 +3021,7 @@ async function processStorageGc(db, storage, log) {
   return rows.length;
 }
 
-// src/queue.ts
+// apps/worker/src/queue.ts
 async function claimJobs(db, workerId, limit, leaseSeconds) {
   const { rows } = await db.query(
     `update public.media_jobs j
@@ -2868,7 +3079,7 @@ async function reapExpiredLeases(db) {
   return r.rowCount ?? 0;
 }
 
-// src/worker.ts
+// apps/worker/src/worker.ts
 var HANDLERS = { probe: handleProbe, purge: handlePurge };
 async function runJob(job, deps, opts) {
   const log = deps.log;
@@ -2903,6 +3114,13 @@ async function tick(deps, opts, state) {
         await syncZernioAccounts(deps.db, { zernio: deps.zernio, log: deps.log });
       } catch (e) {
         deps.log.error("zernio account sync failed", { error: String(e) });
+      }
+    }
+    if (deps.zernio && opts.contentMetrics !== false) {
+      try {
+        await syncContentMetrics(deps.db, { zernio: deps.zernio, log: deps.log });
+      } catch (e) {
+        deps.log.error("content metrics sync failed", { error: String(e) });
       }
     }
     if (deps.instagramTokens) {
@@ -2947,7 +3165,7 @@ async function tick(deps, opts, state) {
   return processed;
 }
 
-// src/edge.ts
+// apps/worker/src/edge.ts
 async function runEdgeTick(env, postgres, invocationId) {
   const log = createLogger({ service: "reelsflow-worker-edge", invocation: invocationId }, (l) => console.log(l));
   const db = postgresJsDb(postgres(env.databaseUrl, { ...POSTGRES_JS_OPTIONS, max: 4 }));

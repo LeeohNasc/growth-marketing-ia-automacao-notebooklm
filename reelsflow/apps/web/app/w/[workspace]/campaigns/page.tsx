@@ -34,7 +34,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
     <div className="mx-auto grid max-w-6xl gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Campanhas</h1>
+          <h1 className="text-page-title">Campanhas</h1>
           <p className="text-sm text-muted-foreground">Cada campanha distribui um conjunto de vídeos automaticamente.</p>
         </div>
         {can(role, "editContent") && (
@@ -52,7 +52,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
           <p className="text-sm text-muted-foreground">Crie uma campanha para gerar o calendário automaticamente.</p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de campanhas">
+        <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs" tabIndex={0} role="region" aria-label="Lista de campanhas">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>

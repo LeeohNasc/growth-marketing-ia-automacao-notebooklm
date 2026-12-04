@@ -15,7 +15,7 @@ export default async function EditTemplatePage({ params }: { params: Promise<{ w
   if (!template) notFound();
   return (
     <div className="mx-auto grid max-w-3xl gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Editar modelo</h1>
+      <h1 className="text-page-title">Editar modelo</h1>
       <p className="-mt-4 text-sm text-muted-foreground">Alterações não mudam campanhas já criadas (elas guardam uma cópia da configuração).</p>
       <Card>
         <CardContent className="pt-5">
