@@ -10,6 +10,8 @@ Escopo aprovado:
 
 Base: a auditoria em [AUDITORIA_STUDIO.md](AUDITORIA_STUDIO.md).
 
+**Homologação:** [HOMOLOGACAO_FASE1.md](HOMOLOGACAO_FASE1.md) — funcionalidade aprovada com ressalvas; liberação em produção bloqueada até backup e migrations.
+
 ## O que foi entregue
 
 | Recurso | Situação | Como funciona |
@@ -101,8 +103,9 @@ Capturas em [evidencias/](evidencias/).
 1. **Música só a partir de vídeo.** A Biblioteca aceita apenas MP4, MOV e WebM (restrição na tabela `media_assets` e no bucket). Aceitar MP3/M4A exige:
    - uma migration que altera uma restrição existente;
    - ajuste no worker (análise e miniatura de um arquivo sem vídeo).
-   É uma mudança de backend e fica para uma decisão à parte.
-2. **A aba precisa ficar aberta durante a exportação** (render no navegador, decisão já tomada). Vídeos longos em 1080p levam tempo proporcional ao computador.
+   É uma mudança de backend e fica para uma decisão à parte. Preparada como entrega separada no PR #30 (migration 28), não aplicada.
+2. **A aba precisa ficar aberta durante a exportação** (render no navegador, decisão já tomada). Vídeos longos em 1080p levam tempo proporcional ao computador. Se a aba fechar, o navegador avisa; depois de 1 h o projeto volta como "Exportação interrompida" e pode ser exportado de novo.
+2a. **Limite de 50 MB por arquivo exportado.** O editor estima o tamanho e bloqueia antes de renderizar (ex.: 3 min em 1080p não cabem; em 720p, sim).
 3. **Memória.** Todas as origens do projeto ficam carregadas no navegador. O limite atual é 50 MB por arquivo e 60 clipes; não foi medido com dezenas de origens grandes.
 4. **Prévia × arquivo.** A prévia usa os elementos `<video>` do navegador, sincronizados a cada quadro (tolerância de 0,3 s). Pode haver pequenos atrasos na troca de clipe. O arquivo final é exato por quadro.
 5. **Desfazer/refazer** vale só durante a sessão. Ao reabrir o projeto, o histórico começa vazio (a edição em si fica salva).
