@@ -65,22 +65,62 @@ Todo selo de status leva ponto + texto (`JobStatusBadge`); a cor nunca é o úni
 | Studio (Tela Dividida) | **Prévia dominante**: coluna flexível com palco escuro; controles em painel lateral fixo de 420 px. O palco usa os tokens escuros só nele; o resto da tela respeita o tema escolhido |
 | Resultados | Barras "Por conta" com container query: em coluna estreita (1024 px) conta e barra empilham. Antes transbordavam 70 px |
 | Nova campanha | Linha de conta quebra em telas de 360 px (antes transbordava 3 px) |
+| Contas conectadas | No celular, ações (Pausar, menu) quebram para a linha de baixo; antes o nome virava "E…" e o @ sumia a 390 px |
+| Fila | Data e hora sem quebra dentro da célula (antes 4 linhas a 390 px) |
+| Marca | Favicon (`app/icon.svg`) na paleta Clean Premium; ainda usava obsidian/iris da Signature |
 | Landing | Tipografia Geist, capturas da interface real refeitas no tema claro, CTA final em Primary Soft, sem serifa/itálico decorativo |
 
-## 4. Validação
+## 4. Larguras de conteúdo (regra)
+Conteúdo sempre alinhado à esquerda, em 3 níveis (antes havia 6 valores e a borda direita "pulava" entre telas):
+
+| Nível | Classe | Telas |
+|---|---|---|
+| Formulário/leitura | `max-w-3xl` | avisos, conectar conta, novo/editar padrão |
+| Padrão | `max-w-5xl` | contas, assinatura, configurações, automações, nova campanha, editores, padrões, análise de vídeo |
+| Dados | `max-w-7xl` | Central de Comando, compositor, calendário, biblioteca, fila, publicadas, campanhas, resultados |
+
+O Studio e o Card Editorial não têm limite: ocupam a área toda.
+
+## 5. Validação (código final, commit desta entrega)
 | Verificação | Resultado |
 |---|---|
-| Contraste dos tokens | 62/62 |
-| Typecheck e lint | ok |
-| domain + connectors | 122 + 79 ok |
-| E2E web (desktop + celular) | 82 ok, 4 ignorados por design |
+| Tour 25 rotas × 360/390/768/1024/1440 × claro/escuro | **250/250**: HTTP 200, 0 rolagem horizontal, 0 erro JS, 0 violação axe ([log](clean-premium/tour-250.txt)) |
+| Contraste dos tokens (`scripts/ux/contraste.mjs`) | 62/62 |
+| Typecheck (`pnpm -r typecheck`) e lint (`pnpm -r lint`) | ok |
+| Unitários: domain + connectors + scripts | 122 + 79 + 3 ok |
 | E2E de renderização (Card Editorial, Tela Dividida, layout) | 39/39 |
 | `next build` | ok |
-| Tour 25 rotas × 360/390/768/1024/1440 × claro/escuro | ver PR |
+| E2E web (desktop + celular) | 82 ok, 4 ignorados por design (API de cobrança, só no projeto desktop) |
 
-Capturas: `docs/ux-redesign/clean-premium/`.
+**Primeira rodada do tour** (antes das correções): 246/250. Falhas: nova campanha a 360 px (3 px) e resultados a 1024 px (70 px), nos dois temas. Ambas foram corrigidas e o tour foi refeito por completo.
 
-## 5. Pendências reais (não feito)
+Os testes rodam contra Supabase **local** com dados fictícios. Nada foi executado no banco de produção.
+
+## 6. Evidências
+`docs/ux-redesign/clean-premium/` contém 58 capturas reais (webp):
+- 13 telas × 1440/390 × claro/escuro: landing, login, Central de Comando, compositor, calendário, biblioteca, campanhas, fila, resultados, contas, Studio, assinatura, configurações.
+- 6 modais: paleta de comandos, confirmação destrutiva (aberta e cancelada; nada foi desconectado), menu do celular.
+
+## 7. Auditoria visual e checklist de UX/UI
+| Item | Situação | Observação |
+|---|---|---|
+| Tipografia: Geist Sans na interface, Geist Mono só em dados técnicos | ✅ | Restou 11 px só em `kbd` de atalho (Esc, Ctrl K); trechos do Studio subiram para 12 px |
+| Escala de títulos (página 28, seção 20, card 16) | ✅ | Via utilitários; títulos de página e `CardTitle` padronizados |
+| Cores só por token | ✅ com exceção declarada | Exceções intencionais: canvas de prévia do Studio e área de mídia preta da prévia de post (simulam o vídeo) |
+| Estado nunca só por cor | ✅ | Selos com ponto + texto; barras de limite com texto "limite atingido" |
+| Processando ≠ falha | ✅ | processing índigo; erro vermelho; textos distintos |
+| Alinhamento e larguras | ✅ | 3 níveis, alinhado à esquerda |
+| Espaçamento | ✅ parcial | Cards e seções consistentes; não houve medição sistemática de ritmo vertical em todas as telas |
+| Navegação | ✅ | Item ativo em Primary Soft + marcador; menu do celular igual ao desktop; paleta Ctrl/⌘ K |
+| Formulários | ✅ | Borda de campo ≥ 3:1 (`--input`); rótulos visíveis; um botão primário por formulário |
+| Tabelas | ✅ parcial | Fila e campanhas rolam dentro do próprio contêiner no celular (sem rolagem da página); não há versão em cartões para celular |
+| Modais | ✅ | Confirmação destrutiva com foco inicial em "Cancelar" e ação em vermelho com texto |
+| Studio | ✅ parcial | Prévia dominante com palco escuro; sem timeline (ver pendências) |
+| Responsivo 360–1440 | ✅ | 250/250 |
+| Tema claro e escuro | ✅ | Claro é o padrão; escolha persiste |
+| WCAG 2.2 AA | ⚠️ não declarado | axe 0 é necessário, não suficiente; falta teste manual (ver pendências) |
+
+## 8. Pendências reais (não feito)
 1. **Revisão individual profunda não cobriu todas as 15 áreas.** Revisadas com mudança estrutural: Central de Comando, calendário, biblioteca, Studio, landing, navegação. As demais (login/cadastro, onboarding, compositor, campanhas, fila, resultados, contas, assinatura, configurações) receberam tokens, tipografia e estados, e passaram pelo tour, mas sem redesenho de hierarquia.
 2. **Studio:** sem timeline multipista, legendas automáticas, edição em lote ou marca d'água, e por isso sem controles para eles. A página não ocupa a altura total da janela (o palco rola com a página).
 3. **Card Editorial:** não recebeu o palco escuro (o layout tem testes de proporção próprios; mudar exige revisão dedicada).
@@ -88,3 +128,5 @@ Capturas: `docs/ux-redesign/clean-premium/`.
 5. **Componentes:** Combobox genérico, Progress genérico e Upload unificado não foram criados; não há página-vitrine do design system.
 6. **Acessibilidade:** o axe automatizado não equivale a conformidade WCAG 2.2 AA. Falta teste com leitor de tela (NVDA/VoiceOver) e revisão manual de teclado em todos os fluxos.
 7. **Comercial:** preços, aprovação da Meta e plano da Zernio continuam pendentes. **Não está pronto comercialmente.**
+8. **Tabelas no celular:** fila e campanhas rolam horizontalmente dentro do contêiner; uma versão em cartões seria mais legível.
+9. **Sem prévia publicada:** esta branch não foi enviada à Vercel. A prévia da Vercel usa o Supabase de produção (sem as migrations 19–26), então não serve para validar este redesign com dados reais.
