@@ -1,0 +1,90 @@
+# CriaFlow Clean Premium
+
+Branch `claude/criaflow-clean-premium`, sobre `claude/criaflow-signature` (#26), que por sua vez está sobre `claude/criaflow-ux-redesign` (#25).
+Só interface e testes. **Nenhuma migration, segredo, Stripe, Zernio, contrato de API ou dado de produção foi alterado.**
+
+**Esta direção substitui a paleta Signature** (Obsidian/Iris/Champagne + serifa) do #26. Do #26 ficam a estrutura (Central de Comando, paleta de comandos, landing em seções, harness de testes corrigido); a identidade visual é a desta especificação.
+
+## 1. Tokens (`apps/web/app/globals.css`)
+
+### Claro (padrão)
+| Token | Valor | Observação |
+|---|---|---|
+| `--primary` | `#2563EB` | botões, links, seleção (5,17:1 com texto branco) |
+| `--primary-soft` | `#EFF6FF` | item ativo da navegação, destaques |
+| `--background` | `#F8FAFC` | |
+| `--card` (Surface) | `#FFFFFF` | |
+| `--foreground` | `#111827` | |
+| `--muted-foreground` | **`#606F85`** (ajuste) | `#64748B` dá 4,34:1 sobre `#F1F5F9` e 4,37:1 sobre Primary Soft, abaixo de AA |
+| `--border` | `#E2E8F0` | divisórias (decorativas) |
+| `--input` | `#8592A6` (novo) | borda de campos ≥ 3:1 (WCAG 1.4.11) |
+| `--ai` | `#7C3AED` | só para recursos de IA |
+
+### Escuro
+| Token | Valor | Observação |
+|---|---|---|
+| `--background` | `#0B1120` | |
+| `--card` | `#111827` | |
+| `--popover`/`--muted` (Surface Elevated) | `#1E293B` | |
+| `--border` | `#334155` | |
+| `--foreground` | `#F8FAFC` | |
+| `--muted-foreground` | `#94A3B8` | |
+| `--primary` | `#3B82F6` | **texto do botão primário escuro (`#0B1120`)**: branco sobre `#3B82F6` dá 3,68:1 e reprova AA |
+| `--ai` | `#A78BFA` | |
+
+### Estados semânticos (claro / escuro)
+| Estado | Claro | Escuro | Uso |
+|---|---|---|---|
+| success | `#166534` | `#4ADE80` | publicado, conectado |
+| warning | `#92400E` | `#FBBF24` | requer revisão, reconexão |
+| error (`destructive`) | `#B91C1C` | `#F87171` | falha |
+| info | `#075985` | `#38BDF8` | avisos neutros |
+| pending | `#475569` | `#CBD5E1` | agendado, rascunho |
+| processing | `#4338CA` | `#A5B4FC` | em andamento: **índigo**, distinto de erro e da ação primária |
+| disabled | `#94A3B8` | `#64748B` | |
+
+Todo selo de status leva ponto + texto (`JobStatusBadge`); a cor nunca é o único sinal.
+`node scripts/ux/contraste.mjs` verifica 62 pares (texto ≥ 4,5:1, inclusive sobre o fundo tingido de 12% dos selos e alertas; foco, campos e gráficos ≥ 3:1): **62/62**.
+
+**Por que os tons claros ficaram mais escuros que os usuais (`#15803D`, `#B45309`, `#DC2626`…):** o tour com axe reprovou selos e alertas tingidos no tema claro (4,0 a 4,27:1). Os valores acima passam sobre o fundo tingido.
+
+## 2. Tipografia
+- **Geist Sans** (interface) e **Geist Mono** (horários, durações, dimensões, IDs). Ambas OFL, auto-hospedadas (`public/fonts`, licença em `LICENSE-geist.txt`).
+- Geist Mono só via utilitário `text-tech`, aplicado em 19 pontos: horários da fila, calendário, agenda, histórico, campanhas; durações e dimensões da biblioteca; tempos dos editores.
+- Escala: `text-page-title` 28/600 · `text-section-title` 20/600 · `text-card-title` 16/600 (`CardTitle`) · corpo 14–16 · `text-caption` 13 · `text-eyebrow` 12 · `text-metric` 28 tabular · `text-display`/`text-headline` só na landing.
+- A **Inter** continua em `public/fonts` exclusivamente para o renderizador do Card Editorial: trocar mudaria os JPEG/MP4 finais já publicados.
+
+## 3. Mudanças por tela
+| Tela | Mudança |
+|---|---|
+| Global | Tema **claro como padrão** (escuro e "do sistema" continuam escolhíveis e persistem). Conteúdo alinhado à esquerda em todas as páginas (antes cada página centralizava com largura diferente e a borda esquerda "pulava"). Item ativo da navegação em Primary Soft. Botão outline com borda mais leve. |
+| Central de Comando | Título 28 px sem serifa, data em legenda, horários em Geist Mono |
+| Fila, histórico, campanhas | Horários e datas em Geist Mono; status "agendado" = pending, "em andamento" = processing |
+| Calendário | Barra reorganizada: navegação + mês + visualização numa linha; filtros (agrupados) na seguinte. Antes os filtros ficavam soltos com vão |
+| Biblioteca | "Nova coleção" e "Selecionar todos da página" numa única linha de ações (antes eram duas linhas órfãs) |
+| Studio (Tela Dividida) | **Prévia dominante**: coluna flexível com palco escuro; controles em painel lateral fixo de 420 px. O palco usa os tokens escuros só nele; o resto da tela respeita o tema escolhido |
+| Resultados | Barras "Por conta" com container query: em coluna estreita (1024 px) conta e barra empilham. Antes transbordavam 70 px |
+| Nova campanha | Linha de conta quebra em telas de 360 px (antes transbordava 3 px) |
+| Landing | Tipografia Geist, capturas da interface real refeitas no tema claro, CTA final em Primary Soft, sem serifa/itálico decorativo |
+
+## 4. Validação
+| Verificação | Resultado |
+|---|---|
+| Contraste dos tokens | 62/62 |
+| Typecheck e lint | ok |
+| domain + connectors | 122 + 79 ok |
+| E2E web (desktop + celular) | 82 ok, 4 ignorados por design |
+| E2E de renderização (Card Editorial, Tela Dividida, layout) | 39/39 |
+| `next build` | ok |
+| Tour 25 rotas × 360/390/768/1024/1440 × claro/escuro | ver PR |
+
+Capturas: `docs/ux-redesign/clean-premium/`.
+
+## 5. Pendências reais (não feito)
+1. **Revisão individual profunda não cobriu todas as 15 áreas.** Revisadas com mudança estrutural: Central de Comando, calendário, biblioteca, Studio, landing, navegação. As demais (login/cadastro, onboarding, compositor, campanhas, fila, resultados, contas, assinatura, configurações) receberam tokens, tipografia e estados, e passaram pelo tour, mas sem redesenho de hierarquia.
+2. **Studio:** sem timeline multipista, legendas automáticas, edição em lote ou marca d'água, e por isso sem controles para eles. A página não ocupa a altura total da janela (o palco rola com a página).
+3. **Card Editorial:** não recebeu o palco escuro (o layout tem testes de proporção próprios; mudar exige revisão dedicada).
+4. **Resultados:** os dois blocos de 4 métricas ("no período" e "acumulado") ainda se parecem demais e confundem; não há comparação de períodos.
+5. **Componentes:** Combobox genérico, Progress genérico e Upload unificado não foram criados; não há página-vitrine do design system.
+6. **Acessibilidade:** o axe automatizado não equivale a conformidade WCAG 2.2 AA. Falta teste com leitor de tela (NVDA/VoiceOver) e revisão manual de teclado em todos os fluxos.
+7. **Comercial:** preços, aprovação da Meta e plano da Zernio continuam pendentes. **Não está pronto comercialmente.**

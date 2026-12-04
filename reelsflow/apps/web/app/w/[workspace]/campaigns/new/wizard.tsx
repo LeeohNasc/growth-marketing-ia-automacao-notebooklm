@@ -92,7 +92,7 @@ export function CampaignWizard(props: {
               <ul className="grid gap-2">
                 {props.accounts.map((a) => (
                   <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm">
-                    <label className="flex flex-1 items-center gap-2">
+                    <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                       <input type="checkbox" name="accounts" value={a.id} className="size-4 accent-[var(--primary)]" />
                       {a.display_name}
                       {a.username && <span className="text-muted-foreground">@{a.username}</span>}

@@ -13,7 +13,7 @@ export const ratio = (a, b) => {
 const T = {
   // CriaFlow Clean Premium. Valores da especificação; ajustes marcados com (ajuste) quando a especificação reprova AA.
   light: { bg: "#f8fafc", card: "#ffffff", s2: "#f1f5f9", fg: "#111827", muted: "#606f85", primary: "#2563eb", pfg: "#ffffff", ontint: "#1d4ed8", tint: "#eff6ff",
-    destr: "#dc2626", success: "#15803d", warning: "#b45309", info: "#0369a1", pending: "#475569", processing: "#4f46e5", ai: "#7c3aed", disabled: "#94a3b8",
+    destr: "#b91c1c", success: "#166534", warning: "#92400e", info: "#075985", pending: "#475569", processing: "#4338ca", ai: "#7c3aed", disabled: "#94a3b8",
     border: "#e2e8f0", input: "#8592a6", ring: "#2563eb", chart1: "#2563eb", chart2: "#0d9488", chart3: "#7c3aed" },
   dark: { bg: "#0b1120", card: "#111827", s2: "#1e293b", fg: "#f8fafc", muted: "#94a3b8", primary: "#3b82f6", pfg: "#0b1120", ontint: "#60a5fa", tint: "#172554",
     destr: "#f87171", success: "#4ade80", warning: "#fbbf24", info: "#38bdf8", pending: "#cbd5e1", processing: "#a5b4fc", ai: "#a78bfa", disabled: "#64748b",
@@ -26,6 +26,10 @@ const checks = [
   ["destr", "card", 4.5], ["success", "card", 4.5], ["warning", "card", 4.5], ["info", "card", 4.5], 
   ["ring", "bg", 3], ["ring", "card", 3], ["input", "card", 3], ["muted", "tint", 4.5], ["chart1", "card", 3], ["chart2", "card", 3], ["chart3", "card", 3],
 ];
+// Selos e alertas: texto da cor sobre o próprio fundo tingido (12% sobre o fundo da página).
+const mix = (c, p, base) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * p + parseInt(base.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, "0")).join("");
+for (const v of Object.values(T)) for (const k of ["destr", "success", "warning", "info", "processing"]) v[k + "Tint"] = mix(v[k], 0.12, v.bg);
+for (const k of ["destr", "success", "warning", "info", "processing"]) checks.push([k, k + "Tint", 4.5]);
 let fail = 0;
 for (const [t, v] of Object.entries(T)) {
   for (const [a, b, min] of checks) {

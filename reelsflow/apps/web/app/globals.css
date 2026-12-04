@@ -25,6 +25,7 @@
   /* ===== CriaFlow Clean Premium · tema claro (padrão) =====
      Valores da especificação. Ajustes para WCAG 2.2 AA (verificados em scripts/ux/contraste.mjs):
      - texto secundário #64748B → #606F85: o original dá 4,34:1 sobre superfícies suaves (#F1F5F9);
+     - estados semânticos um tom mais escuros que o usual: também precisam de 4,5:1 sobre o próprio fundo tingido (selos e alertas a 10–12%);
      - borda de campo (--input) própria, ≥ 3:1 (WCAG 1.4.11); a borda de divisão segue #E2E8F0 (decorativa). */
   --background: #f8fafc;
   --foreground: #111827;
@@ -46,13 +47,13 @@
   --ai: #7c3aed;
   --ai-soft: #f5f3ff;
   /* Semânticas: cada estado tem cor E ícone/rótulo próprios (nunca só cor). */
-  --destructive: #dc2626;
+  --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
-  --success: #15803d;
-  --warning: #b45309;
-  --info: #0369a1;
+  --success: #166534;
+  --warning: #92400e;
+  --info: #075985;
   --pending: #475569;
-  --processing: #4f46e5; /* índigo: não se confunde com erro nem com a ação primária */
+  --processing: #4338ca; /* índigo: não se confunde com erro nem com a ação primária */
   --disabled: #94a3b8;
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
