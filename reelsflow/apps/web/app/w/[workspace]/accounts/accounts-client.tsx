@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/action-state";
-import { createSimulatedAccountAction, deleteAccountAction, disconnectAccountAction, updateAccountAction } from "./actions";
+import { createSimulatedAccountAction, deleteAccountAction, disconnectAccountAction, startZernioConnectAction, updateAccountAction } from "./actions";
 import { useConfirm } from "@/components/ui/confirm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { MoreHorizontal, Trash2, Unplug } from "lucide-react";
@@ -57,7 +57,7 @@ const PLATFORM_NAME: Record<string, string> = { instagram: "Instagram", facebook
 
 const dateFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
 
-export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { slug: string; acc: Acc; canManage: boolean; metaEnabled: boolean; igEnabled: boolean }) {
+export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled, zernioEnabled }: { slug: string; acc: Acc; canManage: boolean; metaEnabled: boolean; igEnabled: boolean; zernioEnabled: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const ask = useConfirm();
@@ -69,8 +69,9 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
       router.refresh();
     });
   const missing = acc.capabilities.filter((c) => !c.granted);
-  const canReconnect =
-    acc.provider === "native" && (acc.status !== "active" || missing.length > 0) && (acc.platform === "instagram" ? igEnabled : metaEnabled);
+  const expired = acc.token_expires_at !== null && Date.parse(acc.token_expires_at) <= Date.now();
+  const needsReconnect = acc.status !== "active" || missing.length > 0 || expired;
+  const canReconnect = acc.provider === "native" && needsReconnect && (acc.platform === "instagram" ? igEnabled : acc.platform === "facebook" && metaEnabled);
   return (
     <li className="grid gap-3 px-4 py-4 text-sm">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -91,12 +92,13 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant={acc.platform === "mock" ? "warning" : "outline"}>{PLATFORM_NAME[acc.platform] ?? acc.platform}</Badge>
-              {acc.status === "active" && !acc.paused && acc.platform !== "mock" && (
+              {acc.status === "active" && !expired && !acc.paused && acc.platform !== "mock" && (
                 <Badge variant="success" dot>
                   Conectada
                 </Badge>
               )}
-              {acc.status === "needs_reauth" && (
+              {expired && acc.status !== "disconnected" && <Badge variant="destructive">Autorização expirada</Badge>}
+              {!expired && acc.status === "needs_reauth" && (
                 <Badge variant="destructive" dot>
                   Requer reconexão
                 </Badge>
@@ -112,6 +114,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
+            {acc.provider === "zernio" && zernioEnabled && needsReconnect && <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => startZernioConnectAction(slug, acc.platform))}>Reconectar</Button>}
             {canReconnect && (
               <Button asChild size="sm">
                 <a href={acc.platform === "instagram" ? `/api/oauth/instagram/start?w=${slug}` : `/api/oauth/meta/start?w=${slug}&rerequest=1`}>Reconectar</a>
@@ -160,22 +163,23 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled }: { s
           </TechDetails>
         </div>
       )}
-      {acc.provider === "native" && acc.platform === "instagram" && acc.token_expires_at && acc.status === "active" && (
+      {acc.provider === "native" && acc.platform === "instagram" && acc.token_expires_at && !expired && acc.status === "active" && (
         <p className="text-xs text-muted-foreground">
           Autorização válida até {dateFmt.format(new Date(acc.token_expires_at))} · renovada automaticamente antes de vencer.
         </p>
       )}
       {missing.length > 0 && (
         <p className="text-xs text-destructive">
-          Permissões que faltam: {missing.map((c) => c.capability).join(", ")}. Reconecte a conta e aceite todas as permissões pedidas.
+          Reconecte a conta e aceite as permissões pedidas.
         </p>
       )}
 
       {canManage && (
         <details className="group text-sm">
           <summary className="w-fit cursor-pointer rounded text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Ajustes de publicação
+            Detalhes e ajustes de publicação
           </summary>
+          {missing.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Permissões pendentes: {missing.map((c) => c.capability).join(", ")}</p>}
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <div className="grid gap-1">
               <Label htmlFor={`sp-${acc.id}`} className="text-xs text-muted-foreground">
