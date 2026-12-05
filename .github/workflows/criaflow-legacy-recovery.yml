@@ -36,3 +36,7 @@ jobs:
           done
           test "$last" = 20261204000027_studio_projects.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/recovery/legacy-subscription-fixture.sql
+      - name: Ensaiar remapeamento de histórico e atualização
+        run: |
+          createdb criaflow_history_rehearsal
+          PGDATABASE=criaflow_history_rehearsal node supabase/recovery/rehearse-legacy-history.mjs
