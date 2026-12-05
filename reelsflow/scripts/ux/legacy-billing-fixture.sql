@@ -1,16 +1,17 @@
 \set ON_ERROR_STOP on
 begin;
 -- DDL das duas tabelas da migration 12 do commit c8b7c3b, com nomes temporários.
+-- FKs para tabelas permanentes ficam no destino: PostgreSQL as proíbe em tabelas temporárias.
 create temp table legacy_billing_checkout_sessions (
   id                uuid primary key default gen_random_uuid(),
-  workspace_id      uuid not null references public.workspaces (id) on delete cascade,
+  workspace_id      uuid not null,
   plan              text not null,
   billing_interval  text not null check (billing_interval in ('month', 'year')),
   stripe_price_id   text not null,
   stripe_session_id text unique,
   url               text,
   status            text not null default 'creating' check (status in ('creating', 'open', 'completed', 'expired', 'failed')),
-  created_by        uuid references auth.users (id) on delete set null,
+  created_by        uuid,
   created_at        timestamptz not null default now(),
   expires_at        timestamptz not null default now() + interval '35 minutes'
 );
@@ -20,7 +21,7 @@ create temp table legacy_billing_events (
   type         text not null,
   stripe_created timestamptz not null,
   livemode     boolean not null,
-  workspace_id uuid references public.workspaces (id) on delete set null,
+  workspace_id uuid,
   object_id    text,                           -- sub_/cs_/in_ para diagnóstico (sem dados de cartão)
   status       text not null default 'processing' check (status in ('processing', 'processed', 'ignored', 'failed')),
   attempts     integer not null default 1,
