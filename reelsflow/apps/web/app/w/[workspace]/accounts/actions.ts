@@ -89,16 +89,15 @@ export async function disconnectAccountAction(slug: string, accountId: string) {
 const zernioSelfConnect = () => process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
 const ZERNIO_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube"] as const;
 
-export async function startZernioConnectAction(slug: string, platform: string): Promise<{ ok: false; message: string } | never> {
+export async function startZernioConnectAction(slug: string, platform: string, reconnectId?: string): Promise<{ ok: false; message: string } | never> {
   if (!zernioSelfConnect()) return { ok: false, message: "A conexão direta ainda não está disponível." };
   if (!(ZERNIO_PLATFORMS as readonly string[]).includes(platform)) return { ok: false, message: "Rede não suportada." };
   const { workspace } = await requireWorkspace(slug);
   const supabase = await createClient();
-  const { data, error } = await supabase.functions.invoke<{ authUrl?: string }>("zernio-connect", { body: { action: "start", workspace_id: workspace.id, platform } });
+  const { data, error } = await supabase.functions.invoke<{ authUrl?: string }>("zernio-connect", { body: { action: "start", workspace_id: workspace.id, platform, reconnect_id: reconnectId } });
   const url = data?.authUrl;
   if (error || !url) {
-    const status = (error as { context?: { status?: number } } | null)?.context?.status;
-    return { ok: false, message: status === 403 ? "Só administradores podem conectar contas." : "Não foi possível iniciar a conexão. Tente de novo em instantes." };
+    return { ok: false, message: await describeZernioError(error, "Não foi possível iniciar a conexão. Tente de novo em instantes.") };
   }
   let parsed: URL;
   try {
@@ -110,17 +109,33 @@ export async function startZernioConnectAction(slug: string, platform: string): 
   redirect(parsed.toString());
 }
 
-export async function finalizeZernioConnectAction(slug: string): Promise<{ ok: boolean; message: string }> {
+export async function finalizeZernioConnectAction(slug: string, attempt?: string, accountId?: string, canceled = false): Promise<{ ok: boolean; message: string }> {
   if (!zernioSelfConnect()) return { ok: false, message: "A conexão direta ainda não está disponível." };
   const { workspace } = await requireWorkspace(slug);
   const supabase = await createClient();
-  const { data, error } = await supabase.functions.invoke<{ linked?: Array<{ platform: string; username: string }>; failed?: Array<{ reason: string }> }>("zernio-connect", {
-    body: { action: "finalize", workspace_id: workspace.id },
+  const { data, error } = await supabase.functions.invoke<{ linked?: Array<{ platform: string; username: string }> }>("zernio-connect", {
+    body: { action: "finalize", workspace_id: workspace.id, attempt, account_id: accountId, canceled },
   });
-  if (error || !data) return { ok: false, message: "Não foi possível confirmar a conexão. Atualize a página para tentar de novo." };
+  if (error || !data) return { ok: false, message: await describeZernioError(error, "Não foi possível confirmar a conexão. Tente novamente.") };
+  if (canceled) return { ok: false, message: "A autorização foi cancelada na rede social." };
   revalidatePath(`/w/${slug}/accounts`);
-  const n = data.linked?.length ?? 0;
-  const limit = (data.failed ?? []).some((f) => f.reason === "plan_limit");
-  if (limit) return { ok: n > 0, message: `${n ? `${n} conta(s) conectada(s). ` : ""}Alguma conta passou do limite do seu plano e não foi conectada.` };
-  return n ? { ok: true, message: `${n === 1 ? "1 conta conectada" : `${n} contas conectadas`}: ${data.linked!.map((l) => (l.username ? `@${l.username}` : l.platform)).join(", ")}.` } : { ok: false, message: "Nenhuma conta nova foi autorizada." };
+  const linked = data.linked?.[0];
+  return linked
+    ? { ok: true, message: linked.username ? `Conta conectada: @${linked.username}.` : "Conta conectada." }
+    : { ok: false, message: "Nenhuma conta nova foi autorizada." };
+}
+
+async function describeZernioError(error: unknown, fallback: string) {
+  const context = (error as { context?: Response } | null)?.context;
+  if (!context || typeof context.json !== "function") return fallback;
+  const body = await context.json().catch(() => null) as { error?: string } | null;
+  switch (body?.error) {
+    case "forbidden": return "Só administradores podem conectar contas.";
+    case "plan_limit": return "O plano deste workspace não permite mais contas.";
+    case "invalid_attempt": return "A tentativa expirou ou já foi concluída. Inicie uma nova conexão.";
+    case "connection_in_progress": return "Já existe uma conexão em andamento. Conclua ou aguarde a tentativa expirar.";
+    case "account_conflict": return "A conta já está conectada ou não corresponde à conta escolhida.";
+    case "legacy_identity_unverified": return "Não foi possível confirmar uma conta existente. Tente novamente mais tarde.";
+    default: return fallback;
+  }
 }

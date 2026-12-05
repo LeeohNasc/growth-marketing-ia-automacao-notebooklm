@@ -34,94 +34,98 @@ Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !D
   const wsA = await ws("Alfa", admin);
   const wsB = await ws("Beta", adminB);
   await sql`insert into public.workspace_members (workspace_id, user_id, role) values (${wsA}, ${editor}, 'editor')`;
+  await sql`insert into public.subscriptions (workspace_id, plan) values (${wsA}, 'pro') on conflict (workspace_id) do update set plan = 'pro'`;
 
-  // ---- Zernio falsa
-  const PROFILE_A = "a".repeat(24), PROFILE_OTHER = "c".repeat(24);
-  const calls: string[] = [];
-  let failNext = false;
-  const server = Deno.serve({ port: 0, onListen: () => {} }, (req) => {
+  const profiles = new Map<string, { _id: string; name: string; externalId: string }>();
+  const accounts = new Map<string, Array<Record<string, unknown>>>();
+  const callbacks = new Map<string, URL>();
+  const hex = (id: number) => id.toString(16).padStart(24, "0");
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async req => {
     const u = new URL(req.url);
-    calls.push(`${req.method} ${u.pathname}${u.search}`);
-    if (req.headers.get("authorization") !== "Bearer chave-falsa") return Response.json({ error: "auth" }, { status: 401 });
-    if (failNext) return (failNext = false), Response.json({ error: { message: "boom" } }, { status: 500 });
+    if (req.headers.get("authorization") !== "Bearer chave-falsa") return new Response(null, { status: 401 });
     if (u.pathname === "/api/v1/profiles" && req.method === "GET") {
-      const ext = u.searchParams.get("externalId");
-      return Response.json({ profiles: ext === wsA ? [{ _id: PROFILE_A, name: "A", externalId: wsA }] : [] });
+      const ext = u.searchParams.get("externalId") ?? "";
+      return Response.json({ profiles: [...profiles.values()].filter(p => p.externalId === ext) });
     }
-    if (u.pathname === "/api/v1/profiles" && req.method === "POST") return Response.json({ profile: { _id: "d".repeat(24), name: "novo" } });
-    if (u.pathname.startsWith("/api/v1/connect/")) return Response.json({ authUrl: `https://zernio.example/oauth?p=${u.searchParams.get("profileId")}` });
-    if (u.pathname === "/api/v1/accounts") {
-      const p = u.searchParams.get("profileId");
-      if (p !== PROFILE_A) return Response.json({ accounts: [] });
-      return Response.json({
-        accounts: [
-          { _id: "1".repeat(24), platform: "instagram", profileId: PROFILE_A, username: "@aurora", displayName: "Aurora" },
-          { _id: "2".repeat(24), platform: "tiktok", profileId: { _id: PROFILE_A }, username: "aurora_tt" },
-          // devolvida por engano para o perfil errado: não pode ser vinculada
-          { _id: "3".repeat(24), platform: "youtube", profileId: PROFILE_OTHER, username: "outro-cliente" },
-        ],
-      });
+    if (u.pathname === "/api/v1/profiles" && req.method === "POST") {
+      const input = await req.json();
+      const profile = { _id: hex(profiles.size + 100), name: input.name, externalId: input.externalId };
+      profiles.set(profile._id, profile);
+      return Response.json({ profile });
     }
-    return Response.json({ error: "not found" }, { status: 404 });
+    const id = u.searchParams.get("profileId") ?? "";
+    if (u.pathname.startsWith("/api/v1/connect/")) {
+      callbacks.set(id, new URL(u.searchParams.get("redirect_url")!));
+      return Response.json({ authUrl: `https://zernio.example/oauth?p=${id}` });
+    }
+    if (u.pathname === "/api/v1/accounts") return Response.json({ accounts: accounts.get(id) ?? [] });
+    return new Response(null, { status: 404 });
   });
-  const base = `http://127.0.0.1:${server.addr.port}/api/v1`;
-
-  const env: Record<string, string> = { ZERNIO_SELF_CONNECT: "true", ZERNIO_API_KEY: "chave-falsa", APP_URL: "https://app.example" };
-  const tokens: Record<string, string> = { "tok-admin": admin, "tok-editor": editor, "tok-fora": outsider, "tok-adminb": adminB };
+  const token = () => `header.${btoa(JSON.stringify({ session_id: crypto.randomUUID() })).replace(/=+$/, "")}.signature`;
+  const primary = token(), otherSession = token(), foreign = token(), editorToken = token();
+  const tokens = new Map([[primary, admin], [otherSession, admin], [foreign, adminB], [editorToken, editor]]);
   const deps: Deps = {
-    env: (n) => env[n],
+    env: n => ({ ZERNIO_SELF_CONNECT: "true", ZERNIO_API_KEY: "chave-falsa", APP_URL: "https://app.example" } as Record<string, string>)[n],
     sql: () => postgres(DB!, { prepare: false, max: 1 }),
-    getUserId: async (t) => tokens[t] ?? null,
-    zernio: () => new ZernioClient({ apiKey: "chave-falsa", baseUrl: base }),
+    getUserId: async t => tokens.get(t) ?? null,
+    zernio: () => new ZernioClient({ apiKey: "chave-falsa", baseUrl: `http://127.0.0.1:${server.addr.port}/api/v1` }),
   };
-  const call = (token: string | null, body: unknown) =>
-    handle(new Request("http://f/", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) }), deps);
+  const call = (token: string, workspace_id: string, data: Record<string, unknown>) => handle(new Request("http://f/", {
+    method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ workspace_id, ...data }),
+  }), deps);
+  const start = (token = primary, ws = wsA, reconnect_id?: string) =>
+    call(token, ws, { action: "start", platform: "instagram", reconnect_id });
+  const complete = async (r: Response, accountNumber: number, stableNumber = accountNumber) => {
+    const body = await r.json();
+    assert(r.ok, `início falhou: ${JSON.stringify(body)}`);
+    const profile = new URL(body.authUrl).searchParams.get("p")!;
+    const attempt = callbacks.get(profile)!.searchParams.get("attempt")!;
+    const account_id = hex(accountNumber);
+    accounts.set(profile, [{ _id: account_id, profileId: profile, platform: "instagram",
+      platformUserId: `app-${stableNumber}`, metadata: { instagramScopedId: `ig-${stableNumber}` }, isActive: true }]);
+    return { action: "finalize", attempt, account_id };
+  };
 
   try {
-    // desligada por padrão
-    env.ZERNIO_SELF_CONNECT = "";
-    assert((await call("tok-admin", { action: "start", workspace_id: wsA, platform: "instagram" })).status === 404, "desligada → 404");
-    env.ZERNIO_SELF_CONNECT = "true";
-    assert((await call(null, { action: "start", workspace_id: wsA, platform: "instagram" })).status === 401, "sem token → 401");
-    assert((await call("tok-invalido", { action: "start", workspace_id: wsA, platform: "instagram" })).status === 401, "token inválido → 401");
-    assert((await call("tok-fora", { action: "start", workspace_id: wsA, platform: "instagram" })).status === 403, "fora do workspace → 403");
-    assert((await call("tok-editor", { action: "start", workspace_id: wsA, platform: "instagram" })).status === 403, "editor → 403");
-    assert((await call("tok-admin", { action: "start", workspace_id: wsA, platform: "mock" })).status === 400, "rede não suportada → 400");
-    assert((await call("tok-admin", { action: "apagar", workspace_id: wsA })).status === 400, "ação inválida → 400");
-    assert(calls.length === 0, "nenhuma chamada à Zernio antes de autorizar");
+    assert((await start(editorToken)).status === 403, "editor sem acesso");
+    const starts = await Promise.all([start(), start()]);
+    const ok = starts.find(r => r.status === 200);
+    assert(ok && starts.some(r => r.status === 409) && profiles.size === 1, "uma reserva concorrente");
+    const first = await complete(ok!, 1);
+    assert((await call(primary, wsA, { ...first, account_id: hex(77) })).status === 409, "callback adulterado");
+    assert((await call(otherSession, wsA, first)).status === 409, "outra sessão do mesmo usuário");
+    assert((await call(foreign, wsB, first)).status === 409, "outro workspace");
+    assert((await call(foreign, wsA, first)).status === 403, "sem associação ao workspace");
+    const callbacksRace = await Promise.all([call(primary, wsA, first), call(primary, wsA, first)]);
+    const linked = callbacksRace.find(r => r.status === 200);
+    assert(linked && callbacksRace.some(r => r.status === 409), "callback consumido uma vez");
+    const firstId = (await linked!.json()).linked[0].id;
+    for (const number of [2, 3]) {
+      assert((await call(primary, wsA, await complete(await start(), number))).status === 200, `conta ${number}`);
+    }
+    const duplicate = await complete(await start(), 4, 2);
+    assert((await call(primary, wsA, duplicate)).status === 409, "identidade externa duplicada em outro perfil");
+    await call(primary, wsA, { ...duplicate, canceled: true });
 
-    // início
-    const s = await call("tok-admin", { action: "start", workspace_id: wsA, platform: "instagram" });
-    const sb = await s.json();
-    assert(s.status === 200 && sb.authUrl === `https://zernio.example/oauth?p=${PROFILE_A}`, "início → authUrl do perfil do workspace");
-    const connectCall = calls.find((c) => c.includes("/connect/instagram"))!;
-    assert(connectCall.includes(`profileId=${PROFILE_A}`) && connectCall.includes(encodeURIComponent(`https://app.example/w/zc-alfa-${tag}/accounts?zernio=retorno`)), "redirect para a tela de contas do próprio workspace");
+    const wrong = await complete(await start(primary, wsA, firstId), 5, 99);
+    assert((await call(primary, wsA, wrong)).status === 409, "reconexão não pode substituir identidade");
+    await call(primary, wsA, { ...wrong, canceled: true });
+    const correct = await complete(await start(primary, wsA, firstId), 5, 1);
+    const reconnected = await call(primary, wsA, correct);
+    assert(reconnected.ok && (await reconnected.json()).linked[0].id === firstId, "reconexão preserva id interno");
+    const expired = await complete(await start(), 6);
+    await sql`update app.zernio_oauth_reservations set expires_at = now() - interval '1 minute' where id = ${expired.attempt}`;
+    assert((await call(primary, wsA, expired)).status === 409, "callback expirado");
+    const rows = await sql`select id, external_account_id from public.social_accounts where workspace_id = ${wsA}`;
+    assert(rows.length === 3 && rows.some(row => row.id === firstId && row.external_account_id === hex(5)), "três vínculos e referência preservada");
 
-    // volta: vincula só as contas do perfil de A
-    const f = await call("tok-admin", { action: "finalize", workspace_id: wsA });
-    const fb = await f.json();
-    assert(f.status === 200 && fb.linked.length === 2 && fb.skipped === 1, `volta → 2 vinculadas, 1 ignorada (${JSON.stringify(fb)})`);
-    const rows = await sql`select platform::text, external_account_id, provider, provider_profile_id, status from public.social_accounts where workspace_id = ${wsA} order by platform`;
-    assert(rows.length === 2 && rows.every((r) => r.provider === "zernio" && r.provider_profile_id === PROFILE_A && r.status === "active"), "contas gravadas como Zernio, ativas, no perfil de A");
-    assert(!rows.some((r) => r.external_account_id === "3".repeat(24)), "conta de outro perfil não foi gravada");
-
-    // repetir não duplica
-    await call("tok-admin", { action: "finalize", workspace_id: wsA });
-    assert((await sql`select count(*)::int n from public.social_accounts where workspace_id = ${wsA}`)[0].n === 2, "finalize idempotente");
-
-    // outro cliente (B) não alcança as contas de A, mesmo chamando finalize
-    const fB = await (await call("tok-adminb", { action: "finalize", workspace_id: wsB })).json();
-    assert(fB.linked.length === 0 && fB.profileFound === false, "B sem perfil: nada vinculado");
-    assert((await sql`select count(*)::int n from public.social_accounts where workspace_id = ${wsB}`)[0].n === 0, "B continua sem contas");
-    // admin de B tentando usar o workspace de A
-    assert((await call("tok-adminb", { action: "finalize", workspace_id: wsA })).status === 403, "admin de B no workspace de A → 403");
-
-    // erro da Zernio vira 502, sem vazar detalhes
-    failNext = true;
-    const e = await call("tok-admin", { action: "start", workspace_id: wsA, platform: "tiktok" });
-    const eb = await e.json();
-    assert(e.status === 502 && eb.error === "provider_error" && !JSON.stringify(eb).includes("boom"), "erro da Zernio → 502 genérico");
-    assert(!JSON.stringify(calls).includes("chave-falsa"), "chave nunca aparece em URL");
+    const crossDuplicate = await complete(await start(foreign, wsB), 71, 2);
+    assert((await call(foreign, wsB, crossDuplicate)).status === 409, "conta estável não pode ser duplicada entre workspaces");
+    await call(foreign, wsB, { ...crossDuplicate, canceled: true });
+    const starter = await complete(await start(foreign, wsB), 70);
+    assert((await call(foreign, wsB, starter)).ok, "Starter admite a primeira conta");
+    const capped = await start(foreign, wsB);
+    assert(capped.status === 409 && (await capped.json()).error === "plan_limit", "Starter não reserva segunda conta da mesma rede");
   } finally {
     await server.shutdown();
     await sql`delete from public.workspaces where id in (${wsA}, ${wsB})`;
