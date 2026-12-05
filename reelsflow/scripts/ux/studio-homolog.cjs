@@ -284,10 +284,34 @@ const idOf = (url) => url.split("/").pop().split(/[?#]/)[0];
   await p.getByText("A exportação anterior foi interrompida.", { exact: false }).waitFor();
   await p.screenshot({ path: path.join(OUT, "split-interrompida-360.png") });
   await p.getByRole("checkbox", { name: /Confirmo que os dois vídeos/ }).check();
+  const competingTab = await p.context().newPage();
+  await competingTab.goto(splitUrl);
+  // Mantém a trava de uma aba concorrente até verificar a recusa na outra.
+  await competingTab.evaluate(async (id) => {
+    await new Promise((resolve, reject) => {
+      navigator.locks.request(`criaflow:split-render:${id}`, () =>
+        new Promise(() => resolve())
+      ).catch(reject);
+    });
+  }, splitId);
+  try {
+    const before = sql(`select render_started_at::text from public.split_projects where id='${splitId}'`);
+    await splitExport.click({ timeout: 30_000 });
+    await p.getByText("Este projeto já está sendo exportado em outra aba.", { exact: true }).waitFor();
+    check(sql(`select render_started_at::text from public.split_projects where id='${splitId}'`) === before, "A segunda aba não altera a tentativa em andamento");
+  } finally {
+    await competingTab.close();
+  }
   await splitExport.click({ timeout: 30_000 });
   await p.getByText("Vídeo gerado e salvo na Biblioteca", { exact: false }).waitFor({ timeout: 120_000 });
   check(await waitFor(() => sql(`select exists(select 1 from public.media_assets a join public.split_projects s on s.rendered_media_id=a.id join storage.objects o on o.bucket_id='media' and o.name=a.thumbnail_path where s.id='${splitId}' and a.status='ready')`) === "t", 60_000), "Tela Dividida reexportada: worker confirmou o MP4 e a miniatura no Storage");
   await p.screenshot({ path: path.join(OUT, "split-recuperada-360.png") });
+  const splitMediaId = sql(`select rendered_media_id from public.split_projects where id='${splitId}'`);
+  if (!/^[a-f0-9-]{36}$/.test(splitMediaId)) throw new Error("Exportação sem mídia vinculada");
+  await p.goto(`${APP}/w/${slug}/create/quick?media=${splitMediaId}`);
+  await p.waitForURL(/\/create\/quick\?media=/);
+  check((await p.locator("body").innerText()).includes("Tela dividida sem título"), "Composer seleciona o vídeo exportado pela Tela Dividida");
+  await p.screenshot({ path: path.join(OUT, "split-composer-360.png") });
 
   check(errors.length === 0, `sem erros de página (${errors.join(" | ")})`);
   fs.writeFileSync(path.join(OUT, "resultado.json"), JSON.stringify({ tExport, tReady, results }, null, 2));

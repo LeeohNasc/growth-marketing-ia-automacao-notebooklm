@@ -319,6 +319,20 @@ export function SplitEditor(props: Props) {
   // ------------------------------------------------------------ gerar vídeo final
   async function generate() {
     if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights) return;
+    if (!navigator.locks) return generateWithLock();
+    await navigator.locks.request(`criaflow:split-render:${props.project.id}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) {
+        if (!abortRef.current) {
+          setRender((current) => ({ ...current, phase: "error", message: "Este projeto já está sendo exportado em outra aba." }));
+        }
+        return;
+      }
+      await generateWithLock();
+    });
+  }
+
+  async function generateWithLock() {
+    if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights) return;
     setPlaying(false);
     const ac = new AbortController();
     abortRef.current = ac;

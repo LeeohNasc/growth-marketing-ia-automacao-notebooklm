@@ -2,7 +2,7 @@ name: CriaFlow · homologação descartável
 on:
   workflow_dispatch:
   push:
-    branches: [codex/criaflow-recovery-handoff]
+    branches: [codex/criaflow-recovery-handoff, codex/criaflow-v2-rc1]
     paths: [.github/workflows/criaflow-homolog.yml, 'reelsflow/scripts/ux/**']
 permissions:
   contents: read
