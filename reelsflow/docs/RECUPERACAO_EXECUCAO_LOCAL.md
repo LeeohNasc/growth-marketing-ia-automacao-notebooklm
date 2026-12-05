@@ -12,3 +12,27 @@ O workflow de homologação usa dados fictícios e publica apenas evidência sin
 6. Repetir para a segunda origem. Marcar como comprovada somente a origem que tiver dump, restauração de banco, cópia e leitura dos arquivos validadas. Uma execução com dados fictícios não altera esse estado.
 
 Referência primária: [Supabase Database Backups](https://supabase.com/docs/guides/platform/backups). O script do projeto restaura o banco; os arquivos transferidos exigem a verificação independente descrita acima.
+
+## Configuração no Windows e execução
+
+1. No PowerShell como administrador, execute `wsl --install -d Ubuntu`. Reinicie se solicitado. No Ubuntu, instale [Docker Engine](https://docs.docker.com/engine/install/ubuntu/), [PostgreSQL Client 17](https://www.postgresql.org/download/linux/ubuntu/), [Node.js 22](https://nodejs.org/en/download) e [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). Instale `age`, Git e utilitários com `sudo apt install age git ca-certificates curl`. Confirme que `docker info` funciona na sua conta.
+2. Clone a branch `codex/criaflow-v2-rc1` e entre em `reelsflow/`. Em volume privado criptografado, crie dois diretórios novos, separados, fora do clone. Use `umask 077`. Gere a identidade uma única vez com `age-keygen -o /caminho/privado/identidade.agekey` e guarde a chave privada em cofre separado. Defina `AGE_RECIPIENT` com o destinatário público.
+3. Para cada origem, configure `BACKUP_DIR` para seu diretório novo. No painel Supabase, use **Connect → Session pooler** e confirme o projeto. Injete a URL por prompt oculto: `read -r -s -p 'URL do banco: ' SOURCE_DB_URL; echo; export SOURCE_DB_URL`. Em **Storage → Configuration → S3**, copie endpoint e região. Configure `aws configure --profile criaflow-producao` ou `criaflow-homolog` e exporte `AWS_PROFILE` com o perfil correspondente. Prefira credencial restrita à leitura. Chaves S3 de projeto têm acesso amplo: mantenha-as no provedor seguro da estação e revogue após o uso. Exporte `S3_ENDPOINT` para a origem exata.
+4. Execute os comandos abaixo em Bash. Não use `set -x`. Aguarde o término e confira a prova de restauração do script antes de passar para o Storage.
+
+```bash
+set -euo pipefail
+umask 077
+export AWS_PAGER=''
+bash scripts/backup/backup-restore-verify.sh "$BACKUP_DIR/db"
+aws s3api list-objects-v2 --bucket media --endpoint-url "$S3_ENDPOINT" --output json > "$BACKUP_DIR/s3-before.json"
+aws s3 sync s3://media "$BACKUP_DIR/media" --endpoint-url "$S3_ENDPOINT" --only-show-errors
+aws s3 sync s3://media "$BACKUP_DIR/recheck" --endpoint-url "$S3_ENDPOINT" --only-show-errors
+aws s3api list-objects-v2 --bucket media --endpoint-url "$S3_ENDPOINT" --output json > "$BACKUP_DIR/s3-after.json"
+(cd "$BACKUP_DIR/media" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$BACKUP_DIR/media.sha256"
+(cd "$BACKUP_DIR/recheck" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$BACKUP_DIR/recheck.sha256"
+cmp "$BACKUP_DIR/media.sha256" "$BACKUP_DIR/recheck.sha256"
+```
+
+5. Compare os inventários normalizados por chave, tamanho e ETag e compare os tamanhos locais. Capture ContentType de origem por `head-object`. Em outro destino descartável local, com o banco restaurado e sem egress para Stripe/Zernio, restaure os arquivos com as chaves e MIME originais. Baixe novamente a partir do destino, compare SHA-256 e tamanhos e verifique as referências de mídia e uma leitura autenticada. O script de banco encerra seu stack; ele não prova o retorno dos binários.
+6. Empacote apenas banco, mídia, manifestos e evidências privadas. Exemplo: `tar -C "$BACKUP_DIR" -cf - db media media.sha256 s3-before.json s3-after.json | age -r "$AGE_RECIPIENT" -o "$BACKUP_DIR.tar.age"`. Inclua os metadados MIME e o relatório no pacote final. Confira a abertura com `age -d -i /caminho/privado/identidade.agekey "$BACKUP_DIR.tar.age" | tar -tf - > /dev/null` e gere `sha256sum "$BACKUP_DIR.tar.age"`. Envie somente o relatório agregado e o hash ao Work. Repita para a outra origem e limpe as variáveis com `unset SOURCE_DB_URL AWS_PROFILE S3_ENDPOINT`.
