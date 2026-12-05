@@ -47,3 +47,25 @@ Commit de código validado: `59bcce680912eb64470aee46c18d8bed86a73584`. O commit
 - [Ensaio de histórico aprovado](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47537997943): 13 versões antigas simuladas remapeadas, somente 19–27 executadas, conta fictícia preservada, rollback e reaplicação. As assinaturas, preços e rejeição de evento antigo/duplicação também passaram no ensaio. Foi usado schema-base equivalente do repositório e um ledger sintético; não foi certificado reparo do Supabase CLI nem transformação in-place da migration 12 de homologação.
 - A recuperação real permanece pendente. O verificador de duas cópias do Storage compara inventários, chaves, tamanhos e SHA-256. A comparação pode ser reutilizada após download do destino restaurado. A cópia de origem exige acesso de leitura e destino privado criptografado.
 - **Produção: NO-GO.** Aceitar preview, comprovar banco e Storage dos dois projetos, validar a transformação de homolog específica da 12 e o plano de histórico no clone, autorizar janela, aplicar 19–27 no histórico reconciliado e verificar Worker/agendador antes de promover frontend. PR #30 e migration 28 separados. Aplicar o rollback documentado se houver regressão.
+
+## Revisão independente · 05/12 — critérios de liberação
+
+- [x] CI sintético já aprovado no código 59bcce6; não repetir suíte integral sem mudança de código.
+- [x] Logs do run 47537997943 conferidos: checkout f708f9d88ad8005d348de2d65dca28dfee729a66, 13 versões remapeadas em ledger fictício, 19–27 aplicadas, registro preservado e rollback/reexecução. O PostgreSQL shim não agenda pg_cron/pg_net/vault; a prova não cobre o worker agendado real.
+- [x] Cadastro do segundo sandbox aberto no navegador; prazo de sessão de 40 minutos, sem persistência. Acessibilidade observada não garante disponibilidade futura. Aceite pelo proprietário e avaliação funcional adicional de ponta a ponta continuam pendentes; não prolongar nem recriar sem verificar quota.
+- [x] Verificador Node de Storage executado com fixture sintética: sucesso em cópia íntegra e falha esperada em alteração de conteúdo de mesmo tamanho e ETag. Não comprova backup real.
+- [x] PR #30 consultado: aberto, rascunho, não mesclado. Manter separado.
+- [ ] Executor privado autorizado, credenciais das duas origens e destino criptografado, conforme procedimento atualizado. Sem estes não executar dumps reais em runner público/sandbox de preview.
+- [ ] Clonar/reproduzir estrutura legada específica da homologação (migration 12, tabelas e funções de cobrança, catálogo, grants/RLS e histórico), povoar com fixtures representativas e demonstrar transformação sem perda, comparação de schema/ledger, reaplicação e rollback. O ensaio de produção sintética não encerra este item.
+- [ ] Provar restauração de banco e Storage de cada origem; guardar relatório agregado privado, checksums e evidência de leitura. Capturar também versões e configurações de infraestrutura e integrações, sem segredos no Git.
+
+### Ordem operacional após aprovação dos bloqueios
+
+1. Congelar candidato por SHA; conferir bases e escopo dos PRs #22–24 → #25–29 → #31; manter #30/28 fora. Registrar versão em execução, IDs dos deploys e worker anterior; verificar filas, tarefas atrasadas e saúde. Obter aprovação explícita da janela e plano de rollback.
+2. Capturar backup consistente recente e repetir validação; ensaiar plano histórico em clone comprovado. Não corrigir ledger por número ou timestamp sem equivalência demonstrada. Bloquear novos jobs/escritas conforme janela autorizada e reconciliar jobs já iniciados sem duplicar publicações.
+3. Aplicar somente migrations aprovadas e ausentes 19–27 na sequência, com verificações antes/depois. Interromper em qualquer erro ou mudança inesperada. Não aplicar 28.
+4. Atualizar Worker/Edge Functions compatíveis, conferir watchdog, agendador, filas, credenciais e métricas; migration 26 precede worker de métricas. Validar frontend candidato com backend isolado antes de promover. Publicação real somente com autorização específica.
+5. Promover frontend somente após Go explícito; observar erros, auth/RLS, uploads, render, miniaturas e Composer, sem disparar publicações ou cobranças reais durante smoke. Registrar resultado e versão.
+6. Se falhar: congelar avanço e novas tarefas, preservar logs e estado dos jobs; voltar frontend/worker apenas se compatíveis com schema vigente. Não reverter schema destrutivamente. Em corrupção/incompatibilidade, preservar origem e restaurar em destino separado e comparar; planejar reconciliação de escritas posteriores e retomada com aprovação. Não sobrescrever banco existente automaticamente.
+
+**Decisão permanece NO-GO para produção.** Nenhuma alteração dos bancos existentes, integração em main ou promoção autorizada por esta revisão.
