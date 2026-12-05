@@ -36,3 +36,18 @@ cmp "$BACKUP_DIR/media.sha256" "$BACKUP_DIR/recheck.sha256"
 
 5. Compare os inventários normalizados por chave, tamanho e ETag e compare os tamanhos locais. Capture ContentType de origem por `head-object`. Em outro destino descartável local, com o banco restaurado e sem egress para Stripe/Zernio, restaure os arquivos com as chaves e MIME originais. Baixe novamente a partir do destino, compare SHA-256 e tamanhos e verifique as referências de mídia e uma leitura autenticada. O script de banco encerra seu stack; ele não prova o retorno dos binários.
 6. Empacote apenas banco, mídia, manifestos e evidências privadas. Exemplo: `tar -C "$BACKUP_DIR" -cf - db media media.sha256 s3-before.json s3-after.json | age -r "$AGE_RECIPIENT" -o "$BACKUP_DIR.tar.age"`. Inclua os metadados MIME e o relatório no pacote final. Confira a abertura com `age -d -i /caminho/privado/identidade.agekey "$BACKUP_DIR.tar.age" | tar -tf - > /dev/null` e gere `sha256sum "$BACKUP_DIR.tar.age"`. Envie somente o relatório agregado e o hash ao Work. Repita para a outra origem e limpe as variáveis com `unset SOURCE_DB_URL AWS_PROFILE S3_ENDPOINT`.
+
+## Verificação automática
+
+No Windows, a conferência dos binários pode ser executada em PowerShell com Node.js e AWS CLI, sem WSL ou Docker. Depois de gerar os inventários S3 de antes/depois e baixar as duas cópias, execute na pasta reelsflow:
+
+```powershell
+node scripts/backup/verify-storage-copy.mjs "$env:BACKUP_DIR/s3-before.json" "$env:BACKUP_DIR/s3-after.json" "$env:BACKUP_DIR/media" "$env:BACKUP_DIR/recheck" > "$env:BACKUP_DIR/storage-validation.json"
+if ($LASTEXITCODE -ne 0) { throw 'Falha na verificação dos arquivos do Storage' }
+```
+
+O relatório contém as chaves privadas dos objetos e deve ficar dentro do volume criptografado com os dumps. Repita a verificação trocando a segunda cópia pelos arquivos baixados do destino restaurado. Mantenha a exportação de MIME separada.
+
+## Alternativa ao WSL para os bancos
+
+Uma máquina Ubuntu **privada já autorizada** com Docker, cliente PostgreSQL 17, CLI do Supabase e volume criptografado pode executar exatamente o mesmo procedimento. Copie apenas o repositório e configure os segredos no cofre da máquina, separados por projeto. Retorne hashes de pacotes criptografados e o resultado agregado. O sandbox público de preview e o runner do repositório público ficam reservados a dados fictícios. Em plano Supabase com backups gerenciados, verifique **Database → Backups**; o dump/backup do provedor não inclui os objetos binários, e qualquer restauração deve ir para um destino novo autorizado. Em plano Free, use dump lógico da CLI.
