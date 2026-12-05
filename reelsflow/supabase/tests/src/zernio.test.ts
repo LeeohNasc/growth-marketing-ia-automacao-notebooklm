@@ -70,6 +70,28 @@ describe("contas Zernio — banco", () => {
     );
   });
 
+  it("permite dois perfis externos para a mesma rede em plano elegível e preserva os vínculos", async () => {
+    const buyer = await createUser({ email: uniqueEmail("z-multi") });
+    const workspace = (await createWorkspaceAs(buyer, "Estúdio multi")).id;
+    await pool.query("update public.subscriptions set plan = 'pro' where workspace_id = $1", [workspace]);
+    const firstAccount = "1".repeat(24);
+    const secondAccount = "2".repeat(24);
+    const secondProfile = "3".repeat(24);
+    const first = (await link(workspace, firstAccount, PROFILE)).rows[0]!.id;
+    const second = (await link(workspace, secondAccount, secondProfile)).rows[0]!.id;
+    expect((await link(workspace, secondAccount, secondProfile)).rows[0]!.id).toBe(second);
+    const query = (db: Parameters<Parameters<typeof asUser>[1]>[0]) => db.query(
+      "select id, provider_profile_id from public.social_accounts where workspace_id = $1 order by external_account_id",
+      [workspace],
+    );
+    expect((await asUser(buyer, query)).rows).toEqual([
+      { id: first, provider_profile_id: PROFILE },
+      { id: second, provider_profile_id: secondProfile },
+    ]);
+    expect((await asUser(otherOwner, query)).rowCount).toBe(0);
+    await expectPgError(link(ws2, secondAccount, secondProfile), ["23505"]);
+  });
+
   it("dados existentes preservados: contas antigas ficam provider = native", async () => {
     const r = await pool.query("select count(*)::int n from public.social_accounts where provider = 'native' and provider_profile_id is not null");
     expect(r.rows[0].n).toBe(0);
