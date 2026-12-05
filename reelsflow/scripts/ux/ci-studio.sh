@@ -23,4 +23,5 @@ trap 'kill "$worker" 2>/dev/null || true' EXIT
 
 # O pnpm não expõe dependências transitivas no diretório raiz.
 export NODE_PATH="$(cd apps/web && node -p 'require("node:path").dirname(require("node:path").dirname(require.resolve("playwright/package.json", {paths:[require.resolve("@playwright/test/package.json")]})))')"
+ffmpeg -v error -y -f lavfi -i "color=c=0x3730a3:s=360x640:r=30" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 100 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -movflags +faststart apps/web/e2e-render/site/fixtures/long-v.mp4
 node scripts/ux/studio-homolog.cjs "$OUT" | tee "$OUT/studio.txt"
