@@ -16,6 +16,7 @@ grep -qx '20261204000027' "$OUT/migrations.txt"
 ! grep -qx '20261204000028' "$OUT/migrations.txt"
 
 cd "$ROOT"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/ux/legacy-billing-fixture.sql | tee "$OUT/legacy-billing.txt"
 pnpm --filter @reelsflow/worker exec tsx scripts/local-edge-like.ts > "$UX_STATE/worker.log" 2>&1 &
 worker=$!
 trap 'kill "$worker" 2>/dev/null || true' EXIT
