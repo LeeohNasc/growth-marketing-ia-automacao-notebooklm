@@ -62,7 +62,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: OAuth multiperfil em banco descartável
-        run: deno test --allow-env --allow-net supabase/functions/zernio-connect/index.test.ts
+        run: deno test --node-modules-dir=none --allow-env --allow-net supabase/functions/zernio-connect/index.test.ts
         env:
           SUPABASE_DB_URL: postgresql://postgres:postgres@localhost:5432/reelsflow_test
       - run: pnpm build
