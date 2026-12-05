@@ -276,7 +276,9 @@ const idOf = (url) => url.split("/").pop().split(/[?#]/)[0];
   await waitFor(() => splitExport.isEnabled(), 30_000);
   if (!await splitExport.isEnabled()) throw new Error("Tela Dividida não carregou as origens");
   check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Tela Dividida sem rolagem horizontal em 360 px");
-  // Avança somente o relógio do estado local para reproduzir a expiração do lease.
+  const splitSourcesReady = await waitFor(() => sql(`select count(*) from public.split_projects s join public.media_assets a on a.id in (s.top_media_id,s.bottom_media_id) where s.id='${splitId}' and a.status='ready'`) === "2", 60_000);
+  if (!splitSourcesReady) throw new Error("As duas origens precisam estar salvas e verificadas antes de recarregar");
+  // Avança somente o relógio do estado local para reproduzir a expiração do prazo.
   sql(`update public.split_projects set render_status='rendering', render_started_at=now()-interval '2 hours' where id='${splitId}'`);
   await p.reload();
   await p.getByText("A exportação anterior foi interrompida.", { exact: false }).waitFor();
