@@ -55,7 +55,7 @@ begin
 end
 $$;
 
-do $
+do $$
 begin
   if public.billing_event_begin('evt_criaflow_fixture','checkout.session.completed',now(),false,null) <> 'skip'
      or (select attempts from public.billing_events where event_id='evt_criaflow_fixture') <> 2 then
@@ -78,7 +78,7 @@ begin
   exception when foreign_key_violation then null;
   end;
 end
-$;
+$$;
 
 rollback to before_import;
 do $$
