@@ -36,15 +36,26 @@ export async function updateAccountAction(slug: string, accountId: string, patch
   if (patch.behavior && acc.platform === "mock" && (MOCK_BEHAVIORS as readonly string[]).includes(patch.behavior)) {
     update.settings = { ...(acc.settings as Record<string, Json>), mock_behavior: patch.behavior };
   }
-  const { data, error } = await supabase.from("social_accounts").update(update).eq("id", accountId).select("id");
+  const { data, error } = await supabase.from("social_accounts").update(update).eq("id", accountId).eq("workspace_id", workspace.id).select("id");
   if (error || !data?.length) return { ok: false, message: "Somente administradores podem alterar contas." };
   revalidatePath(`/w/${slug}/accounts`);
   return { ok: true };
 }
 
-export async function deleteAccountAction(slug: string, accountId: string) {
-  await requireWorkspace(slug);
+async function accountInWorkspace(slug: string, accountId: string) {
+  const { workspace } = await requireWorkspace(slug);
   const supabase = await createClient();
+  const { data: account } = await supabase.from("social_accounts")
+    .select("id")
+    .eq("id", accountId)
+    .eq("workspace_id", workspace.id)
+    .maybeSingle();
+  return { supabase, account };
+}
+
+export async function deleteAccountAction(slug: string, accountId: string) {
+  const { supabase, account } = await accountInWorkspace(slug, accountId);
+  if (!account) return { ok: false, message: "Conta não encontrada." };
   const { error } = await supabase.rpc("delete_social_account", { p_account: accountId });
   revalidatePath(`/w/${slug}/accounts`);
   if (error) return { ok: false, message: error.message.includes("in progress") ? "Há publicações em andamento nesta conta. Tente novamente em instantes." : "Não foi possível remover." };
@@ -65,8 +76,8 @@ export async function finalizeConnectionAction(_prev: ActionState, formData: For
 }
 
 export async function disconnectAccountAction(slug: string, accountId: string) {
-  await requireWorkspace(slug);
-  const supabase = await createClient();
+  const { supabase, account } = await accountInWorkspace(slug, accountId);
+  if (!account) return { ok: false, message: "Conta não encontrada." };
   const { error } = await supabase.rpc("disconnect_social_account", { p_account: accountId });
   revalidatePath(`/w/${slug}/accounts`);
   return error ? { ok: false, message: "Somente administradores podem desconectar contas." } : { ok: true };

@@ -43,6 +43,10 @@ jobs:
         # image.test.ts gera um JPEG progressivo com o `convert` do ImageMagick.
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg imagemagick
       - run: pnpm install --frozen-lockfile
+      - name: Verificação do procedimento de recuperação
+        run: |
+          bash -n scripts/backup/verify-private-package.sh
+          node --test scripts/backup/verify-storage-copy.test.mjs
       - run: pnpm typecheck
       - run: pnpm lint
       - name: Testes unitários (domínio)
