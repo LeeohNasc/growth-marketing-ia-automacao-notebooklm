@@ -29,10 +29,10 @@ fi
 unset SOURCE_DB_URL
 s3() { AWS_PROFILE="$profile" aws --endpoint-url "$endpoint" "$@"; }
 {
-  s3 s3api list-objects-v2 --bucket media --output json >"$out/before.json"
-  s3 s3 sync s3://media "$out/media" --only-show-errors
-  s3 s3 sync s3://media "$out/recheck" --only-show-errors
-  s3 s3api list-objects-v2 --bucket media --output json >"$out/after.json"
+  s3 s3api list-objects-v2 --bucket media --output json >"$out/before.json" &&
+  s3 s3 sync s3://media "$out/media" --only-show-errors &&
+  s3 s3 sync s3://media "$out/recheck" --only-show-errors &&
+  s3 s3api list-objects-v2 --bucket media --output json >"$out/after.json" &&
   node "$root/scripts/backup/verify-storage-copy.mjs" "$out/before.json" "$out/after.json" "$out/media" "$out/recheck" >"$out/storage-validation.json"
 } >"$out/storage-proof.txt" 2>&1 || { echo 'Falha na captura ou verificação do Storage. Consulte o log privado.'; exit 1; }
 tar -C "$out" -cf - db db-proof.txt media before.json after.json storage-validation.json |
