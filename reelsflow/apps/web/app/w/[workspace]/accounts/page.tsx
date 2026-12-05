@@ -56,6 +56,8 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   // Conexão pelo próprio cliente (Zernio): padrão desligado até a confirmação comercial e o deploy da função.
   const zernioSelfConnect = process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
 
+  // Snapshot desta requisição autenticada, compartilhado com as linhas renderizadas no cliente.
+  // eslint-disable-next-line react-hooks/purity
   const renderedAt = Date.now();
   const connected = (accounts ?? []).filter((a) => a.platform !== "mock" && a.status === "active" && (!a.token_expires_at || Date.parse(a.token_expires_at) > renderedAt)).length;
   const plan = entitlements as { limits?: { accounts_per_platform?: number; social_accounts?: number }; usage?: { accounts_total?: number; accounts_by_platform?: Record<string, number> } } | null;
