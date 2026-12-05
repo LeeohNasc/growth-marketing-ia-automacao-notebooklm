@@ -7,7 +7,7 @@ mkdir -p "$OUT"
 eval "$(cd "$UX_STATE/proj" && npx -y supabase@3.5.0 status -o env | grep -E '^(API_URL|DB_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
 set -a
 source "$UX_STATE/env"
-export SUPA_URL="$API_URL" SERVICE_KEY="$SERVICE_ROLE_KEY" LOCAL_DB_URL="$DB_URL"
+export ANON_KEY SUPA_URL="$API_URL" SERVICE_KEY="$SERVICE_ROLE_KEY" LOCAL_DB_URL="$DB_URL"
 export DATABASE_URL="$DB_URL" SUPABASE_URL="$API_URL" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
 set +a
 [[ "$API_URL" == http://127.0.0.1:57621 && "$DB_URL" == *@127.0.0.1:57622/* ]]
