@@ -28,3 +28,9 @@ A Tela Dividida foi implementada no #31 e testada pelo CI disponível. A retomad
 - `supabase/recovery/import-legacy-billing-data.sql` é uma etapa de importação para destino atualizado, executada pelo operador em transação explícita. Não é uma substituição da migration 22 nem reconciliação in-place. A fixture testa duas tabelas do legado e rollback. Faltam compatibilidade das assinaturas, funções, história e catálogo real antes de qualquer intervenção em homologação existente.
 - O preview navegável permanece sem publicação. O Supabase do runner usa loopback e é destruído ao final. Consultar os artifacts de captura produzidos pelo CI, quando disponíveis.
 - Execução privada dos backups reais: [RECUPERACAO_EXECUCAO_LOCAL.md](RECUPERACAO_EXECUCAO_LOCAL.md). Nenhuma restauração com dados reais foi comprovada.
+
+### Evidência observada
+
+- [Run 47475179884](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47475179884): 12 testes de renderização passaram; Supabase descartável iniciou com migrations até 27. O worker confirmou o MP4 H.264/AAC e a miniatura; o Composer abriu com a mídia exportada. A etapa completa falhou por falta do vídeo fictício longo. [Capturas e log parcial](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47475179884/artifacts/15914081287).
+- O arquivo longo passou a ser gerado por FFmpeg em CI. O ensaio de importação também foi corrigido após PostgreSQL rejeitar FKs de tabelas temporárias para tabelas permanentes; as FKs do destino continuam ativas.
+- [Run 47475670722](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47475670722), commit `a26e8e2`, contém ambas as correções. Consultar os resultados desse run para a validação final da Tela Dividida e do rollback.
