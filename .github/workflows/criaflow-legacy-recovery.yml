@@ -40,3 +40,5 @@ jobs:
         run: |
           createdb criaflow_history_rehearsal
           PGDATABASE=criaflow_history_rehearsal node supabase/recovery/rehearse-legacy-history.mjs
+      - name: Reproduzir migration 12 original e transportar dados
+        run: bash supabase/recovery/rehearse-migration-12.sh
