@@ -24,3 +24,12 @@ Se o app ou worker apresentar regressão, interromper a promoção. Usar o deplo
 ## Avaliação visual
 
 Enquanto não houver host isolado aprovado, baixar as [capturas fictícias do run validado](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47476185439/artifacts/15913779558). Para navegação local, usar checkout da RC1, Docker e `bash scripts/ux/ambiente-ux.sh` a partir de `reelsflow/` após instalar as dependências. O script sobe Supabase em loopback, cria credenciais fictícias e imprime o endereço local. Finalizar com `bash scripts/ux/ambiente-ux.sh parar`.
+
+## Validação da candidata
+
+Commit de código validado: `59bcce680912eb64470aee46c18d8bed86a73584`. O commit posterior de documentação não altera o código.
+
+- [CI geral aprovado](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47477287449): build, typecheck, lint, banco/RLS, worker, unitários e E2E.
+- [Homologação descartável aprovada](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47477287520): 12 testes de renderização e 41 verificações funcionais. [Capturas e relatórios](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47477287520/artifacts/15915405384).
+- A reexportação da Tela Dividida a 360 px foi comprovada após persistir as duas origens e simular a expiração. O worker confirmou miniatura e MP4, e o Composer selecionou a mídia. A trava entre abas foi testada no mesmo navegador e origem. Ela não é um lock distribuído e não resolve edição simultânea em dispositivos diferentes.
+- A importação fictícia de checkout/evento confirmou idempotência do evento processado, FK, proteção RLS, gatilho de catálogo e rollback. Ainda falta reconciliar assinaturas e histórico legado em cópia representativa. A restauração de backups reais e o preview navegável continuam pendentes.
