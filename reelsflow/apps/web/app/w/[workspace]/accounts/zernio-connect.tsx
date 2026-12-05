@@ -1,16 +1,16 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Facebook, Instagram, Music2, Youtube } from "lucide-react";
+import { Camera, Music2, Play } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { finalizeZernioConnectAction, startZernioConnectAction } from "./actions";
 
 const PLATFORMS = [
-  { key: "instagram", label: "Instagram", about: "Contas profissionais e de criadores.", icon: Instagram, color: "bg-gradient-to-br from-purple-700 via-pink-600 to-amber-500" },
-  { key: "facebook", label: "Facebook", about: "Páginas comerciais.", icon: Facebook, color: "bg-blue-700" },
+  { key: "instagram", label: "Instagram", about: "Contas profissionais e de criadores.", icon: Camera, color: "bg-gradient-to-br from-purple-700 via-pink-600 to-amber-500" },
+  { key: "facebook", label: "Facebook", about: "Páginas comerciais.", icon: null, color: "bg-blue-700" },
   { key: "tiktok", label: "TikTok", about: "Vídeos e conteúdo vertical.", icon: Music2, color: "bg-zinc-950 ring-1 ring-inset ring-cyan-400/50" },
-  { key: "youtube", label: "YouTube", about: "Canais e Shorts.", icon: Youtube, color: "bg-red-700" },
+  { key: "youtube", label: "YouTube", about: "Canais e Shorts.", icon: Play, color: "bg-red-700" },
 ] as const;
 
 /** Mensagens fixas para os erros devolvidos pela volta do OAuth (nunca repete o texto vindo da URL). */
@@ -47,7 +47,7 @@ export function ZernioConnect({ slug, returned, returnError, canManage, zernioEn
           const available = zernioEnabled || native;
           return (
             <li key={key} className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 sm:gap-4 sm:p-5">
-              <span className={`grid size-11 shrink-0 place-items-center rounded-xl text-white ${color}`}><Icon aria-hidden="true" size={23} /></span>
+              <span className={`grid size-11 shrink-0 place-items-center rounded-xl text-white ${color}`}>{Icon ? <Icon aria-hidden="true" size={23} /> : <span aria-hidden="true" className="text-3xl font-black leading-none">f</span>}</span>
               <div className="min-w-0 flex-1 basis-36">
                 <h3 className="font-semibold">{label}</h3>
                 <p className="text-sm text-muted-foreground">{about}</p>
