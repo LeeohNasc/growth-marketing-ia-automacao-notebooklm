@@ -261,6 +261,32 @@ const idOf = (url) => url.split("/").pop().split(/[?#]/)[0];
   }
   check(sql(`select title from public.studio_projects where id = '${projectId}'`) === "Vídeo sem título", "projeto intacto depois das tentativas");
 
+  log("PR #31: Tela Dividida em viewport de 360 px");
+  await p.setViewportSize({ width: 360, height: 900 });
+  await p.goto(`${APP}/w/${slug}/create`);
+  await p.getByRole("button", { name: "Nova Tela Dividida" }).click();
+  await p.waitForURL(/\/create\/split\/[a-f0-9-]{36}$/);
+  const splitUrl = p.url();
+  const splitId = new URL(splitUrl).pathname.split("/").at(-1);
+  if (!/^[a-f0-9-]{36}$/.test(splitId)) throw new Error("ID inesperado de Tela Dividida");
+  await p.getByLabel("Enviar vídeo superior").setInputFiles(path.join(FX, "split-top.mp4"));
+  await p.getByLabel("Enviar vídeo inferior").setInputFiles(path.join(FX, "split-bottom.mp4"));
+  await p.getByRole("checkbox", { name: /Confirmo que os dois vídeos/ }).check();
+  const splitExport = p.getByRole("button", { name: "Gerar vídeo final" });
+  await waitFor(() => splitExport.isEnabled(), 30_000);
+  if (!await splitExport.isEnabled()) throw new Error("Tela Dividida não carregou as origens");
+  check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Tela Dividida sem rolagem horizontal em 360 px");
+  // Avança somente o relógio do estado local para reproduzir a expiração do lease.
+  sql(`update public.split_projects set render_status='rendering', render_started_at=now()-interval '2 hours' where id='${splitId}'`);
+  await p.reload();
+  await p.getByText("A exportação anterior foi interrompida.", { exact: false }).waitFor();
+  await p.screenshot({ path: path.join(OUT, "split-interrompida-360.png") });
+  await p.getByRole("checkbox", { name: /Confirmo que os dois vídeos/ }).check();
+  await splitExport.click({ timeout: 30_000 });
+  await p.getByText("Vídeo gerado e salvo na Biblioteca", { exact: false }).waitFor({ timeout: 120_000 });
+  check(await waitFor(() => sql(`select exists(select 1 from public.media_assets a join public.split_projects s on s.rendered_media_id=a.id join storage.objects o on o.bucket_id='media' and o.name=a.thumbnail_path where s.id='${splitId}' and a.status='ready')`) === "t", 60_000), "Tela Dividida reexportada: worker confirmou o MP4 e a miniatura no Storage");
+  await p.screenshot({ path: path.join(OUT, "split-recuperada-360.png") });
+
   check(errors.length === 0, `sem erros de página (${errors.join(" | ")})`);
   fs.writeFileSync(path.join(OUT, "resultado.json"), JSON.stringify({ tExport, tReady, results }, null, 2));
   await browser.close();
