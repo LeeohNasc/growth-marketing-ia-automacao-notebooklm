@@ -46,6 +46,7 @@ jobs:
       - name: Verificação do procedimento de recuperação
         run: |
           bash -n scripts/backup/verify-private-package.sh
+          bash -n scripts/backup/capture-both-private.sh
           node --test scripts/backup/verify-storage-copy.test.mjs
       - name: Contrato do coletor de evidências Stripe Sandbox
         run: node --test apps/web/test-homolog/billing/stripe-sandbox-evidence.test.mjs

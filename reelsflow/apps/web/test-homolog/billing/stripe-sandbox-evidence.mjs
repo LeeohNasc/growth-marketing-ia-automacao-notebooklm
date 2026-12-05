@@ -10,6 +10,41 @@ const allowedEvents = new Set([
   "invoice.payment_failed",
 ]);
 
+function verifySubscriptionCycle(cycle, events) {
+  const steps = [
+    ["checkout", "checkout.session.completed"],
+    ["activation", "invoice.paid"],
+    ["renewal", "invoice.paid"],
+    ["failure", "invoice.payment_failed"],
+    ["cancellation", "customer.subscription.deleted"],
+  ];
+  if (!cycle || typeof cycle.subscriptionId !== "string" || !/^sub_[A-Za-z0-9_]+$/.test(cycle.subscriptionId)) {
+    throw new Error("Informe a assinatura de teste no ciclo.");
+  }
+  const ids = new Set();
+  let previous = 0;
+  for (const [step, type] of steps) {
+    const id = cycle[step];
+    const event = events.get(id);
+    if (ids.has(id) || event?.type !== type || !Number.isSafeInteger(event.created) || (step !== "activation" && event.created < previous)) {
+      throw new Error(`Ciclo: evidência ausente, repetida ou fora de ordem em ${step}.`);
+    }
+    const item = event.data.object;
+    const related = type.startsWith("customer.subscription.") ? item.id :
+      item.parent?.subscription_details?.subscription ?? item.subscription;
+    const subscriptionId = typeof related === "string" ? related : related?.id;
+    if (subscriptionId !== cycle.subscriptionId ||
+        (step === "checkout" && (item.mode !== "subscription" || item.status !== "complete")) ||
+        (step === "activation" && item.billing_reason !== "subscription_create") ||
+        (step === "renewal" && item.billing_reason !== "subscription_cycle") ||
+        (step === "cancellation" && item.status !== "canceled")) {
+      throw new Error(`Ciclo: assinatura ou estado divergente em ${step}.`);
+    }
+    previous = Math.max(previous, event.created);
+    ids.add(id);
+  }
+}
+
 export async function verifySandbox({ key, evidence, fetchStripe = fetch }) {
   if (!/^(sk|rk)_test_[A-Za-z0-9_]+$/.test(key ?? "")) throw new Error("Use uma chave Stripe de Sandbox.");
   if (!Array.isArray(evidence?.prices) || !evidence.prices.length ||
@@ -41,7 +76,7 @@ export async function verifySandbox({ key, evidence, fetchStripe = fetch }) {
     }
   }
 
-  const seen = new Set();
+  const seen = new Map();
   const confirmed = new Set();
   for (const row of evidence.events) {
     if (!row || !allowedEvents.has(row.type) || seen.has(row.id)) throw new Error("Evento não suportado ou repetido no manifesto.");
@@ -49,11 +84,13 @@ export async function verifySandbox({ key, evidence, fetchStripe = fetch }) {
     if (event.type !== row.type || typeof row.objectId !== "string" || event.data?.object?.id !== row.objectId) {
       throw new Error("Evento diverge do tipo ou objeto esperado.");
     }
-    seen.add(row.id);
+    seen.set(row.id, event);
     confirmed.add(row.type);
   }
+  if (evidence.cycle !== undefined) verifySubscriptionCycle(evidence.cycle, seen);
   return {
     mode: "sandbox",
+    subscriptionCycleVerified: evidence.cycle !== undefined,
     prices: evidence.prices.length,
     verifiedEvents: evidence.events.length,
     missingEventTypes: [...allowedEvents].filter(type => !confirmed.has(type)),
