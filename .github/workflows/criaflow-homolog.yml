@@ -1,0 +1,48 @@
+name: CriaFlow · homologação descartável
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/criaflow-recovery-handoff]
+    paths: [.github/workflows/criaflow-homolog.yml, 'reelsflow/scripts/ux/**']
+permissions:
+  contents: read
+jobs:
+  homolog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: reelsflow
+    env:
+      UX_STATE: ${{ runner.temp }}/criaflow-ux
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: reelsflow/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg postgresql-client
+      - run: pnpm install --frozen-lockfile
+      - name: Chromium e regressões de renderização
+        run: |
+          pnpm --filter @reelsflow/web exec playwright install --with-deps chromium
+          pnpm --filter @reelsflow/web exec playwright test -c playwright.editorial.config.ts --grep 'Tela Dividida|Studio'
+      - name: Aplicar migrations no Supabase descartável
+        run: bash scripts/ux/ambiente-ux.sh
+      - name: Validar Studio, Biblioteca e Composer
+        run: bash scripts/ux/ci-studio.sh
+      - name: Salvar somente evidências fictícias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: criaflow-homologacao-ficticia
+          path: ${{ runner.temp }}/criaflow-evidencias/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Encerrar ambiente
+        if: always()
+        run: |
+          if test -d "$UX_STATE/proj"; then bash scripts/ux/ambiente-ux.sh parar; fi
