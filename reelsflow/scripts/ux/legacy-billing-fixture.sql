@@ -55,6 +55,31 @@ begin
 end
 $$;
 
+do $
+begin
+  if public.billing_event_begin('evt_criaflow_fixture','checkout.session.completed',now(),false,null) <> 'skip'
+     or (select attempts from public.billing_events where event_id='evt_criaflow_fixture') <> 2 then
+    raise exception 'Evento legado processado foi reaberto';
+  end if;
+  if not (select bool_and(relrowsecurity) from pg_class where oid in (
+    'public.billing_checkout_sessions'::regclass, 'public.billing_events'::regclass
+  )) or has_table_privilege('authenticated', 'public.billing_events', 'SELECT')
+     or has_table_privilege('authenticated', 'public.billing_checkout_sessions', 'SELECT') then
+    raise exception 'Proteção de cobrança incompatível com a migration 22';
+  end if;
+  if not exists (
+    select 1 from pg_trigger where tgrelid='public.billing_prices'::regclass
+      and tgname='billing_prices_guard' and tgenabled <> 'D'
+  ) then raise exception 'Gatilho do catálogo ausente'; end if;
+  begin
+    update public.billing_checkout_sessions set price_row_id='00000000-0000-4000-8000-000000000031'
+      where id='12345678-0000-4000-8000-000000000031';
+    raise exception 'FK do catálogo permitiu preço inexistente';
+  exception when foreign_key_violation then null;
+  end;
+end
+$;
+
 rollback to before_import;
 do $$
 begin
@@ -65,4 +90,4 @@ begin
 end
 $$;
 rollback;
-select 'Importação de checkout/evento legado e rollback: OK';
+select 'Importação legada, idempotência de evento, RLS, FK, gatilho e rollback: OK';
