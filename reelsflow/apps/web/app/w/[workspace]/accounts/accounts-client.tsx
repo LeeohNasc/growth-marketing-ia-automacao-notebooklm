@@ -44,6 +44,7 @@ type Acc = {
   username: string | null;
   avatar_url: string | null;
   token_expires_at: string | null;
+  authorizationExpired: boolean;
   provider: "native" | "zernio";
   platform: string;
   status: string;
@@ -69,7 +70,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled, zerni
       router.refresh();
     });
   const missing = acc.capabilities.filter((c) => !c.granted);
-  const expired = acc.token_expires_at !== null && Date.parse(acc.token_expires_at) <= Date.now();
+  const expired = acc.authorizationExpired;
   const needsReconnect = acc.status !== "active" || missing.length > 0 || expired;
   const canReconnect = acc.provider === "native" && needsReconnect && (acc.platform === "instagram" ? igEnabled : acc.platform === "facebook" && metaEnabled);
   return (

@@ -56,7 +56,8 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   // Conexão pelo próprio cliente (Zernio): padrão desligado até a confirmação comercial e o deploy da função.
   const zernioSelfConnect = process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
 
-  const connected = (accounts ?? []).filter((a) => a.platform !== "mock" && a.status === "active" && (!a.token_expires_at || Date.parse(a.token_expires_at) > Date.now())).length;
+  const renderedAt = Date.now();
+  const connected = (accounts ?? []).filter((a) => a.platform !== "mock" && a.status === "active" && (!a.token_expires_at || Date.parse(a.token_expires_at) > renderedAt)).length;
   const plan = entitlements as { limits?: { accounts_per_platform?: number; social_accounts?: number }; usage?: { accounts_total?: number; accounts_by_platform?: Record<string, number> } } | null;
   const limit = plan?.limits?.accounts_per_platform;
   const totalLimit = plan?.limits?.social_accounts;
@@ -101,6 +102,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
                     username: ((a.settings as { username?: string }) ?? {}).username ?? null,
                     avatar_url: a.avatar_url,
                     token_expires_at: a.token_expires_at,
+                    authorizationExpired: a.token_expires_at !== null && Date.parse(a.token_expires_at) <= renderedAt,
                     provider: a.provider,
                     platform: a.platform,
                     status: a.status,
