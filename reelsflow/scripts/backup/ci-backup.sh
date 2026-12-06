@@ -10,7 +10,7 @@ set -Eeuo pipefail
 umask 077
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/criaflow-bk"
-REF="${PROJECT_REF:-mxeazufhstmdvpvhfjhw}"
+export REF="${PROJECT_REF:-mxeazufhstmdvpvhfjhw}"
 export RCLONE_CONFIG="$WORK/rclone.conf"   # inexistente: a configuração do destino vem só de RCLONE_CONFIG_DEST_*
 rm -rf "$WORK"; mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
@@ -31,26 +31,74 @@ build_source() {
 
 case "${MODE:?MODE}" in
 conectividade)
+  # Somente leitura. Segredos nunca vão para argv: psql usa PGPASSWORD; Storage e B2 são consultados por Python (stdlib).
   out "### Conectividade (somente leitura)"
   for h in "${SUPABASE_POOLER_HOST:-}" aws-0-sa-east-1.pooler.supabase.com aws-1-sa-east-1.pooler.supabase.com; do
     [[ -z "$h" ]] && continue
-    if timeout 8 bash -c "exec 3<>/dev/tcp/$h/5432" 2>/dev/null; then out "- TCP 5432 $h: **aberto**"; else out "- TCP 5432 $h: fechado/sem rota"; fi
+    if timeout 8 bash -c "exec 3<>/dev/tcp/$h/5432" 2>/dev/null; then out "- TCP 5432 $h: aberto"; else out "- TCP 5432 $h: fechado/sem rota"; fi
   done
-  if timeout 8 bash -c "exec 3<>/dev/tcp/db.$REF.supabase.co/5432" 2>/dev/null; then out "- TCP 5432 conexão direta: aberto"; else out "- TCP 5432 conexão direta (só IPv6): sem rota (esperado nos runners)"; fi
   code=$(curl -s -o /dev/null -w '%{http_code}' "https://$REF.supabase.co/storage/v1/version" || true); out "- HTTPS API do projeto: HTTP $code"
+  FAILS=0; OBJ=""
+  # 1) PostgreSQL
   if has_db_creds; then
-    build_source
-    PGPASSWORD="" psql "$SOURCE_DB_URL" -XtA -v ON_ERROR_STOP=1 -c "select 1" >/dev/null 2>&1 && out "- Login no banco (Session pooler): **OK**" || die "login no banco recusado"
-    psql "$SOURCE_DB_URL" -XtA -c "select has_table_privilege('storage.objects','select') and has_table_privilege('auth.users','select')" 2>/dev/null | grep -q t \
-      && out "- Leitura de auth/storage: **OK**" || die "sem leitura em auth/storage"
-  else out "- Banco: credenciais ausentes (SUPABASE_DB_PASSWORD / SUPABASE_POOLER_HOST) — teste de login pulado"; fi
+    [[ "$SUPABASE_POOLER_HOST" =~ ^[a-z0-9.-]+\.pooler\.supabase\.com$ ]] || die "SUPABASE_POOLER_HOST inválido"
+    export PGPASSWORD="$SUPABASE_DB_PASSWORD"; unset SUPABASE_DB_PASSWORD
+    DBN="postgresql://postgres.$REF@$SUPABASE_POOLER_HOST:5432/postgres?sslmode=require&application_name=criaflow-backup-check"
+    if r=$(psql "$DBN" -XtA -v ON_ERROR_STOP=1 -c "set default_transaction_read_only = on; select current_setting('server_version_num')::int / 10000, has_table_privilege('auth.users','select') and has_table_privilege('storage.objects','select') and has_schema_privilege('cron','usage')" 2>/dev/null); then
+      read -r ver priv <<<"$(tr '|' ' ' <<<"$r")"
+      [[ "$priv" == t ]] && out "- PostgreSQL: **autenticado** (PG $ver, sessão somente leitura, leitura de auth/storage/cron OK)" || { out "- PostgreSQL: autenticado, mas SEM leitura de auth/storage/cron"; FAILS=$((FAILS + 1)); }
+      OBJ=$(psql "$DBN" -XtA -c "select bucket_id || '/' || name from storage.objects order by created_at limit 1" 2>/dev/null || true)
+    else out "- PostgreSQL: **FALHOU** (login recusado ou host incorreto)"; FAILS=$((FAILS + 1)); fi
+    unset PGPASSWORD
+  else out "- PostgreSQL: não testado (faltam SUPABASE_DB_PASSWORD e/ou a variável SUPABASE_POOLER_HOST)"; FAILS=$((FAILS + 1)); fi
+  # 2) Storage: lê 1 byte de um objeto real (Range) — prova leitura sem baixar o arquivo; o nome não é impresso.
   if [[ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ]]; then
-    code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" "https://$REF.supabase.co/storage/v1/bucket" || true)
-    [[ $code == 200 ]] && out "- Storage com service_role: **OK**" || die "Storage recusou a chave (HTTP $code)"
-  else out "- Storage: chave ausente — teste pulado"; fi
-  if [[ -n "${RCLONE_CONFIG_DEST_TYPE:-}" && -n "${DEST_PATH:-}" ]]; then
-    rclone lsf --max-depth 1 "dest:$DEST_PATH" >/dev/null 2>&1 && out "- Destino ($RCLONE_CONFIG_DEST_TYPE): **acessível**" || die "destino inacessível"
-  else out "- Destino: credenciais ausentes — teste pulado"; fi
+    r=$(OBJ="$OBJ" python3 - <<'PY2'
+import os, urllib.request as q, urllib.parse as u
+k = os.environ["SUPABASE_SERVICE_ROLE_KEY"]; base = f"https://{os.environ['REF']}.supabase.co/storage/v1"
+h = {"apikey": k, "authorization": "Bearer " + k}
+def st(url, extra={}):
+    try: return q.urlopen(q.Request(url, headers={**h, **extra}), timeout=20).status
+    except q.HTTPError as e: return e.code
+    except Exception: return 0
+b = st(base + "/bucket")
+o = st(base + "/object/authenticated/" + u.quote(os.environ["OBJ"]), {"range": "bytes=0-0"}) if os.environ.get("OBJ") else "sem-objeto"
+print(b, o)
+PY2
+)
+    read -r bst ost <<<"$r"
+    if [[ $bst == 200 && ( $ost == 206 || $ost == 200 ) ]]; then out "- Storage: **leitura OK** (lista de buckets HTTP $bst, 1 byte de um objeto real HTTP $ost)"
+    else out "- Storage: **FALHOU** (buckets HTTP $bst, objeto $ost)"; FAILS=$((FAILS + 1)); fi
+  else out "- Storage: não testado (falta SUPABASE_SERVICE_ROLE_KEY)"; FAILS=$((FAILS + 1)); fi
+  # 3) B2: autoriza a chave (só leitura de metadados), mostra as permissões dela e lista o prefixo de destino.
+  if [[ -n "${RCLONE_CONFIG_DEST_ACCOUNT:-}" && -n "${RCLONE_CONFIG_DEST_KEY:-}" ]]; then
+    caps=$(python3 - <<'PY2'
+import os, json, base64, urllib.request as q
+t = base64.b64encode(f"{os.environ['RCLONE_CONFIG_DEST_ACCOUNT']}:{os.environ['RCLONE_CONFIG_DEST_KEY']}".encode()).decode()
+try:
+    d = json.load(q.urlopen(q.Request("https://api.backblazeb2.com/b2api/v3/b2_authorize_account", headers={"authorization": "Basic " + t}), timeout=20))
+except Exception as e:
+    print("ERRO", getattr(e, "code", "rede")); raise SystemExit
+a = d["apiInfo"]["storageApi"]["allowed"]
+restrito = "sim" if a.get("buckets") else "NAO"
+print("OK", restrito, ",".join(sorted(a.get("capabilities", []))))
+PY2
+)
+    read -r st restrito capl <<<"$caps"
+    if [[ $st == OK ]]; then
+      out "- B2: **chave autenticada** · restrita a 1 bucket: $restrito · permissões: $capl"
+      [[ $restrito == sim ]] || { out "- B2: chave NÃO restrita a um bucket (menor privilégio violado)"; FAILS=$((FAILS + 1)); }
+      [[ ",$capl," == *",deleteFiles,"* ]] && out "- B2: aviso — a chave pode APAGAR arquivos (proteja com Object Lock)"
+      [[ ",$capl," == *",writeFiles,"* ]] || { out "- B2: chave sem writeFiles (o backup não conseguirá enviar)"; FAILS=$((FAILS + 1)); }
+      if rclone lsf --max-depth 1 "dest:$DEST_PATH" >/dev/null 2>&1; then out "- B2: **bucket acessível** (listagem do destino OK, nada gravado)"
+      else out "- B2: **FALHOU** a listagem do bucket (nome do bucket ou permissão)"; FAILS=$((FAILS + 1)); fi
+    else out "- B2: **FALHOU** a autenticação ($restrito)"; FAILS=$((FAILS + 1)); fi
+  else out "- B2: não testado (faltam B2_KEY_ID/B2_APPLICATION_KEY/B2_BUCKET)"; FAILS=$((FAILS + 1)); fi
+  [[ -n "${BACKUP_PASSPHRASE:-}" ]] && { (( ${#BACKUP_PASSPHRASE} >= 24 )) && out "- BACKUP_PASSPHRASE: presente (≥ 24)" || { out "- BACKUP_PASSPHRASE: curta"; FAILS=$((FAILS + 1)); }; } \
+    || { out "- BACKUP_PASSPHRASE: ausente"; FAILS=$((FAILS + 1)); }
+  # No push sem segredos o job passa (só rede); com segredos parciais ou errados, falha.
+  if (( FAILS )) && [[ -n "${SUPABASE_SERVICE_ROLE_KEY:-}${RCLONE_CONFIG_DEST_ACCOUNT:-}${PGPASSWORD:-}${SUPABASE_POOLER_HOST:-}" ]]; then die "conectividade incompleta ($FAILS item(ns))"; fi
+  (( FAILS )) && out "**Resultado:** só rede verificada — segredos ainda não cadastrados" || out "**Resultado: conectividade autenticada COMPLETA** (PostgreSQL, Storage, B2) — nada foi gravado"
   exit 0 ;;
 autoteste)
   : "${SOURCE_DB_URL:?origem descartável não preparada}"
