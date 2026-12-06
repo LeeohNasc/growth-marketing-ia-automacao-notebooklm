@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Ferramentas do backup no runner, com versões fixas e conferência de checksum.
+set -Eeuo pipefail
+: "${RCLONE_VERSION:?}" "${RCLONE_SHA256:?}"
+cd "${RUNNER_TEMP:-/tmp}"
+curl -fsSLO "https://downloads.rclone.org/$RCLONE_VERSION/rclone-$RCLONE_VERSION-linux-amd64.zip"
+echo "$RCLONE_SHA256  rclone-$RCLONE_VERSION-linux-amd64.zip" | sha256sum -c --quiet
+unzip -qo "rclone-$RCLONE_VERSION-linux-amd64.zip"
+sudo install -m 0755 "rclone-$RCLONE_VERSION-linux-amd64/rclone" /usr/local/bin/rclone
+rm -rf rclone-"$RCLONE_VERSION"-linux-amd64*
+command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null; }
+echo "rclone $(rclone version | head -1 | cut -d' ' -f2) · $(psql --version | cut -d' ' -f3) · node $(node -v) · docker $(docker version -f '{{.Server.Version}}') · $(gpg --version | head -1)"
+echo "disco livre: $(df -h "${RUNNER_TEMP:-/tmp}" | awk 'NR==2{print $4}') · CPUs: $(nproc) · RAM: $(free -g | awk '/Mem/{print $2}') GB"
