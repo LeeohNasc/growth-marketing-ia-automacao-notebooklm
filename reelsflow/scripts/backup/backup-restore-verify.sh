@@ -45,7 +45,13 @@ export PGPASSWORD="$(python3 -c 'import os,urllib.parse as u; print(u.unquote(u.
 unset SOURCE_DB_URL
 redact() { sed -E 's#(postgres(ql)?://[^:/@]*):[^@]*@#\1:***@#g; s#(Bearer |apikey: )[A-Za-z0-9._-]+#\1***#g; s#eyJ[A-Za-z0-9._-]{20,}#<jwt>#g; s#sb_(secret|publishable)_[A-Za-z0-9_-]+#sb_\1_***#g; s#(\"[A-Z0-9_]*(SECRET|KEY)[A-Z0-9_]*\":\")[^\"]+#\1***#g'; }
 run() { "$@" 2>&1 | redact >> "$LOG"; return "${PIPESTATUS[0]}"; }
-fail() { echo "   FALHOU: $1 (ver $LOG)"; tail -5 "$LOG" | redact; exit 1; }
+# BACKUP_PUBLIC_LOG=1 (CI com logs públicos): nunca imprime trechos de dados nem contagens de linhas.
+PUB="${BACKUP_PUBLIC_LOG:-0}"
+fail() {
+  echo "   FALHOU: $1"
+  if [[ $PUB == 1 ]]; then grep -m3 -oiE '(error|fatal)[: ][^"(]{0,100}' "$LOG" | redact || true; else echo "   (ver $LOG)"; tail -5 "$LOG" | redact; fi
+  exit 1
+}
 q() { psql "$1" -XtA -v ON_ERROR_STOP=1 -c "$2"; }
 
 # Guardas do destino: só local, porta livre, diferente da origem.
@@ -149,7 +155,7 @@ t0=$(date +%s)
 psql "$DST_ADMIN" -X -q --single-transaction -v ON_ERROR_STOP=1 \
   -f "$OUT/roles.sql" -f "$OUT/schema.sql" -c 'SET session_replication_role = replica' -f "$OUT/data.sql" \
   -c 'SET session_replication_role = origin' -f "$OUT/managed_policies.sql" -f "$OUT/managed_triggers.sql" \
-  -f "$OUT/cron_jobs.sql" -f "$OUT/grants.sql" -f "$OUT/migration_history.sql" > "$OUT/restore.log" 2>&1 || { echo "   FALHOU (ver $OUT/restore.log)"; tail -5 "$OUT/restore.log"; exit 1; }
+  -f "$OUT/cron_jobs.sql" -f "$OUT/grants.sql" -f "$OUT/migration_history.sql" > "$OUT/restore.log" 2>&1 || { echo "   FALHOU a restauração"; if [[ $PUB == 1 ]]; then grep -m1 -oE '^psql:[^ ]+:[0-9]+: ERROR: [a-z ]{0,60}' "$OUT/restore.log" | sed "s#$OUT/##" || true; else tail -5 "$OUT/restore.log"; fi; exit 1; }
 if [[ $STORAGE == 1 ]]; then
   # Arquivos vão direto para o backend do stack local, na versão registrada em storage.objects (linhas ficam idênticas).
   STAGE="$STACK/files/stub/stub"
@@ -172,7 +178,7 @@ fp() { psql "$1" -XtA -c "select count(*)::text || ':' || coalesce(md5(string_ag
 while read -r t; do
   [[ -z "$t" ]] && continue
   a=$(fp "$SRC" "$t"); b=$(fp "$DST" "$t")
-  if [[ "$a" == "$b" ]]; then ok=$((ok + 1)); r=OK; else bad=$((bad + 1)); r=DIFERENTE; echo "   DIFERENTE $t  origem=${a%%:*}  restaurado=${b%%:*}"; fi
+  if [[ "$a" == "$b" ]]; then ok=$((ok + 1)); r=OK; else bad=$((bad + 1)); r=DIFERENTE; if [[ $PUB == 1 ]]; then echo "   DIFERENTE $t"; else echo "   DIFERENTE $t  origem=${a%%:*}  restaurado=${b%%:*}"; fi; fi
   echo "tabela $t ${a%%:*} $r" >> "$OUT/verificacao.txt"
 done < <(q "$SRC" "$TABLES_SQL")
 echo "   tabelas: $ok idênticas, $bad diferentes"
