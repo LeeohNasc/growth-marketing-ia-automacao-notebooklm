@@ -75,19 +75,26 @@ As 3 primeiras execuções acharam diferenças reais: permissões, histórico de
 - **Extensões:** as versões podem diferir entre a nuvem e o stack local (o script só registra AVISO).
 - **Sigilo do backup:** a pasta contém dados pessoais (e-mails, hashes de senha) e arquivos de clientes. Guarde-a cifrada e fora do repositório (LGPD).
 
-## 7. Próxima etapa autorizada (você, na sua máquina)
+## 7. Próxima etapa autorizada (você, no Ubuntu do WSL2)
 
-Requisitos: Docker, `psql`, Node 20+, Python 3 e este repositório. Use a connection string do **Session pooler** (Painel → Connect). As variáveis ficam só no seu terminal; não cole os valores em chat nem em arquivo.
+Um único comando faz tudo. Ele confere as ferramentas, pede as credenciais sem eco, testa a leitura, faz o backup e a restauração isolada, cifra com gpg AES-256, testa a decriptação e grava a evidência. Só então apaga a pasta aberta.
 
 ```bash
-cd reelsflow
-read -rs SOURCE_DB_URL && export SOURCE_DB_URL          # cole a URL do Session pooler e tecle Enter
-read -rs SOURCE_SERVICE_KEY && export SOURCE_SERVICE_KEY  # chave service_role (Painel → API Keys)
-export SOURCE_STORAGE_URL=https://mxeazufhstmdvpvhfjhw.supabase.co
-bash scripts/backup/backup-restore-verify.sh ~/criaflow-backup-$(date +%Y%m%d-%H%M)
+cd ~/criaflow/reelsflow && git pull && bash scripts/backup/run-production-backup.sh
 ```
 
-Critério: a última linha deve ser `RESULTADO: restauração isolada COMPROVADA (banco + arquivos)`, com exit 0. Envie-me só o conteúdo de `verificacao.txt`: ele não traz dados pessoais nem segredos.
+Quando o script pedir, informe:
+- o host do Session pooler (Painel → Connect);
+- a senha do banco;
+- a chave `service_role` (Settings → API Keys → Legacy).
+
+Nada disso aparece na tela, entra no histórico ou vai para os logs. Ao terminar, envie **somente** o arquivo `~/criaflow-backups/<nome>.evidencia.txt`.
+
+Na sessão de 06/12, o fluxo completo foi testado de ponta a ponta com origem local:
+- COMPROVADA, 221 entradas no arquivo cifrado e decriptação OK, exit 0;
+- senha com `@ : / # %` aceita;
+- host inválido recusado;
+- nenhum segredo na saída.
 
 ## 8. Runbook de rollback e recuperação
 
