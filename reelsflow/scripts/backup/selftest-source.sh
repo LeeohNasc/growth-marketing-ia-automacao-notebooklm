@@ -31,8 +31,13 @@ port = $((BASE + 3))
 enabled = false
 port = $((BASE + 4))
 CFG
-(cd "$DIR" && "${CLI[@]}" start -x studio,realtime,edge-runtime,imgproxy,mailpit,vector,logflare,postgres-meta,supavisor >/dev/null 2>&1) \
-  || { echo "falha ao subir a origem descartável"; exit 1; }
+if ! (cd "$DIR" && "${CLI[@]}" start -x studio,realtime,edge-runtime,imgproxy,mailpit,vector,logflare,postgres-meta,supavisor > "$DIR/start.log" 2>&1); then
+  # Stack local com dados fictícios: a saída não tem segredos de produção (chaves locais mascaradas por garantia).
+  msg=$(grep -v '^\s*$' "$DIR/start.log" | tail -4 | sed -E 's#eyJ[A-Za-z0-9._-]{20,}#<jwt>#g' | cut -c1-300)
+  echo "falha ao subir a origem descartável:"; echo "$msg"
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::error title=origem descartável::${msg//$'\n'/%0A}"
+  exit 1
+fi
 DB="postgresql://postgres:postgres@127.0.0.1:$((BASE + 2))/postgres"
 API="http://127.0.0.1:$((BASE + 1))"
 KEY=$(cd "$DIR" && "${CLI[@]}" status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')
