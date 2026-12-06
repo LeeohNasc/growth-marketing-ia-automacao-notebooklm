@@ -89,9 +89,10 @@ SUM=$(sha256sum "$BK.tar.gpg" | cut -d' ' -f1); SIZE=$(du -h "$BK.tar.gpg" | cut
 echo "$SUM  $NAME.tar.gpg" > "$BK.tar.gpg.sha256"
 out "- Cifrado (gpg AES-256): $SIZE · sha256 \`$SUM\` · decifrado e conferido: $FILES/$FILES arquivos"
 
-rclone copyto --immutable "$BK.tar.gpg" "dest:$DEST_PATH/$NAME.tar.gpg"
-rclone copyto --immutable "$BK.tar.gpg.sha256" "dest:$DEST_PATH/$NAME.tar.gpg.sha256"
-REMOTE=$(rclone cat "dest:$DEST_PATH/$NAME.tar.gpg" | sha256sum | cut -d' ' -f1)
+rc() { rclone "$@" 2>"$WORK/rclone.err" || die "rclone $1: $(grep -m2 -E 'ERROR|Failed|error' "$WORK/rclone.err" | sed "s#$WORK/##g" | cut -c1-250)"; }
+rc copyto --immutable "$BK.tar.gpg" "dest:$DEST_PATH/$NAME.tar.gpg"
+rc copyto --immutable "$BK.tar.gpg.sha256" "dest:$DEST_PATH/$NAME.tar.gpg.sha256"
+REMOTE=$(rc cat "dest:$DEST_PATH/$NAME.tar.gpg" | sha256sum | cut -d' ' -f1)
 [[ "$REMOTE" == "$SUM" ]] || die "cópia no destino difere (sha256)"
 out "- Destino ($RCLONE_CONFIG_DEST_TYPE): enviado e relido, sha256 **idêntico**"
 out "**BACKUP $MODE CONCLUÍDO** — restauração isolada comprovada, cópia cifrada verificada no destino."
