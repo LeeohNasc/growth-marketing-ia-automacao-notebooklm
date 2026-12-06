@@ -96,6 +96,38 @@ Na sessão de 06/12, o fluxo completo foi testado de ponta a ponta com origem lo
 - host inválido recusado;
 - nenhum segredo na saída.
 
+## 7b. Backup 100% na nuvem (GitHub Actions → Backblaze B2)
+
+Workflow: `.github/workflows/reelsflow-backup.yml`. Scripts: `scripts/backup/ci-backup.sh`, `ci-tools.sh` e `selftest-source.sh`.
+
+**Modos:**
+
+| Modo | Origem | Destino | Quando roda |
+|---|---|---|---|
+| autoteste | Supabase descartável com as migrations e dados fictícios | rclone local | push na branch isolada ou manual |
+| conectividade | produção, só leitura (TCP/HTTPS, login, privilégios de leitura, acesso ao destino) | — | push na branch isolada ou manual |
+| backup | produção | Backblaze B2 | **só manual**, com confirmação `BACKUP-PRODUCAO`, só pelo dono do repositório, no ambiente `backup-producao` |
+
+**Etapas de um backup:**
+1. Dump e cópia dos arquivos, com restauração isolada e verificação (`backup-restore-verify.sh`).
+2. Criptografia com gpg AES-256 (S2K SHA-512, 65M iterações). A frase-senha é passada por descritor, nunca na linha de comando.
+3. Decifragem completa e conferência do sha256 de **cada** arquivo.
+4. Remoção do conteúdo aberto.
+5. Envio sem sobrescrita (`--immutable`) e releitura do destino com comparação de sha256.
+
+**Logs públicos** (o repositório é público): os scripts rodam com `BACKUP_PUBLIC_LOG=1`, que não imprime contagens de linhas nem trechos de SQL. Os segredos são mascarados e o workflow não publica artifacts.
+
+**Credenciais** (Settings → Environments → `backup-producao`):
+
+| Tipo | Nome | Origem |
+|---|---|---|
+| Secret | `SUPABASE_DB_PASSWORD` | senha do banco |
+| Secret | `SUPABASE_SERVICE_ROLE_KEY` | chave service_role (legacy) |
+| Secret | `BACKUP_PASSPHRASE` | 24+ caracteres, guardada também no gerenciador de senhas |
+| Secret | `B2_KEY_ID`, `B2_APPLICATION_KEY` | chave restrita a 1 bucket, sem `deleteFiles` |
+| Secret | `B2_BUCKET` | nome do bucket |
+| Variable | `SUPABASE_POOLER_HOST` | host do Session pooler, não secreto |
+
 ## 8. Runbook de rollback e recuperação
 
 | Cenário | Ação |
