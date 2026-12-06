@@ -84,6 +84,8 @@ if (mode === "backup") {
     }
   }
 }
-for (const b of bad.slice(0, 20)) console.log(`   FALHA ${b}`);
+// Logs públicos (BACKUP_PUBLIC_LOG=1): só o motivo, sem o caminho do objeto.
+const pub = process.env.BACKUP_PUBLIC_LOG === "1";
+for (const b of bad.slice(0, 20)) console.log(`   FALHA ${pub ? b.replace(/^.*?: /, "<objeto>: ") : b}`);
 console.log(`   arquivos ${mode}: ${ok} íntegros, ${bad.length} com falha`);
 process.exit(bad.length ? 2 : 0);

@@ -4,6 +4,8 @@
 #
 #  push na branch claude/criaflow-backup-cloud → autoteste (origem descartável) + conectividade (só leitura)
 #  workflow_dispatch → autoteste | conectividade | backup (backup exige confirmação e o dono do repositório)
+# Segredos SÓ no ambiente `backup-producao` (nunca em secrets do repositório): o job autoteste não usa ambiente e não
+# os recebe. O ambiente deve exigir revisor e aceitar só as branches main e claude/criaflow-backup-cloud.
 name: reelsflow-backup
 
 on:
@@ -77,6 +79,7 @@ jobs:
       - name: Leitura de banco, Storage e destino (nenhuma escrita)
         env:
           MODE: conectividade
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
           SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
