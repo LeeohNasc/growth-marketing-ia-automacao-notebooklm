@@ -33,8 +33,8 @@ concurrency:
 
 env:
   PROJECT_REF: mxeazufhstmdvpvhfjhw
-  RCLONE_VERSION: v1.68.2
-  RCLONE_SHA256: 0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c
+  PIN_RCLONE_VERSION: v1.68.2
+  PIN_RCLONE_SHA256: 0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c
 
 jobs:
   autoteste:
