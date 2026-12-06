@@ -16,9 +16,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(__dirname, "..", "test-results", "studio-samples");
 mkdirSync(OUT, { recursive: true });
 const FX = "/fixtures";
-const SRC = { A: `${FX}/split-top.mp4`, B: `${FX}/split-bottom.mp4`, M: `${FX}/split-podcast-44k.mp4`, N: `${FX}/split-noaudio.mp4` };
-const ID = { A: "00000000-0000-4000-8000-00000000000a", B: "00000000-0000-4000-8000-00000000000b", M: "00000000-0000-4000-8000-00000000000c", N: "00000000-0000-4000-8000-00000000000d" };
-const DUR = { A: 6, B: 4, M: 5, N: 3 };
+const SRC = { A: `${FX}/split-top.mp4`, B: `${FX}/split-bottom.mp4`, M: `${FX}/split-podcast-44k.mp4`, N: `${FX}/split-noaudio.mp4`, P: `${FX}/music.mp3`, Q: `${FX}/music.m4a` };
+const ID = {
+  A: "00000000-0000-4000-8000-00000000000a",
+  B: "00000000-0000-4000-8000-00000000000b",
+  M: "00000000-0000-4000-8000-00000000000c",
+  N: "00000000-0000-4000-8000-00000000000d",
+  P: "00000000-0000-4000-8000-00000000000e",
+  Q: "00000000-0000-4000-8000-00000000000f",
+};
+const DUR = { A: 6, B: 4, M: 5, N: 3, P: 6, Q: 6 };
 const save = (name: string, b64: string) => {
   const f = path.join(OUT, name);
   writeFileSync(f, Buffer.from(b64, "base64"));
@@ -126,6 +133,34 @@ test.describe("Studio — arquivo final", () => {
     const s = ffprobe(f).streams as Stream[];
     expect(s.find((x) => x.codec_type === "video")).toMatchObject({ width: 720, height: 1280 });
     expect(s.find((x) => x.codec_type === "audio")).toBeUndefined();
+  });
+
+  for (const k of ["P", "Q"] as const) {
+    test(`música de arquivo só de áudio (${k === "P" ? "MP3 44,1 kHz" : "M4A AAC"}) com fade de saída`, async ({ page }) => {
+      const cfg = {
+        version: 1,
+        clips: [clip("c1", "N", 0, 3), clip("c2", "A", 0, 2, { muted: true })],
+        music: { mediaId: ID[k], name: "trilha", sourceDurationS: DUR[k], inS: 0, outS: 6, startAtS: 0, volume: 1, fadeInS: 0, fadeOutS: 2 },
+      };
+      const r = await render(page, cfg, ["N", "A", k]);
+      expect(r.error, r.message).toBeUndefined();
+      expect(r.hasAudio).toBe(true);
+      const f = save(`studio-musica-${k === "P" ? "mp3" : "m4a"}.mp4`, r.data!);
+      const s = ffprobe(f).streams as Stream[];
+      expect(s.find((x) => x.codec_type === "audio")?.codec_name).toBe("aac");
+      expect(Math.abs(Number(ffprobe(f).format.duration) - 5)).toBeLessThan(0.15);
+      const full = band(f, 550, 0.5, 1.5); // ganho 100%
+      const tail = band(f, 550, 4.6, 0.35); // fim do fade de saída
+      expect(full).toBeGreaterThan(-35);
+      expect(full - tail).toBeGreaterThan(10);
+      expect(near(pixel(f, 1, 540, 960), [245, 158, 11], 50)).toBe(true); // imagem do clipe, não da música
+    });
+  }
+
+  test("arquivo só de áudio não serve como clipe", async ({ page }) => {
+    const r = await render(page, { version: 1, clips: [clip("c1", "P", 0, 2)], music: null }, ["P"]);
+    expect(r.error).toBe("blocked");
+    expect(r.message).toContain("só áudio");
   });
 
   test("bloqueios: projeto vazio e mídia ausente não geram arquivo", async ({ page }) => {

@@ -1,0 +1,66 @@
+[
+  {
+    "ok": true,
+    "msg": "music.mp3: enviado para a Biblioteca"
+  },
+  {
+    "ok": true,
+    "msg": "music.mp3: analisado pelo worker em modo Edge → audio / audio/mpeg / ready / mp3 / 6034 / null"
+  },
+  {
+    "ok": true,
+    "msg": "music.mp3: caminho no Storage com extensão certa"
+  },
+  {
+    "ok": true,
+    "msg": "music.m4a: enviado para a Biblioteca"
+  },
+  {
+    "ok": true,
+    "msg": "music.m4a: analisado pelo worker em modo Edge → audio / audio/mp4 / ready / aac / 6000 / null"
+  },
+  {
+    "ok": true,
+    "msg": "music.m4a: caminho no Storage com extensão certa"
+  },
+  {
+    "ok": true,
+    "msg": "fila do worker para os áudios: probe:succeeded,probe:succeeded"
+  },
+  {
+    "ok": true,
+    "msg": "seletor de música lista os áudios: music, music, music, music, music"
+  },
+  {
+    "ok": true,
+    "msg": "áudio NÃO aparece na lista de clipes (só vídeos)"
+  },
+  {
+    "ok": true,
+    "msg": "MP3 escolhido como música e salvo no projeto (aceito pela regra do banco)"
+  },
+  {
+    "ok": true,
+    "msg": "exportação com música MP3: video / ready / h264 / aac / 6016"
+  },
+  {
+    "ok": true,
+    "msg": "ffprobe do MP4: h264,video aac,audio"
+  },
+  {
+    "ok": true,
+    "msg": "trilha de áudio audível (volume médio -22.1 dB)"
+  },
+  {
+    "ok": true,
+    "msg": "Composer aberto com o vídeo exportado"
+  },
+  {
+    "ok": true,
+    "msg": "Composer não aceita o áudio como mídia da publicação"
+  },
+  {
+    "ok": true,
+    "msg": "sem erros de JavaScript na página (0)"
+  }
+]

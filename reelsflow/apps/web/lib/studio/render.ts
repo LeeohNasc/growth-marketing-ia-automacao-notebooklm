@@ -56,8 +56,20 @@ export type StudioRenderResult = { blob: Blob; thumbnail: Blob | null; durationS
 const RATE = 48_000;
 
 export async function probeStudioSource(blob: Blob): Promise<StudioSourceInfo> {
-  const i = await probeSplitSource(blob);
-  return { durationS: i.durationS, hasAudio: i.hasAudio, width: i.width, height: i.height };
+  if (blob.size === 0) throw new SplitRenderError("empty", "O arquivo está vazio.");
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const hasVideo = Boolean(await input.getPrimaryVideoTrack().catch(() => null));
+  if (hasVideo) {
+    const i = await probeSplitSource(blob);
+    return { durationS: i.durationS, hasAudio: i.hasAudio, width: i.width, height: i.height };
+  }
+  // Só áudio (MP3/M4A): serve como música. Largura/altura 0 = não pode ser clipe.
+  const a = await input.getPrimaryAudioTrack().catch(() => null);
+  if (!a) throw new SplitRenderError("no_media", "O arquivo não tem vídeo nem áudio legível (corrompido ou formato não suportado).");
+  if (!(await a.canDecode())) throw new SplitRenderError("audio_codec", `Este navegador não decodifica esse áudio (${a.codec ?? "codec desconhecido"}). Use MP3 ou M4A (AAC).`);
+  const durationS = await input.computeDuration();
+  if (!(durationS > 0)) throw new SplitRenderError("duration", "Não foi possível ler a duração do áudio.");
+  return { durationS, hasAudio: true, width: 0, height: 0 };
 }
 
 export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string, Blob>, opts: StudioExportOptions = {}): Promise<StudioRenderResult> {
@@ -90,7 +102,8 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const vTracks: Record<string, InputVideoTrack> = {};
   const aTracks: Record<string, InputAudioTrack | null> = {};
   for (const id of ids) {
-    vTracks[id] = (await inputs[id]!.getPrimaryVideoTrack())!;
+    // a música pode ser um arquivo só de áudio: faixa de vídeo só para as origens dos clipes
+    if (cfg.clips.some((c) => c.mediaId === id)) vTracks[id] = (await inputs[id]!.getPrimaryVideoTrack())!;
     aTracks[id] = info[id]!.hasAudio ? await inputs[id]!.getPrimaryAudioTrack() : null;
   }
 
