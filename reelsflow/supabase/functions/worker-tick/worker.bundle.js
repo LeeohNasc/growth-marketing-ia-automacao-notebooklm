@@ -1,7 +1,7 @@
 // GERADO por apps/worker/scripts/build-edge.mjs — não editar.
 
 
-// packages/connectors/src/types.ts
+// ../../packages/connectors/src/types.ts
 var ConnectorError = class extends Error {
   errorClass;
   code;
@@ -24,7 +24,7 @@ function toConnectorError(err, sideEffectStarted) {
   return new ConnectorError(isTimeout ? "timeout" : "unknown", msg, { sideEffectStarted });
 }
 
-// packages/connectors/src/mock.ts
+// ../../packages/connectors/src/mock.ts
 var MOCK_BEHAVIORS = [
   "success",
   "slow",
@@ -86,7 +86,7 @@ var MockConnector = class {
   }
 };
 
-// packages/connectors/src/registry.ts
+// ../../packages/connectors/src/registry.ts
 var SIMULATED_DISABLED_MESSAGE = "Contas simuladas est\xE3o desativadas neste ambiente. O post n\xE3o foi publicado em nenhuma rede.";
 var ConnectorRegistry = class {
   map = /* @__PURE__ */ new Map();
@@ -114,7 +114,7 @@ var ConnectorRegistry = class {
   }
 };
 
-// packages/connectors/src/crypto.ts
+// ../../packages/connectors/src/crypto.ts
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 var TokenCipher = class _TokenCipher {
   constructor(keys, current) {
@@ -155,7 +155,7 @@ var TokenCipher = class _TokenCipher {
   }
 };
 
-// packages/connectors/src/meta/graph.ts
+// ../../packages/connectors/src/meta/graph.ts
 var DEFAULT_GRAPH_VERSION = "v27.0";
 var MetaApiError = class extends Error {
   constructor(message, httpStatus, body, retryAfterSeconds) {
@@ -253,7 +253,7 @@ var GraphClient = class {
   }
 };
 
-// packages/connectors/src/meta/instagram-login.ts
+// ../../packages/connectors/src/meta/instagram-login.ts
 var INSTAGRAM_GRAPH_HOST = "graph.instagram.com";
 var expiresAt = (seconds) => seconds && seconds > 0 ? new Date(Date.now() + seconds * 1e3) : null;
 async function refreshInstagramToken(graph, token) {
@@ -287,7 +287,7 @@ async function fetchInstagramProfile(graph, token) {
   };
 }
 
-// packages/connectors/src/meta/instagram.ts
+// ../../packages/connectors/src/meta/instagram.ts
 var defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var InstagramConnector = class {
   constructor(graph, opts = {}) {
@@ -450,7 +450,7 @@ var InstagramConnector = class {
   }
 };
 
-// packages/connectors/src/meta/facebook.ts
+// ../../packages/connectors/src/meta/facebook.ts
 var done = (s) => s === "complete" || s === "completed";
 var FacebookConnector = class {
   constructor(graph, opts = {}) {
@@ -560,10 +560,10 @@ var FacebookConnector = class {
   }
 };
 
-// packages/connectors/src/meta/signed-request.ts
+// ../../packages/connectors/src/meta/signed-request.ts
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// packages/connectors/src/zernio/client.ts
+// ../../packages/connectors/src/zernio/client.ts
 var ZERNIO_BASE_URL = "https://zernio.com/api/v1";
 var ZERNIO_SOCIAL_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube"];
 var zernioId = (v) => v == null ? null : typeof v === "string" ? v : v._id;
@@ -750,7 +750,7 @@ function redact(message, key) {
   return key ? message.split(key).join("[redacted]") : message;
 }
 
-// packages/connectors/src/zernio/connector.ts
+// ../../packages/connectors/src/zernio/connector.ts
 var TRANSIENT_CATEGORIES = /* @__PURE__ */ new Set(["platform_error", "platform_rate_limit", "quota_exhausted", "system_error"]);
 var AUTH_CATEGORIES = /* @__PURE__ */ new Set(["auth_expired", "account_issue"]);
 var PENDING_STATES = /* @__PURE__ */ new Set(["pending", "processing", "uploading", "publishing", "scheduled"]);
@@ -923,7 +923,7 @@ function classifyZernioError(e, sideEffect) {
   return new ConnectorError("permanent", e.message, opts);
 }
 
-// apps/worker/src/db.ts
+// src/db.ts
 function postgresJsDb(sql) {
   return {
     async query(text, values = []) {
@@ -947,7 +947,7 @@ var POSTGRES_JS_OPTIONS = {
   }
 };
 
-// apps/worker/src/log.ts
+// src/log.ts
 var SECRET_KEYS = /token|secret|key|authorization|password|signed/i;
 function sanitize(fields) {
   const out = {};
@@ -963,7 +963,7 @@ function createLogger(base = {}, sink = (l) => process.stdout.write(l + "\n")) {
   return { debug: emit("debug"), info: emit("info"), warn: emit("warn"), error: emit("error") };
 }
 
-// apps/worker/src/publishing/credentials.ts
+// src/publishing/credentials.ts
 var PgCredentialProvider = class {
   constructor(db, cipher) {
     this.db = db;
@@ -990,7 +990,7 @@ var PgCredentialProvider = class {
   }
 };
 
-// apps/worker/src/publishing/store.ts
+// src/publishing/store.ts
 var PgMockStore = class {
   constructor(db) {
     this.db = db;
@@ -1016,7 +1016,7 @@ var PgMockStore = class {
   }
 };
 
-// apps/worker/src/storage.ts
+// src/storage.ts
 import { createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile, copyFile } from "node:fs/promises";
 import path from "node:path";
@@ -1024,7 +1024,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 
-// supabase/functions/_shared/keys.ts
+// ../../supabase/functions/_shared/keys.ts
 function apikeyOnlyFetch(base = fetch) {
   return ((input, init) => {
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : void 0));
@@ -1037,7 +1037,7 @@ function apikeyOnlyFetch(base = fetch) {
   });
 }
 
-// apps/worker/src/storage.ts
+// src/storage.ts
 var SupabaseStorage = class {
   constructor(url, serviceKey, bucket = "media") {
     this.bucket = bucket;
@@ -1093,7 +1093,7 @@ var SupabaseStorage = class {
   }
 };
 
-// apps/worker/src/notify/email.ts
+// src/notify/email.ts
 var EmailSendError = class extends Error {
   constructor(message, permanent) {
     super(message);
@@ -1140,13 +1140,13 @@ var ACTION = {
   "plan.limit_reached": "Abra Assinatura para ver o uso e os planos."
 };
 function composeEmail(p, appUrl) {
-  const subject = `[ReelsFlow] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
+  const subject = `[CriaFlow] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
   const pick = (k) => typeof p.payload[k] === "string" ? String(p.payload[k]).slice(0, 120) : null;
   const lines = [`Workspace: ${p.workspace}`];
   if (pick("account")) lines.push(`Conta: ${pick("account")}`);
   if (pick("campaign")) lines.push(`Campanha: ${pick("campaign")}`);
   if (pick("media")) lines.push(`V\xEDdeo: ${pick("media")}`);
-  lines.push("", ACTION[p.type] ?? "Abra o ReelsFlow para ver os detalhes.");
+  lines.push("", ACTION[p.type] ?? "Abra o CriaFlow para ver os detalhes.");
   if (appUrl) lines.push("", `${appUrl.replace(/\/$/, "")}/w/${p.slug}/notifications`);
   lines.push("", "Voc\xEA recebe este e-mail porque \xE9 membro do workspace. Ajuste em Notifica\xE7\xF5es \u2192 Prefer\xEAncias.");
   return { subject, text: lines.join("\n") };
@@ -1223,7 +1223,7 @@ async function deliverEmails(db, deps) {
   return out;
 }
 
-// packages/domain/src/validators.ts
+// ../../packages/domain/src/validators.ts
 import { z } from "npm:zod@4.6.7";
 function isValidTimezone(tz) {
   if (!tz || tz.length > 64) return false;
@@ -1267,7 +1267,7 @@ var updateMediaSchema = z.object({
 });
 var collectionNameSchema = z.string().trim().min(1, { message: "Informe um nome." }).max(80, { message: "M\xE1ximo de 80 caracteres." });
 
-// packages/domain/src/media.ts
+// ../../packages/domain/src/media.ts
 var DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 var TUS_CHUNK_SIZE = 6 * 1024 * 1024;
 function formatBytes(bytes) {
@@ -1394,7 +1394,7 @@ function evaluateImageCompatibility(img, sizeBytes) {
   if (sizeBytes && sizeBytes > 8 * MB_) ig.push({ level: "error", code: "too_large", message: "Imagem acima de 8 MB." });
   ig.push({ level: "warning", code: "feed_post", message: "Imagem: publicada no feed (n\xE3o como Reel), somente por contas conectadas via Zernio." });
   const fb = [{ level: "warning", code: "feed_post", message: "Imagem: publicada como foto na P\xE1gina, somente via Zernio." }];
-  const no = (label) => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O ReelsFlow n\xE3o publica imagens no ${label}.` }] });
+  const no = (label) => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O CriaFlow n\xE3o publica imagens no ${label}.` }] });
   const st = (issues) => issues.some((i) => i.level === "error") ? "error" : issues.length ? "warning" : "ok";
   return {
     rulesVersion: IMAGE_RULES_VERSION,
@@ -1486,7 +1486,7 @@ function extraHashtags(caption, tags) {
   return tags.filter((t) => !inText.has(t.toLowerCase()));
 }
 
-// packages/domain/src/scheduling/schedule.ts
+// ../../packages/domain/src/scheduling/schedule.ts
 import { Temporal } from "npm:temporal-polyfill@1.0.8";
 import { z as z2 } from "npm:zod@4.6.7";
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -1532,7 +1532,7 @@ function generateSlots(rule, opts) {
   return out.sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
 }
 
-// packages/domain/src/scheduling/precedence.ts
+// ../../packages/domain/src/scheduling/precedence.ts
 var ORDER = ["media", "campaign", "account", "global"];
 function resolveContent(layers) {
   const pick = (key, isSet) => {
@@ -1556,7 +1556,7 @@ function composeCaption(content, maxLength = 2200) {
   return { text: full.slice(0, maxLength), truncated: true };
 }
 
-// packages/domain/src/scheduling/plan.ts
+// ../../packages/domain/src/scheduling/plan.ts
 import { Temporal as Temporal2 } from "npm:temporal-polyfill@1.0.8";
 var COMPAT_KEY = {
   instagram: "instagram_reels",
@@ -1652,7 +1652,7 @@ function buildPlan(input) {
   return { jobs: truncated ? jobs.slice(0, maxJobs) : jobs, skipped, truncated };
 }
 
-// packages/domain/src/scheduling/job-state.ts
+// ../../packages/domain/src/scheduling/job-state.ts
 function publicationBackoffSeconds(attempt, opts = {}) {
   if (opts.retryAfterSeconds && opts.retryAfterSeconds > 0) return Math.min(24 * 3600, Math.ceil(opts.retryAfterSeconds));
   const base = Math.min(3600, 60 * 2 ** Math.max(0, attempt - 1));
@@ -1664,7 +1664,7 @@ function reconcileDelaySeconds(attemptsDone) {
   return Math.min(3600, 30 * 2 ** Math.max(0, attemptsDone));
 }
 
-// packages/domain/src/editorial/layout.ts
+// ../../packages/domain/src/editorial/layout.ts
 var CARD_FORMATS = {
   feed: { width: 1080, height: 1350, label: "Feed 4:5 (1080\xD71350)" },
   square: { width: 1080, height: 1080, label: "Quadrado 1:1 (1080\xD71080)" },
@@ -1672,10 +1672,23 @@ var CARD_FORMATS = {
 };
 var CARD_FORMAT_KEYS = Object.keys(CARD_FORMATS);
 
-// packages/domain/src/privacy/export.ts
+// ../../packages/domain/src/privacy/export.ts
 var EXPORT_MEDIA_URL_TTL_SECONDS = 2 * 3600;
 
-// apps/worker/src/publishing/rules.ts
+// ../../packages/domain/src/split/layout.ts
+var DEFAULT_CLIP = { startS: 0, endS: null, zoom: 1, offsetX: 0, offsetY: 0 };
+var DEFAULT_SPLIT = {
+  version: 1,
+  ratio: "50/50",
+  main: "top",
+  top: { ...DEFAULT_CLIP },
+  bottom: { ...DEFAULT_CLIP },
+  // Padrão pedido: áudio do superior, inferior em silêncio.
+  audio: { mode: "top", topVolume: 1, bottomVolume: 0.35 },
+  duration: "main"
+};
+
+// src/publishing/rules.ts
 var RULE_DEFAULTS = {
   append_from_collection: { enabled: true, params: {} },
   retry_transient: { enabled: true, params: { max_attempts: 6 } },
@@ -1717,7 +1730,7 @@ async function workspaceAdmins(db, workspaceId) {
   return r.rows.map((x) => x.user_id);
 }
 
-// apps/worker/src/publishing/automations.ts
+// src/publishing/automations.ts
 var PENDING = "('draft','scheduled','queued','preparing','uploading','processing_remote','publishing','failed_retryable','uncertain','needs_review')";
 async function appendFromCollections(db, log, now = /* @__PURE__ */ new Date()) {
   const { rows: campaigns } = await db.query(
@@ -1855,7 +1868,7 @@ async function completeCampaigns(db, now = /* @__PURE__ */ new Date()) {
   return done2;
 }
 
-// apps/worker/src/publishing/execute.ts
+// src/publishing/execute.ts
 var LeaseLost = class extends Error {
 };
 var NO_ATTEMPT_WAIT_CODES = /* @__PURE__ */ new Set(["ig_processing", "zernio_processing", "zernio_not_configured", "zernio_api_key", "zernio_payment_required"]);
@@ -2164,7 +2177,7 @@ async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
   return rows.length;
 }
 
-// apps/worker/src/publishing/tokens.ts
+// src/publishing/tokens.ts
 var REFRESH_WINDOW_DAYS = 15;
 var WARN_WINDOW_DAYS = 7;
 async function notifyOncePerDay(db, workspaceId, type, accountId, payload) {
@@ -2252,7 +2265,7 @@ async function maintainInstagramTokens(db, deps, limit = 5) {
   return { refreshed, failed, expired: expired.rowCount ?? 0 };
 }
 
-// apps/worker/src/publishing/zernio-accounts.ts
+// src/publishing/zernio-accounts.ts
 var ZERNIO_HEALTH_EVERY_MINUTES = 10;
 async function syncZernioAccounts(db, deps) {
   const due = await db.query(
@@ -2293,7 +2306,7 @@ async function syncZernioAccounts(db, deps) {
   return { checked: due.rows.length, changed };
 }
 
-// apps/worker/src/publishing/metrics-sync.ts
+// src/publishing/metrics-sync.ts
 var METRICS_SYNC_EVERY_MINUTES = 180;
 var WINDOW_DAYS = 92;
 var MAX_PAGES = 10;
@@ -2487,7 +2500,7 @@ async function syncContentMetrics(db, deps) {
   }
 }
 
-// apps/worker/src/publishing/scheduler.ts
+// src/publishing/scheduler.ts
 async function promoteDue(db, prepLeadSeconds = 0) {
   const late = await db.query(
     `update public.publication_jobs j
@@ -2563,7 +2576,7 @@ async function reapPublicationLeases(db) {
   return { requeued: requeued.rowCount ?? 0, uncertain: uncertain.rowCount ?? 0 };
 }
 
-// apps/worker/src/handlers/purge.ts
+// src/handlers/purge.ts
 var handlePurge = async (job, { db, storage, log }) => {
   const paths = Array.isArray(job.payload.paths) ? job.payload.paths.filter((p) => typeof p === "string") : [];
   if (job.media_asset_id) {
@@ -2585,11 +2598,11 @@ var handlePurge = async (job, { db, storage, log }) => {
   log.info("purge done", { job_id: job.id, files: paths.length });
 };
 
-// apps/worker/src/handlers/probe.ts
+// src/handlers/probe.ts
 import { mkdtemp, readFile as readFile2, rm as rm2 } from "node:fs/promises";
 import path2 from "node:path";
 
-// apps/worker/src/ffmpeg.ts
+// src/ffmpeg.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 var run = promisify(execFile);
@@ -2609,7 +2622,7 @@ async function makeThumbnail(paths, file, out, durationMs) {
   );
 }
 
-// apps/worker/src/media/mp4.ts
+// src/media/mp4.ts
 var MAX_MOOV_BYTES = 32 * 1024 * 1024;
 var fourcc = (b, o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
 function* boxes(view, buf, from, to) {
@@ -2789,7 +2802,7 @@ function bufferReader(buf) {
   return { size: buf.byteLength, read: async (o, l) => buf.subarray(o, o + l) };
 }
 
-// apps/worker/src/media/image.ts
+// src/media/image.ts
 var ImageProbeError = class extends Error {
   constructor(code) {
     super(code);
@@ -2825,7 +2838,7 @@ async function probeJpeg(reader) {
   throw new ImageProbeError("no_dimensions");
 }
 
-// apps/worker/src/handlers/probe.ts
+// src/handlers/probe.ts
 var PROBE_FAILURE_REASONS = {
   no_video_stream: "invalid_video",
   invalid_output: "invalid_video",
@@ -2984,7 +2997,7 @@ async function notifyBatchCompleted(deps, media) {
   );
 }
 
-// apps/worker/src/maintenance.ts
+// src/maintenance.ts
 async function expireStaleUploads(db, storage, log) {
   const { rows } = await db.query(
     `select id, workspace_id, storage_path from public.media_assets
@@ -3021,7 +3034,7 @@ async function processStorageGc(db, storage, log) {
   return rows.length;
 }
 
-// apps/worker/src/queue.ts
+// src/queue.ts
 async function claimJobs(db, workerId, limit, leaseSeconds) {
   const { rows } = await db.query(
     `update public.media_jobs j
@@ -3079,7 +3092,7 @@ async function reapExpiredLeases(db) {
   return r.rowCount ?? 0;
 }
 
-// apps/worker/src/worker.ts
+// src/worker.ts
 var HANDLERS = { probe: handleProbe, purge: handlePurge };
 async function runJob(job, deps, opts) {
   const log = deps.log;
@@ -3165,7 +3178,7 @@ async function tick(deps, opts, state) {
   return processed;
 }
 
-// apps/worker/src/edge.ts
+// src/edge.ts
 async function runEdgeTick(env, postgres, invocationId) {
   const log = createLogger({ service: "reelsflow-worker-edge", invocation: invocationId }, (l) => console.log(l));
   const db = postgresJsDb(postgres(env.databaseUrl, { ...POSTGRES_JS_OPTIONS, max: 4 }));

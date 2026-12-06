@@ -7,3 +7,4 @@ export * from "./editorial/yuv";
 export * from "./privacy/export";
 export * from "./split/layout";
 export * from "./analytics";
+export * from "./studio/timeline";

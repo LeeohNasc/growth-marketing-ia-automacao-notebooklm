@@ -15,6 +15,12 @@ export type SplitProjectRow = {
   created_at: string; updated_at: string;
 };
 type SplitProjectUpdate = { title?: string; config?: Json; top_media_id?: string | null; bottom_media_id?: string | null };
+export type StudioProjectRow = {
+  id: string; workspace_id: string; created_by: string | null; title: string; config: Json;
+  render_status: CardRenderStatus; render_error: string | null; rendered_media_id: string | null; render_started_at: string | null; rendered_at: string | null;
+  created_at: string; updated_at: string;
+};
+type StudioProjectUpdate = { title?: string; config?: Json };
 export type EditorialCardRow = {
   id: string; workspace_id: string; created_by: string | null; template_type: "editorial_card"; template_version: number;
   title: string; page_name: string; username: string; headline: string; caption: string | null; hashtags: string[];
@@ -63,6 +69,7 @@ export type MediaAssetRow = {
   /** Card Editorial que gerou este arquivo final (se houver). */
   source_card_id: string | null;
   source_split_id?: string | null;
+  source_studio_id?: string | null;
 };
 
 type Timestamps = { created_at: string };
@@ -207,6 +214,12 @@ export type Database = {
         Update: SplitProjectUpdate;
         Relationships: [];
       };
+      studio_projects: {
+        Row: StudioProjectRow;
+        Insert: Pick<StudioProjectRow, "workspace_id" | "created_by" | "title"> & StudioProjectUpdate;
+        Update: StudioProjectUpdate;
+        Relationships: [];
+      };
       media_assets: {
         Row: MediaAssetRow;
         Insert: never;
@@ -318,6 +331,10 @@ export type Database = {
       attach_split_render: { Args: { p_project: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_split_project: { Args: { p_project: string }; Returns: string };
       delete_split_project: { Args: { p_project: string }; Returns: undefined };
+      set_studio_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
+      attach_studio_render: { Args: { p_project: string; p_media: string }; Returns: CardRenderStatus };
+      duplicate_studio_project: { Args: { p_project: string }; Returns: string };
+      delete_studio_project: { Args: { p_project: string }; Returns: undefined };
       delete_editorial_card: { Args: { p_card: string }; Returns: undefined };
       create_workspace: {
         Args: { p_name: string; p_timezone: string };

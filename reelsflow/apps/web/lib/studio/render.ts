@@ -1,0 +1,259 @@
+"use client";
+import {
+  ALL_FORMATS,
+  AudioSample,
+  AudioSampleSource,
+  BlobSource,
+  BufferTarget,
+  Input,
+  Mp4OutputFormat,
+  Output,
+  QUALITY_HIGH,
+  QUALITY_MEDIUM,
+  VideoSample,
+  VideoSampleSink,
+  VideoSampleSource,
+  type InputAudioTrack,
+  type InputVideoTrack,
+} from "mediabunny";
+import {
+  BT709_LIMITED,
+  STUDIO_OUTPUT,
+  clipDuration,
+  clipGain,
+  clipStarts,
+  coverCrop,
+  musicGainAt,
+  musicWindow,
+  rgbaToI420Limited,
+  totalDuration,
+  validateStudio,
+  type StudioConfig,
+  type StudioSourceInfo,
+} from "@reelsflow/domain";
+import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/lib/split/render";
+
+/**
+ * Renderização do ARQUIVO FINAL do Studio (vários clipes em sequência + música), no navegador
+ * (WebCodecs + mediabunny), com as MESMAS funções da prévia (`clipStarts`, `coverCrop`, `musicGainAt`).
+ *  - vídeo: H.264 vertical 9:16, 30 fps constantes, I420 BT.709 faixa limitada, faststart;
+ *  - áudio: áudio de cada clipe × volume (0 quando mudo) + música × volume × fade, somados e
+ *    limitados a [-1, 1], codificados em AAC 48 kHz estéreo (WASM quando o navegador não tem AAC).
+ * Os arquivos de origem nunca são alterados.
+ */
+export { SplitRenderError as StudioRenderError };
+
+export type StudioExportOptions = {
+  /** Altura de saída: 1920 (1080×1920) ou 1280 (720×1280). */
+  resolution?: 1920 | 1280;
+  quality?: "high" | "medium";
+  onProgress?: (p: number) => void;
+  signal?: AbortSignal;
+};
+
+export type StudioRenderResult = { blob: Blob; thumbnail: Blob | null; durationS: number; hasAudio: boolean; width: number; height: number };
+
+const RATE = 48_000;
+
+export async function probeStudioSource(blob: Blob): Promise<StudioSourceInfo> {
+  const i = await probeSplitSource(blob);
+  return { durationS: i.durationS, hasAudio: i.hasAudio, width: i.width, height: i.height };
+}
+
+export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string, Blob>, opts: StudioExportOptions = {}): Promise<StudioRenderResult> {
+  if (typeof VideoEncoder === "undefined") {
+    throw new SplitRenderError("no_webcodecs", "Este navegador não consegue gerar vídeo. Use o Chrome, Edge ou Safari atualizados no computador.");
+  }
+  const H = opts.resolution === 1280 ? 1280 : STUDIO_OUTPUT.height;
+  const W = Math.round((H * STUDIO_OUTPUT.width) / STUDIO_OUTPUT.height / 2) * 2;
+  const fps = STUDIO_OUTPUT.fps;
+
+  // ---------- origens (uma Input por mídia, mesmo se usada em vários clipes)
+  const ids = [...new Set([...cfg.clips.map((c) => c.mediaId), ...(cfg.music ? [cfg.music.mediaId] : [])])];
+  const info: Record<string, StudioSourceInfo | null> = {};
+  const inputs: Record<string, Input> = {};
+  for (const id of ids) {
+    const b = blobs[id];
+    if (!b) {
+      info[id] = null;
+      continue;
+    }
+    info[id] = await probeStudioSource(b);
+    inputs[id] = new Input({ source: new BlobSource(b), formats: ALL_FORMATS });
+  }
+  const blocking = validateStudio(cfg, info).filter((i) => i.blocking);
+  if (blocking.length) throw new SplitRenderError("blocked", blocking.map((b) => b.message).join(" "));
+
+  const total = totalDuration(cfg);
+  const frames = Math.max(1, Math.round(total * fps));
+  const starts = clipStarts(cfg);
+  const vTracks: Record<string, InputVideoTrack> = {};
+  const aTracks: Record<string, InputAudioTrack | null> = {};
+  for (const id of ids) {
+    vTracks[id] = (await inputs[id]!.getPrimaryVideoTrack())!;
+    aTracks[id] = info[id]!.hasAudio ? await inputs[id]!.getPrimaryAudioTrack() : null;
+  }
+
+  const clipHasAudio = cfg.clips.some((c) => aTracks[c.mediaId] && clipGain(c) > 0);
+  const win = musicWindow(cfg);
+  const musicTrack = cfg.music && win ? aTracks[cfg.music.mediaId] : null;
+  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0);
+  if (withAudio && !(await canMixAudio())) {
+    throw new SplitRenderError("no_aac_encoder", "Este navegador não gera áudio AAC. Use Chrome ou Edge no computador, ou o Safari.");
+  }
+
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const video = new VideoSampleSource({ codec: "avc", bitrate: opts.quality === "medium" ? QUALITY_MEDIUM : QUALITY_HIGH, keyFrameInterval: 2 });
+  output.addVideoTrack(video, { frameRate: fps });
+  const audio = withAudio ? new AudioSampleSource({ codec: "aac", bitrate: 160_000 }) : null;
+  if (audio) output.addAudioTrack(audio);
+
+  await output.start();
+  const abort = () => void output.cancel();
+  opts.signal?.addEventListener("abort", abort, { once: true });
+
+  // ---------- áudio: blocos contíguos; cada bloco é cortado nas fronteiras dos clipes
+  const totalAudio = Math.round(total * RATE);
+  const clipSampleStart = starts.map((s) => Math.round(s * RATE));
+  let audioDone = 0;
+  let clipReader: { index: number; reader: PcmReader | null } | null = null;
+  const musicStart = win ? Math.round(win.from * RATE) : 0;
+  const musicEnd = win ? Math.round(win.to * RATE) : 0;
+  const musicReader = musicTrack && cfg.music ? new PcmReader(musicTrack, cfg.music.inS, cfg.music.outS, false) : null;
+
+  const pushAudio = async (target: number) => {
+    if (!audio) return;
+    while (audioDone < target) {
+      const n = Math.min(RATE / 2, target - audioDone);
+      const l = new Float32Array(n);
+      const r = new Float32Array(n);
+      // clipes
+      let k = 0;
+      while (k < n) {
+        const at = audioDone + k;
+        let idx = 0;
+        while (idx + 1 < clipSampleStart.length && clipSampleStart[idx + 1]! <= at) idx++;
+        const end = idx + 1 < clipSampleStart.length ? clipSampleStart[idx + 1]! : totalAudio;
+        const len = Math.min(n - k, end - at);
+        if (len <= 0) break;
+        const c = cfg.clips[idx]!;
+        if (!clipReader || clipReader.index !== idx) {
+          const t = aTracks[c.mediaId];
+          clipReader = { index: idx, reader: t && clipGain(c) > 0 ? new PcmReader(t, c.inS, c.outS, false) : null };
+        }
+        if (clipReader.reader) {
+          const [a, b] = await clipReader.reader.read(len);
+          const g = clipGain(c);
+          for (let j = 0; j < len; j++) {
+            l[k + j] = a[j]! * g;
+            r[k + j] = b[j]! * g;
+          }
+        }
+        k += len;
+      }
+      // música
+      if (musicReader) {
+        const from = Math.max(audioDone, musicStart);
+        const to = Math.min(audioDone + n, musicEnd);
+        if (to > from) {
+          const [a, b] = await musicReader.read(to - from);
+          for (let j = 0; j < to - from; j++) {
+            const g = musicGainAt(cfg, (from + j) / RATE);
+            l[from - audioDone + j]! += a[j]! * g;
+            r[from - audioDone + j]! += b[j]! * g;
+          }
+        }
+      }
+      for (let j = 0; j < n; j++) {
+        l[j] = Math.max(-1, Math.min(1, l[j]!));
+        r[j] = Math.max(-1, Math.min(1, r[j]!));
+      }
+      const data = new Float32Array(n * 2);
+      data.set(l, 0);
+      data.set(r, n);
+      const s = new AudioSample({ data, format: "f32-planar", numberOfChannels: 2, sampleRate: RATE, timestamp: audioDone / RATE });
+      await audio.add(s);
+      s.close();
+      audioDone += n;
+    }
+  };
+
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const yuv = new Uint8Array(W * H * 1.5);
+    let thumbnail: Blob | null = null;
+    const thumbAt = Math.min(frames - 1, fps);
+
+    // Quadro i → clipe e tempo da origem; um iterador por clipe (tempos crescentes dentro do clipe).
+    const frameClip = (i: number) => {
+      const t = i / fps;
+      let idx = 0;
+      while (idx + 1 < starts.length && starts[idx + 1]! <= t + 1e-9) idx++;
+      return idx;
+    };
+    let cur: { index: number; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
+
+    for (let i = 0; i < frames; i++) {
+      if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Exportação cancelada.");
+      const idx = frameClip(i);
+      const c = cfg.clips[idx]!;
+      if (!cur || cur.index !== idx) {
+        await cur?.iter.return(undefined);
+        const first = i;
+        let last = i;
+        while (last + 1 < frames && frameClip(last + 1) === idx) last++;
+        const stamps = (function* () {
+          for (let f = first; f <= last; f++) {
+            const local = f / fps - starts[idx]!;
+            yield Math.min(c.outS - 1e-3, c.inS + Math.max(0, local));
+          }
+        })();
+        cur = { index: idx, iter: new VideoSampleSink(vTracks[c.mediaId]!).samplesAtTimestamps(stamps) };
+      }
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, H);
+      const r = await cur.iter.next();
+      const sample = r.done ? null : r.value;
+      if (sample) {
+        const src = info[c.mediaId]!;
+        const crop = coverCrop({ width: src.width, height: src.height }, { w: W, h: H }, c);
+        sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
+        sample.close();
+      }
+      if (i === thumbAt) thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
+      const rgba = ctx.getImageData(0, 0, W, H).data;
+      const frame = new VideoSample(rgbaToI420Limited(rgba, W, H, yuv), {
+        format: "I420",
+        codedWidth: W,
+        codedHeight: H,
+        timestamp: i / fps,
+        duration: 1 / fps,
+        colorSpace: BT709_LIMITED,
+      });
+      await video.add(frame, i % (fps * 2) === 0 ? { keyFrame: true } : undefined);
+      frame.close();
+      await pushAudio(Math.min(totalAudio, Math.round(((i + 1) / fps + 1) * RATE)));
+      opts.onProgress?.((i + 1) / frames);
+    }
+    await cur?.iter.return(undefined);
+    await pushAudio(totalAudio);
+    video.close();
+    audio?.close();
+    await output.finalize();
+    const buffer = (output.target as BufferTarget).buffer;
+    if (!buffer || buffer.byteLength === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
+    return { blob: new Blob([buffer], { type: "video/mp4" }), thumbnail, durationS: frames / fps, hasAudio: withAudio, width: W, height: H };
+  } catch (e) {
+    if (e instanceof SplitRenderError) throw e;
+    if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Exportação cancelada.");
+    throw new SplitRenderError("encode_failed", `Falha ao gerar o vídeo: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    opts.signal?.removeEventListener("abort", abort);
+  }
+}
+
+/** Duração de cada clipe, para a barra de progresso e a interface. */
+export const studioClipDurations = (cfg: StudioConfig) => cfg.clips.map(clipDuration);
