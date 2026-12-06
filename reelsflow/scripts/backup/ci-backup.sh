@@ -14,9 +14,11 @@ REF="${PROJECT_REF:-mxeazufhstmdvpvhfjhw}"
 export RCLONE_CONFIG="$WORK/rclone.conf"   # inexistente: a configuração do destino vem só de RCLONE_CONFIG_DEST_*
 rm -rf "$WORK"; mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
-out() { echo "$*"; [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; return 0; }
+# Resumo + anotação (visível no check-run). Só conteúdo não sensível passa por aqui.
+note() { [[ -n "${GITHUB_ACTIONS:-}" ]] && { local m="${2//$'\n'/%0A}"; echo "::$1 title=backup ${MODE:-}::${m//\*/}"; }; return 0; }
+out() { echo "$*"; [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; note notice "$*"; }
 mask() { [[ -n "${GITHUB_ACTIONS:-}" && -n "$1" ]] && echo "::add-mask::$1"; return 0; }
-die() { out "**FALHA:** $*"; exit 1; }
+die() { echo "FALHA: $*"; [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && echo "**FALHA:** $*" >> "$GITHUB_STEP_SUMMARY"; note error "FALHA: $*"; exit 1; }
 has_db_creds() { [[ -n "${SUPABASE_DB_PASSWORD:-}" && -n "${SUPABASE_POOLER_HOST:-}" ]]; }
 build_source() {
   [[ "$SUPABASE_POOLER_HOST" =~ ^[a-z0-9.-]+\.pooler\.supabase\.com$ ]] || die "SUPABASE_POOLER_HOST inválido"
