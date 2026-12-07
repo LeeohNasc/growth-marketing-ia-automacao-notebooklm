@@ -64,3 +64,10 @@ Saídas possíveis, cada uma com autorização própria:
 3. Hipótese a verificar: `supabase db dump --linked` com token de acesso pessoal do Supabase. O CLI cria um papel de login **temporário** em produção.
 
 Ainda é possível, sem a senha, testar Storage e B2 (o job de conectividade testa cada item separadamente). A V2.0 não pode ser declarada pronta para lançamento sem backup e restauração real comprovados.
+
+### Validação da branch unificada (07/12)
+
+- **CI `verify` aprovado** no commit `43dcbd9` ([run 47729928947](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47729928947)). Cobre typecheck, lint, unitários, migrations, RLS e integração do worker (publicação, mocks Zernio/Meta), build e E2E.
+- **Código do app idêntico ao da RC1:** nenhuma diferença em `apps/`, `packages/` e `supabase/migrations` desde `59bcce6`. Assim, a homologação descartável aprovada nesse commit vale para esta branch ([run 47477287520](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47477287520): 12 renderizações e 41 verificações, incluindo a P9 da Tela Dividida a 360 px).
+- **Bundle do worker:** o rebuild a partir do código-fonte é idêntico, exceto comentários de caminho.
+- **Preview persistente: BLOQUEADO.** A organização já tem os 2 projetos ativos do plano Free (`reelsflow-dev`, que é a produção, e `reelsflow-homolog`). O `reelsflow-homolog` tem a colisão da migration 12 com a 22 ainda sem reconciliação, e alterá-lo exige autorização. A Vercel Preview compartilha o Supabase de produção. Única alternativa sem custo e sem produção: sandbox temporário com Supabase local, como o que o outro agente usou em 05/12 (expira com a sessão).
