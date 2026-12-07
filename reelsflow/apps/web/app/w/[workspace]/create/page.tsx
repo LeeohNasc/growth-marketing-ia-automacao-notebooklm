@@ -42,7 +42,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
     .limit(200);
   const { data: splits } = await supabase
     .from("split_projects")
-    .select("id, title, config, render_status, updated_at")
+    .select("id, title, config, render_status, render_started_at, updated_at")
     .eq("workspace_id", workspace.id)
     .order("updated_at", { ascending: false })
     .limit(200);
@@ -145,7 +145,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
               const n = Array.isArray((p.config as { clips?: unknown[] } | null)?.clips) ? (p.config as { clips: unknown[] }).clips.length : 0;
               return (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <Link href={`/w/${slug}/create/studio/${p.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">
+                  <Link href={`/w/${slug}/create/studio/${p.id}`} className="min-w-0 flex-1 wrap-anywhere font-medium hover:underline max-sm:basis-full">
                     {p.title}
                   </Link>
                   <span className="text-xs text-muted-foreground">
@@ -197,11 +197,15 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
           <ul className="divide-y rounded-xl border bg-card shadow-xs">
             {splits!.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <Link href={`/w/${slug}/create/split/${p.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">
+                <Link href={`/w/${slug}/create/split/${p.id}`} className="min-w-0 flex-1 wrap-anywhere font-medium hover:underline max-sm:basis-full">
                   {p.title}
                 </Link>
                 <span className="text-xs text-muted-foreground">{((p.config ?? {}) as { ratio?: string }).ratio ?? "50/50"}</span>
-                <Badge variant={STATUS[p.render_status].variant}>{STATUS[p.render_status].label}</Badge>
+                {isStaleStudioRender(p.render_status, p.render_started_at) ? (
+                  <Badge variant="outline">Exportação interrompida</Badge>
+                ) : (
+                  <Badge variant={STATUS[p.render_status].variant}>{STATUS[p.render_status].label}</Badge>
+                )}
                 <span className="text-xs text-tech text-muted-foreground">{fmt.format(new Date(p.updated_at))}</span>
               </li>
             ))}
