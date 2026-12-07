@@ -34,3 +34,40 @@ A Tela Dividida foi implementada no #31 e testada pelo CI disponível. A retomad
 - [Run 47475179884](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47475179884): 12 testes de renderização passaram; Supabase descartável iniciou com migrations até 27. O worker confirmou o MP4 H.264/AAC e a miniatura; o Composer abriu com a mídia exportada. A etapa completa falhou por falta do vídeo fictício longo. [Capturas e log parcial](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47475179884/artifacts/15914081287).
 - O arquivo longo passou a ser gerado por FFmpeg em CI. O ensaio de importação também foi corrigido após PostgreSQL rejeitar FKs de tabelas temporárias para tabelas permanentes; as FKs do destino continuam ativas.
 - [Run 47475670722](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47475670722), commit `a26e8e2`, contém ambas as correções. Consultar os resultados desse run para a validação final da Tela Dividida e do rollback.
+
+## Sincronização com a linha Claude · 07/12
+
+Branch `claude/criaflow-v2-rc1-sync` = esta RC1 + 11 commits da linha `claude/criaflow-v2-integracao`/`claude/criaflow-backup-cloud`, aplicados sem conflito.
+
+Esses commits trazem:
+- o bundle do worker regenerado;
+- `docs/release/RC_V2.md`;
+- o teste Studio → Composer → Fila;
+- o script de backup com cobertura completa: grants, cron, gatilhos em auth, histórico de migrations, arquivos do Storage com sha256;
+- o workflow `reelsflow-backup.yml`.
+
+### Backup na nuvem (GitHub Actions → Backblaze B2): estado em 07/12
+
+| Item | Estado | Evidência |
+|---|---|---|
+| Pipeline completo com origem descartável | VALIDADO | [run 47719027305](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47719027305): 82/82 tabelas, estrutura OK, AES-256 decifrado e conferido (14/14), destino relido com sha256 idêntico |
+| Rede runner → Supabase | VALIDADO | TCP 5432 aberto nos poolers `aws-0` e `aws-1` de sa-east-1; HTTPS 200 |
+| Ambiente `backup-producao` | CONFIGURADO pelo dono | Revisor obrigatório, sem bypass de administradores, branches `main` e `claude/criaflow-backup-cloud`. A pausa para aprovação ainda não foi observada |
+| Secrets | 5 de 6 + variável | **Falta `SUPABASE_DB_PASSWORD`** |
+| Conectividade autenticada (PostgreSQL, Storage, B2) | NÃO TESTADA | Depende da execução aprovada |
+
+**Bloqueio P0:** a senha do banco de produção é desconhecida, e redefini-la **não está autorizada**. Sem ela não há dump do PostgreSQL.
+
+Saídas possíveis, cada uma com autorização própria:
+1. Recuperar a senha num local onde ela já esteja guardada.
+2. Redefinir a senha, depois de confirmar que nenhum serviço a usa.
+3. Hipótese a verificar: `supabase db dump --linked` com token de acesso pessoal do Supabase. O CLI cria um papel de login **temporário** em produção.
+
+Ainda é possível, sem a senha, testar Storage e B2 (o job de conectividade testa cada item separadamente). A V2.0 não pode ser declarada pronta para lançamento sem backup e restauração real comprovados.
+
+### Validação da branch unificada (07/12)
+
+- **CI `verify` aprovado** no commit `43dcbd9` ([run 47729928947](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47729928947)). Cobre typecheck, lint, unitários, migrations, RLS e integração do worker (publicação, mocks Zernio/Meta), build e E2E.
+- **Código do app idêntico ao da RC1:** nenhuma diferença em `apps/`, `packages/` e `supabase/migrations` desde `59bcce6`. Assim, a homologação descartável aprovada nesse commit vale para esta branch ([run 47477287520](https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/actions/runs/47477287520): 12 renderizações e 41 verificações, incluindo a P9 da Tela Dividida a 360 px).
+- **Bundle do worker:** o rebuild a partir do código-fonte é idêntico, exceto comentários de caminho.
+- **Preview persistente: BLOQUEADO.** A organização já tem os 2 projetos ativos do plano Free (`reelsflow-dev`, que é a produção, e `reelsflow-homolog`). O `reelsflow-homolog` tem a colisão da migration 12 com a 22 ainda sem reconciliação, e alterá-lo exige autorização. A Vercel Preview compartilha o Supabase de produção. Única alternativa sem custo e sem produção: sandbox temporário com Supabase local, como o que o outro agente usou em 05/12 (expira com a sessão).
