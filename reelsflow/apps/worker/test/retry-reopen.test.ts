@@ -100,7 +100,7 @@ const camp = async (id: string) => (await q("select * from public.campaigns wher
 const posts = async (acc: string) => (await q("select 1 from public.mock_remote_posts where social_account_id = $1", [acc])).length;
 
 beforeAll(async () => {
-  [owner, editor, viewer, outsider] = await Promise.all(["o", "e", "v", "x"].map(newUser));
+  [owner, editor, viewer, outsider] = (await Promise.all(["o", "e", "v", "x"].map(newUser))) as [string, string, string, string];
   ws = (await q("insert into public.workspaces (name, slug, created_by) values ('Retry', $1, $2) returning id", [`retry-${uid()}`, owner]))[0]!.id;
   await q("insert into public.workspace_members (workspace_id, user_id, role) values ($1,$2,'owner'),($1,$3,'editor'),($1,$4,'viewer')", [ws, owner, editor, viewer]);
   const other = (await q("insert into public.workspaces (name, slug, created_by) values ('Outro', $1, $2) returning id", [`outro-${uid()}`, outsider]))[0]!.id;
