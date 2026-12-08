@@ -743,7 +743,7 @@ export function CalendarView(p: Props) {
                         {j.batchSize > 1 ? `Aprovar lote (${j.batchSize})` : "Aprovar"}
                       </Button>
                     )}
-                    {j.editorial === "approved" && (
+                    {j.editorial === "approved" && p.canApprove && (
                       <Button size="sm" disabled={pending} onClick={() => plan(j.campaignId!, "schedule")}>
                         {j.batchSize > 1 ? `Agendar lote (${j.batchSize})` : "Agendar"}
                       </Button>

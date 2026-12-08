@@ -45,14 +45,14 @@ function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
   );
 }
 
-export function CampaignActions({ slug, id, status, canEdit }: { slug: string; id: string; status: CampaignRow["status"]; canEdit: boolean }) {
+export function CampaignActions({ slug, id, status, canEdit, canSchedule = true }: { slug: string; id: string; status: CampaignRow["status"]; canEdit: boolean; canSchedule?: boolean }) {
   const { pending, msg, run } = useAction();
   const ask = useConfirm();
   if (!canEdit) return null;
   return (
     <div className="grid justify-items-end gap-2">
       <div className="flex flex-wrap gap-2">
-        {status === "draft" && (
+        {status === "draft" && canSchedule && (
           <Button disabled={pending} onClick={() => run(() => campaignStatusAction(slug, id, "activate"), "Campanha ativada. As publicações seguirão o calendário.")}>
             <Play /> Ativar automação
           </Button>
@@ -62,12 +62,12 @@ export function CampaignActions({ slug, id, status, canEdit }: { slug: string; i
             <Pause /> Pausar
           </Button>
         )}
-        {status === "paused" && (
+        {status === "paused" && canSchedule && (
           <Button disabled={pending} onClick={() => run(() => campaignStatusAction(slug, id, "resume"), "Campanha retomada. Publicações vencidas durante a pausa vão para revisão.")}>
             <Play /> Retomar
           </Button>
         )}
-        {["draft", "active", "paused"].includes(status) && (
+        {(status === "draft" || (canSchedule && ["active", "paused"].includes(status))) && (
           <Button variant="outline" disabled={pending} onClick={() => run(() => replanAction(slug, id))}>
             <RefreshCw /> Recalcular calendário
           </Button>
@@ -85,6 +85,9 @@ export function CampaignActions({ slug, id, status, canEdit }: { slug: string; i
           </Button>
         )}
       </div>
+      {!canSchedule && (status === "draft" || status === "paused") && (
+        <p className="text-sm text-muted-foreground">Seu papel planeja; um administrador aprova e agenda.</p>
+      )}
       <Msg msg={msg} />
     </div>
   );

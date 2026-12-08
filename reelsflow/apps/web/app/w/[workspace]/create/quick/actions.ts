@@ -255,6 +255,7 @@ export async function plannedContentAction(slug: string, campaignId: string, act
     const { error } = await supabase.from("campaigns").update({ editorial_status: action === "approve" ? "approved" : "planned" }).eq("id", campaignId);
     if (error) result = { ok: false, message: error.code === "42501" ? "Só administradores aprovam conteúdo." : "Não foi possível mudar o estado." };
   } else if (action === "schedule") {
+    if (!can(role, "approveContent")) return { ok: false, message: "Só administradores agendam. O conteúdo continua planejado." };
     if (c.editorial_status !== "approved") return { ok: false, message: "Aprove o conteúdo antes de agendar." };
     // Sem replanejar: os horários aprovados (prévia do lote, ajustes no calendário/feed) são mantidos exatamente.
     // O banco manda para revisão o que já tiver passado do horário (set_campaign_status), nunca publica atrasado.

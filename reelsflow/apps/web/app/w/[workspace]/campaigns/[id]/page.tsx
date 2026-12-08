@@ -173,7 +173,7 @@ export default async function CampaignPage({
             {ORDER_LABELS[campaign.order_strategy as OrderStrategy]}
           </p>
         </div>
-        <CampaignActions slug={slug} id={id} status={campaign.status} canEdit={canEdit} />
+        <CampaignActions slug={slug} id={id} status={campaign.status} canEdit={canEdit} canSchedule={can(role, "approveContent")} />
       </div>
 
       {sp.created && campaign.status === "draft" && (

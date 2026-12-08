@@ -23,7 +23,8 @@ describe("Planejamento editorial — banco", () => {
   });
 
   /** Campanha de 1 item e 1 alvo, criada pelo editor, com 1 publicação em rascunho daqui a `h` horas. */
-  async function plannedItem(status: "planned" | "approved", h = 24) {
+  async function plannedItem(status: "planned" | "approved", h = 24, by?: string) {
+    const author = by ?? editor;
     const media = (
       await pool.query<{ id: string }>(
         `insert into public.media_assets (workspace_id, name, original_filename, storage_path, mime_type, size_bytes, sha256, status)
@@ -32,13 +33,13 @@ describe("Planejamento editorial — banco", () => {
       )
     ).rows[0]!.id;
     return asUser(
-      editor,
+      author,
       async (db) => {
         const c = (
           await db.query<{ id: string }>(
             `insert into public.campaigns (workspace_id, name, timezone, weekdays, times, start_date, created_by, editorial_status)
              values ($1, 'Plan', 'America/Sao_Paulo', '{1,2,3,4,5,6,7}', '{09:00}', current_date, $2, $3) returning id`,
-            [ws, editor, status],
+            [ws, author, status],
           )
         ).rows[0]!.id;
         const t = (await db.query<{ id: string }>("insert into public.campaign_targets (campaign_id, workspace_id, social_account_id) values ($1,$2,$3) returning id", [c, ws, account])).rows[0]!.id;
@@ -94,7 +95,10 @@ describe("Planejamento editorial — banco", () => {
     expect(row.editorial_status).toBe("approved");
     expect(row.approved_by).toBe(owner);
     expect(row.approved_at).not.toBeNull();
-    expect((await activate(editor, c)).rows[0]?.s).toBe("active");
+    // agendar também exige admin (migration 33): o editor não agenda nem o que já foi aprovado
+    await expectPgError(activate(editor, c), DENIED);
+    expect(await jobStatuses(c)).toEqual(["draft"]);
+    expect((await activate(owner, c)).rows[0]?.s).toBe("active");
     expect(await jobStatuses(c)).toEqual(["scheduled"]);
     // depois de agendado, o estado editorial não muda mais
     await expectPgError(asUser(owner, (db) => db.query("update public.campaigns set editorial_status = 'planned' where id = $1", [c])), ["P0001"]);
@@ -121,10 +125,18 @@ describe("Planejamento editorial — banco", () => {
     expect(await jobStatuses(c)).toEqual(["draft"]);
   });
 
-  it("campanhas sem planejamento (padrão 'approved') continuam como antes", async () => {
-    const c = await plannedItem("approved");
-    expect((await activate(editor, c)).rows[0]?.s).toBe("active");
+  it("campanhas criadas por admin (padrão 'approved') continuam como antes", async () => {
+    const c = await plannedItem("approved", 24, owner);
+    expect((await pool.query("select editorial_status from public.campaigns where id = $1", [c])).rows[0].editorial_status).toBe("approved");
+    expect((await activate(owner, c)).rows[0]?.s).toBe("active");
     expect(await jobStatuses(c)).toEqual(["scheduled"]);
+  });
+
+  it("editor que pede 'approved' ao criar recebe 'planned' (migration 33) e não ativa", async () => {
+    const c = await plannedItem("approved");
+    expect((await pool.query("select editorial_status, approved_by from public.campaigns where id = $1", [c])).rows[0]).toEqual({ editorial_status: "planned", approved_by: null });
+    await expectPgError(activate(editor, c), DENIED);
+    expect(await jobStatuses(c)).toEqual(["draft"]);
   });
 
   it("isolamento: outro workspace não vê nem aprova o planejado", async () => {
