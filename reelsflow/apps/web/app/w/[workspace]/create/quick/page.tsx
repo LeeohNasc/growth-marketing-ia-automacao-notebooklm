@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Criar publicação" };
 const VIDEO_LIMIT = 1000;
 const THUMB_LIMIT = 200;
 
-export default async function QuickPublishPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ media?: string }> }) {
+export default async function QuickPublishPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ media?: string; date?: string }> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
   const { workspace, role } = await requireWorkspace(slug);
@@ -51,6 +51,16 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   // Sugestão de horário: próxima hora cheia com pelo menos 30 min de folga.
   const now = Temporal.Now.zonedDateTimeISO(tz);
   const next = now.add({ minutes: 30 }).round({ smallestUnit: "hour", roundingMode: "ceil" });
+  // Data vinda do Calendário (clique no dia): aceita só AAAA-MM-DD válida, de hoje em diante.
+  let startDate = next.toPlainDate();
+  if (sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date)) {
+    try {
+      const d = Temporal.PlainDate.from(sp.date, { overflow: "reject" });
+      if (Temporal.PlainDate.compare(d, now.toPlainDate()) >= 0 && Temporal.PlainDate.compare(d, startDate) > 0) startDate = d;
+    } catch {
+      /* data inválida: mantém a sugestão */
+    }
+  }
   const accs: QuickAccount[] = (accounts ?? []).map((a) => {
     const s = (a.settings ?? {}) as {
       default_caption?: string;
@@ -117,7 +127,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
           defaults={{
             media: (videos ?? []).some((v) => v.id === sp.media) ? sp.media! : "",
             account: defaultAccount,
-            date: next.toPlainDate().toString(),
+            date: startDate.toString(),
             time: next.toPlainTime().toString({ smallestUnit: "minute" }),
             today: now.toPlainDate().toString(),
           }}

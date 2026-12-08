@@ -4,7 +4,7 @@ import { NetworkIcon } from "@/components/network-icon";
 import { PlatformLabel } from "@/components/platform-label";
 import { useMemo, useState, useTransition } from "react";
 import { Temporal } from "temporal-polyfill";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   EDITABLE_STATUSES,
   JOB_STATUS_LABELS,
@@ -12,6 +12,8 @@ import {
   type JobStatus,
 } from "@reelsflow/domain";
 import { rescheduleJobAction } from "@/app/w/[workspace]/queue/actions";
+import { plannedContentAction, type PlanAction } from "@/app/w/[workspace]/create/quick/actions";
+import Link from "next/link";
 import { JobSheet } from "@/components/job-sheet";
 import { JobStatusBadge, STATUS_DOT } from "@/components/job-status";
 import { Button } from "@/components/ui/button";
@@ -30,8 +32,13 @@ export type CalendarJob = {
   account: string | null;
   platform: string | null;
   campaign: string | null;
+  campaignId: string | null;
+  /** Estado editorial enquanto não agendado: planejado (aguarda aprovação) ou aprovado (pronto para agendar). */
+  editorial: "planned" | "approved" | null;
   thumbUrl: string | null;
 };
+
+const EDITORIAL_LABEL = { planned: "Planejado", approved: "Aprovado" } as const;
 
 type Props = {
   slug: string;
@@ -45,6 +52,7 @@ type Props = {
   accounts: { id: string; display_name: string }[];
   filters: { campaign: string; account: string; status: string };
   canEdit: boolean;
+  canApprove: boolean;
   tz: string;
 };
 
@@ -138,6 +146,24 @@ export function CalendarView(p: Props) {
           }).format(new Date(`${p.anchor}T12:00:00Z`))
         : `${fmtShort(days[0]!)} – ${fmtShort(days.at(-1)!)}`;
 
+  const PLAN_DONE: Record<PlanAction, string> = {
+    approve: "Conteúdo aprovado. Agora ele pode ser agendado.",
+    unapprove: "Conteúdo voltou para planejado.",
+    schedule: "Conteúdo agendado: entra na fila no horário marcado.",
+    cancel: "Conteúdo cancelado.",
+  };
+  const plan = (campaignId: string, action: PlanAction) =>
+    start(async () => {
+      if (
+        action === "cancel" &&
+        !(await ask({ title: "Cancelar este conteúdo?", description: "Todas as publicações dele (em todos os perfis) serão canceladas.", confirmLabel: "Cancelar conteúdo" }))
+      )
+        return;
+      const r = await plannedContentAction(p.slug, campaignId, action);
+      setMsg({ ok: r.ok, text: r.ok ? PLAN_DONE[action] : r.message });
+      router.refresh();
+    });
+
   const drop = (date: string) => {
     const job = p.jobs.find((j) => j.id === dragId);
     setDragId(null);
@@ -179,13 +205,14 @@ export function CalendarView(p: Props) {
         }}
         onDragEnd={() => setDragId(null)}
         onClick={() => setOpenId(j.id)}
-        title={`${j.time} · ${j.media ?? "—"} · ${j.account ?? "—"} · ${JOB_STATUS_LABELS[j.status]}`}
+        title={`${j.time} · ${j.media ?? "—"} · ${j.account ?? "—"} · ${j.editorial ? EDITORIAL_LABEL[j.editorial] : JOB_STATUS_LABELS[j.status]}`}
         className={cn(
           "flex w-full min-w-0 items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left text-xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           compact
             ? (NET_TINT[j.platform ?? ""] ?? "border-border bg-card")
             : "bg-card shadow-xs hover:bg-accent",
           draggable && "cursor-grab active:cursor-grabbing",
+          j.editorial === "planned" && "border-dashed",
           dragId === j.id && "opacity-50",
         )}
       >
@@ -201,7 +228,9 @@ export function CalendarView(p: Props) {
           />
         )}
         {/* Nome acessível = texto visível + situação (antes um aria-label que não batia com o texto exibido). */}
-        <span className="sr-only">{JOB_STATUS_LABELS[j.status]}: </span>
+        <span className="sr-only">
+          {j.editorial ? EDITORIAL_LABEL[j.editorial] : JOB_STATUS_LABELS[j.status]}:{" "}
+        </span>
         {!compact &&
           (j.thumbUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- URL assinada temporária
@@ -303,6 +332,16 @@ export function CalendarView(p: Props) {
         >
           {d.day}
         </button>
+        {p.canEdit && !past && !outside && (
+          <Link
+            href={`/w/${p.slug}/create/quick?date=${key}`}
+            aria-label={`Criar conteúdo em ${d.day}/${d.month}`}
+            title="Criar conteúdo neste dia"
+            className="-mt-7 inline-grid size-6 place-items-center justify-self-start rounded-full text-muted-foreground opacity-60 hover:bg-accent hover:text-primary hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-3.5" aria-hidden />
+          </Link>
+        )}
         {shown.map((j) => chip(j, opts.compact))}
         {opts.maxItems && list.length > opts.maxItems && (
           <button
@@ -578,6 +617,14 @@ export function CalendarView(p: Props) {
               : `${selJobs.length} ${selJobs.length === 1 ? "publicação" : "publicações"}`}
             {selDate.equals(Temporal.PlainDate.from(p.today)) && " · hoje"}
           </p>
+          {p.canEdit &&
+            Temporal.PlainDate.compare(selDate, Temporal.PlainDate.from(p.today)) >= 0 && (
+              <Button asChild size="sm" className="mt-3">
+                <Link href={`/w/${p.slug}/create/quick?date=${selected}`}>
+                  <Plus aria-hidden /> Criar conteúdo neste dia
+                </Link>
+              </Button>
+            )}
         </div>
         {selJobs.length > 0 && (
           <ul className="grid gap-1">
@@ -615,10 +662,40 @@ export function CalendarView(p: Props) {
                       )}
                     </span>
                     <span>
-                      <JobStatusBadge status={j.status} />
+                      {j.editorial ? (
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full border px-2 py-0.5 text-xs font-medium",
+                            j.editorial === "planned"
+                              ? "border-dashed text-muted-foreground"
+                              : "border-success/40 bg-success/10 text-success",
+                          )}
+                        >
+                          {EDITORIAL_LABEL[j.editorial]}
+                        </span>
+                      ) : (
+                        <JobStatusBadge status={j.status} />
+                      )}
                     </span>
                   </span>
                 </button>
+                {p.canEdit && j.editorial && j.campaignId && (
+                  <div className="flex flex-wrap gap-1.5 pb-1 pl-[3.75rem]">
+                    {j.editorial === "planned" && p.canApprove && (
+                      <Button size="sm" variant="outline" disabled={pending} onClick={() => plan(j.campaignId!, "approve")}>
+                        Aprovar
+                      </Button>
+                    )}
+                    {j.editorial === "approved" && (
+                      <Button size="sm" disabled={pending} onClick={() => plan(j.campaignId!, "schedule")}>
+                        Agendar
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" disabled={pending} onClick={() => plan(j.campaignId!, "cancel")}>
+                      Cancelar
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

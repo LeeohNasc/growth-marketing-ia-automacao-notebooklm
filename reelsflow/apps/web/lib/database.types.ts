@@ -97,6 +97,7 @@ export type CampaignRow = {
   mode: "mirrored" | "independent"; timezone: string; weekdays: number[]; times: string[]; start_date: string; end_date: string | null;
   order_strategy: string; random_seed: number; caption: string | null; hashtags: string[]; max_lateness_minutes: number;
   activated_at: string | null; completed_at: string | null; summary: Json | null; created_by: string | null; created_at: string; updated_at: string;
+  editorial_status: "planned" | "approved"; approved_by: string | null; approved_at: string | null;
 };
 export type CampaignTargetRow = {
   id: string; campaign_id: string; workspace_id: string; social_account_id: string; offset_minutes: number; weekdays: number[] | null;
@@ -254,8 +255,8 @@ export type Database = {
       campaigns: {
         Row: CampaignRow;
         Insert: Pick<CampaignRow, "workspace_id" | "name" | "timezone" | "weekdays" | "times" | "start_date" | "created_by"> &
-          Partial<Pick<CampaignRow, "template_id" | "source_collection_id" | "mode" | "end_date" | "order_strategy" | "caption" | "hashtags" | "max_lateness_minutes">>;
-        Update: Partial<Pick<CampaignRow, "template_id" | "source_collection_id" | "name" | "mode" | "timezone" | "weekdays" | "times" | "start_date" | "end_date" | "order_strategy" | "random_seed" | "caption" | "hashtags" | "max_lateness_minutes">>;
+          Partial<Pick<CampaignRow, "template_id" | "source_collection_id" | "mode" | "end_date" | "order_strategy" | "caption" | "hashtags" | "max_lateness_minutes" | "editorial_status">>;
+        Update: Partial<Pick<CampaignRow, "template_id" | "source_collection_id" | "name" | "mode" | "timezone" | "weekdays" | "times" | "start_date" | "end_date" | "order_strategy" | "random_seed" | "caption" | "hashtags" | "max_lateness_minutes" | "editorial_status">>;
         Relationships: [];
       };
       campaign_targets: {

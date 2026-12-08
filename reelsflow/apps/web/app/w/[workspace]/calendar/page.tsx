@@ -53,7 +53,7 @@ export default async function CalendarPage({
       to: endInstant,
       limit: 1000,
     }),
-    supabase.from("campaigns").select("id, name").eq("workspace_id", workspace.id).order("name"),
+    supabase.from("campaigns").select("id, name, status, editorial_status").eq("workspace_id", workspace.id).order("name"),
     supabase.from("social_accounts").select("id, display_name").eq("workspace_id", workspace.id).order("display_name"),
   ]);
 
@@ -64,6 +64,8 @@ export default async function CalendarPage({
   const thumbs = await signPaths([...new Set(thumbPathByMedia.values())], 3600);
   const thumbByMedia = new Map([...thumbPathByMedia].map(([id, path]) => [id, thumbs.get(path) ?? null]));
 
+  // Estado editorial (planejado/aprovado) só existe enquanto o conteúdo não foi agendado (campanha em rascunho).
+  const editorialOf = new Map((campaigns ?? []).filter((c) => c.status === "draft").map((c) => [c.id, c.editorial_status as "planned" | "approved"]));
   const jobs: CalendarJob[] = items.map((j) => {
     const z = Temporal.Instant.from(j.scheduled_at).toZonedDateTimeISO(tz);
     return {
@@ -76,6 +78,8 @@ export default async function CalendarPage({
       account: j.account,
       platform: j.platform,
       campaign: j.campaign,
+      campaignId: j.campaignId,
+      editorial: j.status === "draft" && j.campaignId ? (editorialOf.get(j.campaignId) ?? null) : null,
       thumbUrl: j.mediaAssetId ? (thumbByMedia.get(j.mediaAssetId) ?? null) : null,
     };
   });
@@ -92,10 +96,11 @@ export default async function CalendarPage({
         start={start.toString()}
         days={days}
         jobs={jobs}
-        campaigns={campaigns ?? []}
+        campaigns={(campaigns ?? []).map((c) => ({ id: c.id, name: c.name }))}
         accounts={accounts ?? []}
         filters={{ campaign: sp.campaign ?? "", account: sp.account ?? "", status: sp.status && STATUS_GROUPS[sp.status] ? sp.status : "" }}
         canEdit={can(role, "editContent")}
+        canApprove={can(role, "approveContent")}
         tz={tz}
       />
     </div>

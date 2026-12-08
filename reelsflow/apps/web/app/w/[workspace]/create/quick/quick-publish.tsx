@@ -78,6 +78,20 @@ export function accountLabel(a: {
  * derivado do que já foi preenchido. Uma conta por publicação (regra atual do servidor, inalterada).
  * A prévia do texto final usa as mesmas regras do worker (precedência + composição sem hashtag repetida).
  */
+/** Fusos oferecidos por publicação (o padrão do workspace entra sempre). */
+const TIMEZONES = [
+  "America/Sao_Paulo",
+  "America/Manaus",
+  "America/Fortaleza",
+  "America/Noronha",
+  "America/Rio_Branco",
+  "America/New_York",
+  "America/Los_Angeles",
+  "Europe/Lisbon",
+  "Europe/London",
+  "UTC",
+];
+
 export function QuickPublish(props: {
   slug: string;
   workspaceId: string;
@@ -99,11 +113,17 @@ export function QuickPublish(props: {
   const router = useRouter();
   const [mediaId, setMediaId] = useState(props.defaults.media);
   const [q, setQ] = useState("");
-  const [accountId, setAccountId] = useState(props.defaults.account);
+  const [accountIds, setAccountIds] = useState<string[]>(props.defaults.account ? [props.defaults.account] : []);
+  const [tz, setTz] = useState(props.timezone);
+  const [mode, setMode] = useState<"schedule" | "plan">("schedule");
+  const toggleAccount = (id: string) =>
+    setAccountIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const [date, setDate] = useState(props.defaults.date);
   const [time, setTime] = useState(props.defaults.time);
   const video = props.videos.find((v) => v.id === mediaId) ?? null;
-  const account = props.accounts.find((a) => a.id === accountId) ?? null;
+  // a prévia usa o primeiro perfil escolhido (o texto padrão de cada conta pode variar)
+  const chosen = useMemo(() => props.accounts.filter((a) => accountIds.includes(a.id)), [props.accounts, accountIds]);
+  const account = chosen[0] ?? null;
   const [caption, setCaption] = useState(video?.caption ?? "");
   const [extra, setExtra] = useState((video?.hashtags ?? []).join(" "));
   const [result, setResult] = useState<QuickResult | null>(null);
@@ -162,17 +182,20 @@ export function QuickPublish(props: {
   }, [date, time]);
 
   const ready = Boolean(video && account && date && time);
-  const submit = () =>
+  const submit = (m: "schedule" | "plan") =>
     start(async () => {
+      setMode(m);
       setResult(
         await quickScheduleAction({
           slug: props.slug,
           mediaId,
-          accountId,
+          accountIds,
           date,
           time,
+          timezone: tz,
           caption,
           hashtags: extra,
+          mode: m,
         }),
       );
       router.refresh();
@@ -197,20 +220,33 @@ export function QuickPublish(props: {
   const [picking, setPicking] = useState(!props.defaults.media);
 
   const scheduleBtn = (cls?: string) => (
-    <Button
-      type="button"
-      size="lg"
-      className={cn("rounded-xl", cls)}
-      disabled={!ready || pending}
-      onClick={submit}
-    >
-      {pending ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
-      {pending
-        ? "Agendando…"
-        : result && !result.ok && result.retry
-          ? "Tentar de novo"
-          : "Agendar"}
-    </Button>
+    <div className={cn("flex flex-wrap gap-2", cls)}>
+      <Button
+        type="button"
+        size="lg"
+        variant="outline"
+        className="rounded-xl"
+        disabled={!ready || pending}
+        onClick={() => submit("plan")}
+      >
+        {pending && mode === "plan" ? <Loader2 className="animate-spin" /> : <CalendarDays />}
+        {pending && mode === "plan" ? "Salvando…" : "Salvar como planejado"}
+      </Button>
+      <Button
+        type="button"
+        size="lg"
+        className="flex-1 rounded-xl"
+        disabled={!ready || pending}
+        onClick={() => submit("schedule")}
+      >
+        {pending && mode === "schedule" ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
+        {pending && mode === "schedule"
+          ? "Agendando…"
+          : result && !result.ok && result.retry
+            ? "Tentar de novo"
+            : "Agendar"}
+      </Button>
+    </div>
   );
 
   if (result?.ok) {
@@ -220,13 +256,15 @@ export function QuickPublish(props: {
         <section className={step} aria-live="polite">
           <h2 className={stepTitle}>
             <CalendarCheck className="size-5 text-success" aria-hidden />{" "}
-            Agendado
+            {result.planned ? "Planejado" : "Agendado"}
           </h2>
           <p className="text-sm">
-            <strong>{video?.name}</strong> será publicado em{" "}
-            <strong>{account ? accountLabel(account) : ""}</strong> no dia{" "}
-            <strong>{whenLabel}</strong> ({props.timezone.replaceAll("_", " ")}
-            ).
+            <strong>{video?.name}</strong>{" "}
+            {result.planned ? "foi planejado para" : "será publicado em"}{" "}
+            <strong>{chosen.map(accountLabel).join(", ")}</strong> no dia{" "}
+            <strong>{whenLabel}</strong> ({tz.replaceAll("_", " ")}).
+            {result.planned &&
+              " Nada vai para a fila até um administrador aprovar e você agendar no Calendário."}
             {result.note === "already_scheduled" &&
               " Essa publicação já estava agendada — nada foi duplicado."}
           </p>
@@ -550,18 +588,37 @@ export function QuickPublish(props: {
                 />
               </div>
             </div>
+            <div className="grid gap-1">
+              <Label htmlFor="qp-tz" className="text-xs text-muted-foreground">
+                Fuso desta publicação
+              </Label>
+              <select
+                id="qp-tz"
+                value={tz}
+                onChange={(e) => setTz(e.target.value)}
+                className="h-9 rounded-md border bg-background px-2 text-sm"
+              >
+                {[...new Set([props.timezone, ...TIMEZONES])].map((z) => (
+                  <option key={z} value={z}>
+                    {z.replaceAll("_", " ")}
+                    {z === props.timezone ? " (padrão do workspace)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Fuso: {props.timezone.replaceAll("_", " ")}. Pelo menos 10 minutos
-              a partir de agora.
+              Pelo menos 10 minutos a partir de agora, no fuso escolhido.
             </p>
           </div>
 
           <div className="border-t pt-4">
             <fieldset id="qp-3" className="grid gap-2">
-              <legend className="mb-2 text-sm font-medium">Conta</legend>
+              <legend className="mb-2 text-sm font-medium">
+                Perfis{accountIds.length > 1 ? ` (${accountIds.length})` : ""}
+              </legend>
               <div
-                role="radiogroup"
-                aria-label="Conta"
+                role="group"
+                aria-label="Perfis"
                 className="grid max-h-72 gap-1.5 overflow-y-auto"
               >
                 {props.accounts.map((a) => (
@@ -570,11 +627,11 @@ export function QuickPublish(props: {
                     className="flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary-soft/60"
                   >
                     <input
-                      type="radio"
+                      type="checkbox"
                       name="account"
                       value={a.id}
-                      checked={accountId === a.id}
-                      onChange={() => setAccountId(a.id)}
+                      checked={accountIds.includes(a.id)}
+                      onChange={() => toggleAccount(a.id)}
                       className="sr-only"
                       aria-label={accountLabel(a)}
                     />
@@ -595,7 +652,7 @@ export function QuickPublish(props: {
                               ] ?? a.platform)}
                       </span>
                     </span>
-                    {accountId === a.id && (
+                    {accountIds.includes(a.id) && (
                       <Check
                         className="size-4 shrink-0 text-primary"
                         aria-hidden
@@ -605,7 +662,8 @@ export function QuickPublish(props: {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                Uma conta por publicação. Para várias redes, use Campanhas.
+                Marque um ou mais perfis: cada um recebe a sua publicação no
+                mesmo horário.
               </p>
             </fieldset>
           </div>
@@ -632,7 +690,7 @@ export function QuickPublish(props: {
               </dl>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Escolha o vídeo, a conta, a data e o horário.
+                Escolha o vídeo, os perfis, a data e o horário.
               </p>
             )}
           </div>
