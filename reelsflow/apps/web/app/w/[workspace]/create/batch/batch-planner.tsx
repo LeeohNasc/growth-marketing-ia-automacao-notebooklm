@@ -320,7 +320,7 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
                 3. Distribuição
               </h2>
               <p className="text-sm text-muted-foreground">
-                {preview.items.length} conteúdos · {preview.publications} publicações · {byDate.size} dias · até {fmtDate(preview.endDate)} · {preview.capacity} horários livres no período
+                {preview.items.length} conteúdos · {preview.publications} publicações · {byDate.size} {byDate.size === 1 ? "dia" : "dias"} · até {fmtDate(preview.endDate)} · {preview.capacity} horários livres no período
               </p>
             </div>
             {saved ? (

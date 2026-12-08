@@ -70,6 +70,13 @@ export default async function CalendarPage({
   const thumbByMedia = new Map([...thumbPathByMedia].map(([id, path]) => [id, thumbs.get(path) ?? null]));
 
   // Estado editorial (planejado/aprovado) só existe enquanto o conteúdo não foi agendado (campanha em rascunho).
+  // Quantos conteúdos cada rascunho tem: num lote, aprovar/agendar valem para todos e "remover" tira só um item.
+  const draftIds = (campaigns ?? []).filter((c) => c.status === "draft").map((c) => c.id);
+  const { data: draftMedia } = draftIds.length
+    ? await supabase.from("campaign_media").select("campaign_id").in("campaign_id", draftIds).limit(10000)
+    : { data: [] as { campaign_id: string }[] };
+  const sizeOf = new Map<string, number>();
+  for (const r of draftMedia ?? []) sizeOf.set(r.campaign_id, (sizeOf.get(r.campaign_id) ?? 0) + 1);
   const editorialOf = new Map((campaigns ?? []).filter((c) => c.status === "draft").map((c) => [c.id, c.editorial_status as "planned" | "approved"]));
   const jobs: CalendarJob[] = items.map((j) => {
     const z = Temporal.Instant.from(j.scheduled_at).toZonedDateTimeISO(tz);
@@ -87,6 +94,7 @@ export default async function CalendarPage({
       editorial: j.status === "draft" && j.campaignId ? (editorialOf.get(j.campaignId) ?? null) : null,
       thumbUrl: j.mediaAssetId ? (thumbByMedia.get(j.mediaAssetId) ?? null) : null,
       mediaKind: j.mediaKind === "image" ? "image" : "video",
+      batchSize: j.campaignId ? (sizeOf.get(j.campaignId) ?? 1) : 1,
     };
   });
 

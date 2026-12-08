@@ -13,7 +13,7 @@ import {
   type JobStatus,
   type SocialPlatform,
 } from "@reelsflow/domain";
-import { rescheduleJobAction } from "@/app/w/[workspace]/queue/actions";
+import { cancelJobsAction, rescheduleJobAction } from "@/app/w/[workspace]/queue/actions";
 import { plannedContentAction, type PlanAction } from "@/app/w/[workspace]/create/quick/actions";
 import Link from "next/link";
 import { JobSheet } from "@/components/job-sheet";
@@ -39,6 +39,8 @@ export type CalendarJob = {
   editorial: "planned" | "approved" | null;
   thumbUrl: string | null;
   mediaKind: "video" | "image";
+  /** Item de um lote planejado (campanha com vários conteúdos): aprovar/agendar valem para o lote inteiro. */
+  batchSize: number;
 };
 
 const EDITORIAL_LABEL = { planned: "Planejado", approved: "Aprovado" } as const;
@@ -173,6 +175,25 @@ export function CalendarView(p: Props) {
     start(async () => {
       const r = await plannedContentAction(p.slug, campaignId, action);
       setMsg({ ok: r.ok, text: r.ok ? PLAN_DONE[action] : r.message });
+      router.refresh();
+    });
+  };
+
+  /** Em um lote, cancelar remove só este item (as outras publicações do lote ficam como estão). */
+  const removeItem = async (jobId: string) => {
+    if (
+      !(await ask({
+        title: "Remover este item do lote?",
+        description: "Só esta publicação será cancelada. O restante do lote não muda.",
+        confirmLabel: "Remover item",
+        cancelLabel: "Voltar",
+        destructive: true,
+      }))
+    )
+      return;
+    start(async () => {
+      const r = await cancelJobsAction(p.slug, [jobId]);
+      setMsg({ ok: r.ok, text: r.ok ? "Item removido do lote." : (r.message ?? "Não foi possível remover.") });
       router.refresh();
     });
   };
@@ -719,17 +740,23 @@ export function CalendarView(p: Props) {
                   <div className="flex flex-wrap gap-1.5 pb-1 pl-[3.75rem]">
                     {j.editorial === "planned" && p.canApprove && (
                       <Button size="sm" variant="outline" disabled={pending} onClick={() => plan(j.campaignId!, "approve")}>
-                        Aprovar
+                        {j.batchSize > 1 ? `Aprovar lote (${j.batchSize})` : "Aprovar"}
                       </Button>
                     )}
                     {j.editorial === "approved" && (
                       <Button size="sm" disabled={pending} onClick={() => plan(j.campaignId!, "schedule")}>
-                        Agendar
+                        {j.batchSize > 1 ? `Agendar lote (${j.batchSize})` : "Agendar"}
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" disabled={pending} onClick={() => plan(j.campaignId!, "cancel")}>
-                      Cancelar
-                    </Button>
+                    {j.batchSize > 1 ? (
+                      <Button size="sm" variant="ghost" disabled={pending} onClick={() => removeItem(j.id)}>
+                        Remover do lote
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="ghost" disabled={pending} onClick={() => plan(j.campaignId!, "cancel")}>
+                        Cancelar
+                      </Button>
+                    )}
                   </div>
                 )}
               </li>
