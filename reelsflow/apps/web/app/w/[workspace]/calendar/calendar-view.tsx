@@ -152,17 +152,25 @@ export function CalendarView(p: Props) {
     schedule: "Conteúdo agendado: entra na fila no horário marcado.",
     cancel: "Conteúdo cancelado.",
   };
-  const plan = (campaignId: string, action: PlanAction) =>
+  const plan = async (campaignId: string, action: PlanAction) => {
+    // A confirmação fica fora da transição: dentro dela o diálogo só abriria depois da própria ação terminar.
+    if (
+      action === "cancel" &&
+      !(await ask({
+        title: "Cancelar este conteúdo?",
+        description: "Todas as publicações dele (em todos os perfis) serão canceladas.",
+        confirmLabel: "Cancelar conteúdo",
+        cancelLabel: "Voltar",
+        destructive: true,
+      }))
+    )
+      return;
     start(async () => {
-      if (
-        action === "cancel" &&
-        !(await ask({ title: "Cancelar este conteúdo?", description: "Todas as publicações dele (em todos os perfis) serão canceladas.", confirmLabel: "Cancelar conteúdo" }))
-      )
-        return;
       const r = await plannedContentAction(p.slug, campaignId, action);
       setMsg({ ok: r.ok, text: r.ok ? PLAN_DONE[action] : r.message });
       router.refresh();
     });
+  };
 
   const drop = (date: string) => {
     const job = p.jobs.find((j) => j.id === dragId);
