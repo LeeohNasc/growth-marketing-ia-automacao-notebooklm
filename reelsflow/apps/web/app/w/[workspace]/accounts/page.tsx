@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import type { Metadata } from "next";
-import { CONNECTOR_AVAILABILITY, simulatedAccountsEnabled } from "@reelsflow/connectors";
-import { can, SOCIAL_PLATFORM_LABELS, type SocialPlatform } from "@reelsflow/domain";
+import { simulatedAccountsEnabled } from "@reelsflow/connectors";
+import { can } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,14 +12,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { AccountRow, CreateSimulatedForm } from "./accounts-client";
+import { Link2, Plus, ShieldCheck } from "lucide-react";
 import { ZernioConnect } from "./zernio-connect";
 
-export const metadata: Metadata = { title: "Contas Conectadas" };
-
-const BLOCKED: SocialPlatform[] = ["tiktok", "youtube"];
+export const metadata: Metadata = { title: "Conexões" };
 
 const NOTICES: Record<string, { text: string; ok?: boolean }> = {
-  not_configured: { text: "A integração com a Meta não está configurada neste ambiente (META_APP_ID, META_APP_SECRET e TOKEN_ENCRYPTION_KEY)." },
+  not_configured: { text: "A conexão pelo Facebook está indisponível neste ambiente." },
   denied: { text: "A autorização foi cancelada ou recusada na Meta." },
   invalid_state: { text: "A sessão de conexão expirou ou já foi usada. Tente novamente." },
   error: { text: "Não foi possível concluir a conexão com a Meta. Tente novamente em instantes." },
@@ -28,7 +27,7 @@ const NOTICES: Record<string, { text: string; ok?: boolean }> = {
 
 const IG_NOTICES: Record<string, { text: string; ok?: boolean }> = {
   connected: { text: "Conta do Instagram conectada. Ela já pode ser escolhida como destino nas campanhas.", ok: true },
-  not_configured: { text: "O Instagram Login não está configurado neste ambiente (INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET e TOKEN_ENCRYPTION_KEY)." },
+  not_configured: { text: "A conexão pelo Instagram está indisponível neste ambiente." },
   denied: { text: "A autorização foi cancelada ou recusada no Instagram." },
   invalid_state: { text: "A sessão de conexão expirou ou já foi usada. Tente novamente." },
   account_mismatch: { text: "O Instagram devolveu dados de outra conta. Nada foi salvo; tente novamente." },
@@ -43,9 +42,10 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const sp = await searchParams;
   const { workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
-  const [{ data: accounts }, { data: caps }] = await Promise.all([
+  const [{ data: accounts, error: accountsError }, { data: caps }, { data: entitlements }] = await Promise.all([
     supabase.from("social_accounts").select("*").eq("workspace_id", workspace.id).order("created_at"),
     supabase.from("social_account_capabilities").select("social_account_id, capability, granted").eq("workspace_id", workspace.id),
+    supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
   ]);
   const metaEnabled = metaConfig() !== null;
   const igEnabled = instagramConfig() !== null;
@@ -56,29 +56,40 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   // Conexão pelo próprio cliente (Zernio): padrão desligado até a confirmação comercial e o deploy da função.
   const zernioSelfConnect = process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
 
+  // Snapshot desta requisição autenticada, compartilhado com as linhas renderizadas no cliente.
+  // eslint-disable-next-line react-hooks/purity
+  const renderedAt = Date.now();
+  const connected = (accounts ?? []).filter((a) => a.platform !== "mock" && a.status === "active" && (!a.token_expires_at || Date.parse(a.token_expires_at) > renderedAt)).length;
+  const plan = entitlements as { limits?: { accounts_per_platform?: number; social_accounts?: number }; usage?: { accounts_total?: number; accounts_by_platform?: Record<string, number> } } | null;
+  const limit = plan?.limits?.accounts_per_platform;
+  const totalLimit = plan?.limits?.social_accounts;
+
   return (
-    <div className="grid max-w-5xl gap-6">
-      <PageHeader title="Contas conectadas" description="Conexões apenas por OAuth oficial. O CriaFlow nunca pede a senha das suas redes." />
+    <div className="grid max-w-6xl gap-8">
+      <PageHeader title="Conexões" description="Conecte e gerencie suas redes sociais em um só lugar." global={false} tabs={false} actions={canManage && <Button asChild><a href="#redes-sociais"><Plus aria-hidden="true" /> Conectar conta</a></Button>} />
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
       {igNotice && <Alert variant={igNotice.ok ? "success" : "destructive"}>{igNotice.text}</Alert>}
-      {sp.connected && sp.zernio !== "retorno" && <Alert variant="success">{sp.connected} conta(s) conectada(s).</Alert>}
+      {Number(sp.connected) > 0 && connected > 0 && sp.zernio !== "retorno" && <Alert variant="success">Confira as contas vinculadas abaixo.</Alert>}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Contas do workspace</CardTitle>
-          <CardDescription>
-            Pausar uma conta suspende as publicações dela sem alterar o calendário.{" "}
-            <Link href={`/w/${slug}/billing`} className="font-medium text-foreground underline underline-offset-2">
-              Ver limites do plano
-            </Link>
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {(accounts?.length ?? 0) === 0 ? (
-            <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>
-          ) : (
-            <ul className="divide-y rounded-lg border">
+      <section aria-labelledby="minhas-contas" className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 id="minhas-contas" className="text-section-title">Minhas contas</h2>
+          {!accountsError && <Badge variant="secondary">{connected} {connected === 1 ? "conta conectada" : "contas conectadas"}</Badge>}
+          <Link href={`/w/${slug}/billing`} className="text-sm text-muted-foreground underline underline-offset-4 sm:ml-auto">Limites do plano</Link>
+        </div>
+        {typeof totalLimit === "number" && typeof plan?.usage?.accounts_total === "number" && <p className="text-sm text-muted-foreground">{plan.usage.accounts_total} de {totalLimit} contas no plano.</p>}
+        {accountsError ? <Alert variant="destructive">Não foi possível carregar suas contas. Atualize a página para tentar novamente.</Alert> : (accounts?.length ?? 0) === 0 ? (
+          <Card className="py-9 sm:py-12">
+            <CardContent className="grid justify-items-center gap-3 text-center">
+              <span className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><Link2 aria-hidden="true" /></span>
+              <h3 className="text-section-title">Sua primeira conexão começa aqui</h3>
+              <p className="text-sm text-muted-foreground">Adicione uma rede social para começar a publicar.</p>
+              {canManage && <Button asChild variant="outline" className="mt-2"><a href="#redes-sociais">Conectar primeira conta</a></Button>}
+            </CardContent>
+          </Card>
+        ) : (
+            <ul className="divide-y rounded-xl border bg-card">
               {accounts!.map((a) => (
                 <AccountRow
                   key={a.id}
@@ -86,12 +97,14 @@ export default async function AccountsPage({ params, searchParams }: { params: P
                   canManage={canManage}
                   metaEnabled={metaEnabled}
                   igEnabled={igEnabled}
+                  zernioEnabled={zernioSelfConnect}
                   acc={{
                     id: a.id,
                     display_name: a.display_name,
                     username: ((a.settings as { username?: string }) ?? {}).username ?? null,
                     avatar_url: a.avatar_url,
                     token_expires_at: a.token_expires_at,
+                    authorizationExpired: a.token_expires_at !== null && Date.parse(a.token_expires_at) <= renderedAt,
                     provider: a.provider,
                     platform: a.platform,
                     status: a.status,
@@ -103,87 +116,21 @@ export default async function AccountsPage({ params, searchParams }: { params: P
                 />
               ))}
             </ul>
-          )}
-        </CardContent>
-      </Card>
+        )}
+      </section>
 
-      <h2 className="text-section-title mt-2">Conectar novas contas</h2>
-
-      {zernioSelfConnect && canManage && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Conectar uma rede</CardTitle>
-            <CardDescription>
-              Escolha a rede e autorize na própria plataforma. Você volta para cá e a conta aparece na lista. O CriaFlow nunca vê a sua senha.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ZernioConnect slug={slug} returned={sp.zernio === "retorno"}
-              attempt={typeof sp.attempt === "string" ? sp.attempt : undefined}
-              externalAccount={typeof sp.accountId === "string" ? sp.accountId : undefined}
-              returnError={sp.zernio === "retorno" && typeof sp.error === "string" ? sp.error.slice(0, 40) : null}
-              accounts={(accounts ?? []).filter(a => a.provider === "zernio").map(a => ({ id: a.id, platform: a.platform, name: a.display_name }))} />
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-            Instagram
-            <Badge variant={igEnabled ? "secondary" : "outline"}>{igEnabled ? "Configurado" : "Não configurado"}</Badge>
-          </CardTitle>
-          <CardDescription>
-            Conexão pelo login oficial do Instagram (contas profissionais: Empresa ou Criador de conteúdo; não precisa de Página do
-            Facebook). Cada conexão autoriza uma conta: repita para conectar outras. Enquanto o app não tiver aprovação da Meta, só contas
-            adicionadas ao app no painel de desenvolvedores conseguem se conectar.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {igEnabled && canManage ? (
-            <Button asChild>
-              <a href={`/api/oauth/instagram/start?w=${slug}`}>Conectar conta do Instagram</a>
-            </Button>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {igEnabled ? "Somente administradores podem conectar contas." : "Configure o Instagram Login no servidor para habilitar a conexão."}
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {metaEnabled && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Páginas do Facebook</CardTitle>
-            <CardDescription>Conexão pelo Facebook Login, somente para Páginas do Facebook.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {canManage ? (
-              <Button asChild variant="outline">
-                <a href={`/api/oauth/meta/start?w=${slug}`}>Conectar Página do Facebook</a>
-              </Button>
-            ) : (
-              <p className="text-sm text-muted-foreground">Somente administradores podem conectar contas.</p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {BLOCKED.map((p) => (
-          <Card key={p}>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center justify-between text-base">
-                {SOCIAL_PLATFORM_LABELS[p]}
-                <Badge variant="outline">Conexão direta indisponível</Badge>
-              </CardTitle>
-              <CardDescription>{CONNECTOR_AVAILABILITY[p].reason}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
-      </div>
+      <section id="redes-sociais" tabIndex={-1} aria-labelledby="redes-titulo" className="grid scroll-mt-6 gap-3">
+        <h2 id="redes-titulo" className="text-section-title">Redes sociais</h2>
+        {!canManage && <p className="text-sm text-muted-foreground">Peça a um administrador do workspace para conectar novas contas.</p>}
+        <ZernioConnect slug={slug} canManage={canManage} zernioEnabled={zernioSelfConnect} igEnabled={igEnabled} metaEnabled={metaEnabled}
+          limit={typeof limit === "number" ? limit : null} usage={plan?.usage?.accounts_by_platform ?? {}}
+          returned={zernioSelfConnect && canManage && sp.zernio === "retorno"}
+          returnError={sp.zernio === "retorno" && typeof sp.error === "string" ? sp.error.slice(0, 40) : null}
+          attempt={typeof sp.attempt === "string" ? sp.attempt : undefined}
+          externalAccount={typeof sp.accountId === "string" ? sp.accountId : undefined}
+          accounts={(accounts ?? []).filter(a => a.provider === "zernio").map(a => ({ id: a.id, platform: a.platform, name: a.display_name }))} />
+        <p className="flex items-center justify-center gap-2 pt-2 text-center text-sm text-muted-foreground"><ShieldCheck aria-hidden="true" className="size-4 shrink-0" /> Você autoriza na própria rede. Nunca pedimos sua senha.</p>
+      </section>
 
       {simulated && canManage && (
         <Card className="border-warning/40">
@@ -196,9 +143,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
               não levam a conteúdo real.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <CreateSimulatedForm slug={slug} />
-          </CardContent>
+          <CardContent><details><summary className="cursor-pointer text-sm font-medium">Opções avançadas de teste</summary><div className="mt-4"><CreateSimulatedForm slug={slug} /></div></details></CardContent>
         </Card>
       )}
     </div>
