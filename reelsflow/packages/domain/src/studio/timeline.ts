@@ -297,6 +297,11 @@ export function validateStudio(cfg: StudioConfig, sources: Record<string, Studio
       seen.add(c.mediaId);
       return;
     }
+    if (!(s.width > 0 && s.height > 0)) {
+      if (!seen.has(c.mediaId)) out.push({ code: `not_video_${c.mediaId}`, message: `O clipe ${i + 1} aponta para um arquivo sem imagem (só áudio). Use-o como música.`, blocking: true });
+      seen.add(c.mediaId);
+      return;
+    }
     if (c.outS > s.durationS + 0.05) out.push({ code: `range_${c.id}`, message: `O corte do clipe ${i + 1} passa do fim do vídeo.`, blocking: true });
   });
   if (cfg.music) {

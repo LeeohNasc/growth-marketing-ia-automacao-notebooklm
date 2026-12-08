@@ -7,6 +7,7 @@ import {
   ArrowUp,
   CheckSquare,
   Film,
+  Music,
   FolderPlus,
   LayoutGrid,
   List,
@@ -404,7 +405,13 @@ function Thumb({ item, className }: { item: LibraryItem; className?: string }) {
   }
   return (
     <span className={cn("grid place-items-center bg-muted text-muted-foreground", className)}>
-      {item.status === "processing" || item.status === "uploaded" ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Film className="size-5" aria-hidden />}
+      {item.status === "processing" || item.status === "uploaded" ? (
+        <Loader2 className="size-5 animate-spin" aria-hidden />
+      ) : item.kind === "audio" ? (
+        <Music className="size-5" aria-label="Áudio" />
+      ) : (
+        <Film className="size-5" aria-hidden />
+      )}
     </span>
   );
 }

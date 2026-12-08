@@ -70,7 +70,7 @@ import { getPlaybackUrlAction } from "../../../library/actions";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
 import { Timeline } from "./timeline";
 
-export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string };
+export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
 type Source = { blob: Blob; url: string; info: StudioSourceInfo };
 type Props = {
   slug: string;
@@ -96,6 +96,14 @@ async function sniffVideo(file: Blob): Promise<"video/mp4" | "video/quicktime" |
   const at = (i: number, s: string) => s.split("").every((c, k) => b[i + k] === c.charCodeAt(0));
   if (at(4, "ftyp")) return at(8, "qt  ") ? "video/quicktime" : "video/mp4";
   if (at(4, "moov") || at(4, "wide") || at(4, "mdat") || at(4, "free")) return "video/quicktime";
+  return null;
+}
+/** MP3 (etiqueta ID3 ou quadro MPEG) ou M4A (contêiner MP4; a ausência de vídeo é conferida depois). */
+async function sniffAudio(file: Blob): Promise<"audio/mpeg" | "audio/mp4" | null> {
+  const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const at = (i: number, s: string) => s.split("").every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (at(0, "ID3") || (b[0] === 0xff && (b[1]! & 0xe6) === 0xe2)) return "audio/mpeg";
+  if (at(4, "ftyp")) return "audio/mp4";
   return null;
 }
 const isTyping = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -149,6 +157,7 @@ export function StudioEditor(props: Props) {
   const tlRef = useRef<HTMLElement>(null);
   const [tlH, setTlH] = useState(170);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const [audioMsg, setAudioMsg] = useState<string | null>(null);
   const [rights, setRights] = useState(false);
   const [resolution, setResolution] = useState<1920 | 1280>(1920);
   const [quality, setQuality] = useState<"high" | "medium">("high");
@@ -188,6 +197,7 @@ export function StudioEditor(props: Props) {
   const fitPx = Math.max(8, Math.min(240, (tlWidth - 96) / Math.max(1, total)));
   const pxPerS = zoomPx ?? fitPx;
   const names = useMemo(() => Object.fromEntries(library.map((m) => [m.id, m.name])), [library]);
+  const videos = useMemo(() => library.filter((m) => m.kind === "video"), [library]);
   const infos = useMemo(() => {
     const out: Record<string, StudioSourceInfo | null> = {};
     for (const id of studioMediaIds(cfg)) out[id] = sources[id]?.info ?? null;
@@ -315,16 +325,39 @@ export function StudioEditor(props: Props) {
       if (!mime) throw new SplitRenderError("bad_type", "Formato não aceito. Use MP4 ou MOV.");
       setUploadMsg("Verificando o vídeo…");
       const info = await probeStudioSource(file);
+      if (!(info.width > 0)) throw new SplitRenderError("no_video", "Esse arquivo não tem imagem. Para usar como música, envie em Áudio.");
       setUploadMsg("Enviando para a Biblioteca…");
       const name = file.name.replace(/\.[A-Za-z0-9]{1,5}$/, "");
       // Miniatura feita no navegador: em produção o worker (Edge Function) não tem ffmpeg para gerá-la.
       const thumbnail = await makeThumbnail(file).catch(() => null);
       const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: file, name, mime, thumbnail });
-      setLibrary((l) => [{ id: mediaId, name, durationS: info.durationS, size: `${info.width}×${info.height}`, hasAudio: info.hasAudio, status: "uploaded" }, ...l]);
+      setLibrary((l) => [{ id: mediaId, name, durationS: info.durationS, size: `${info.width}×${info.height}`, hasAudio: info.hasAudio, status: "uploaded", kind: "video" }, ...l]);
       setSources((s) => ({ ...s, [mediaId]: { blob: file, url: URL.createObjectURL(file), info } }));
       setUploadMsg(null);
     } catch (e) {
       setUploadMsg(e instanceof SplitRenderError ? e.message : "Falha ao enviar o vídeo.");
+    }
+  }
+
+  /** MP3/M4A para a música de fundo: confere o tipo real, envia para a Biblioteca e já escolhe como música. */
+  async function uploadAudio(file: File) {
+    setAudioMsg(null);
+    try {
+      if (file.size > MAX_SPLIT_BYTES) throw new SplitRenderError("too_large", "Arquivo grande demais: o limite atual é 50 MB por arquivo.");
+      const sniffed = await sniffAudio(file);
+      if (!sniffed) throw new SplitRenderError("bad_type", "Formato não aceito. Use MP3 ou M4A.");
+      setAudioMsg("Verificando o áudio…");
+      const info = await probeStudioSource(file);
+      if (info.width > 0) throw new SplitRenderError("has_video", "Esse arquivo tem vídeo. Envie-o em Mídia; ele também pode ser usado como música.");
+      setAudioMsg("Enviando para a Biblioteca…");
+      const name = file.name.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+      const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: file, name, mime: sniffed });
+      setLibrary((l) => [{ id: mediaId, name, durationS: info.durationS, size: null, hasAudio: true, status: "uploaded", kind: "audio" }, ...l]);
+      setSources((s) => ({ ...s, [mediaId]: { blob: file, url: URL.createObjectURL(file), info } }));
+      apply((c) => ({ ...c, music: makeMusic(mediaId, name, info.durationS) }));
+      setAudioMsg(null);
+    } catch (e) {
+      setAudioMsg(e instanceof SplitRenderError ? e.message : "Falha ao enviar o áudio.");
     }
   }
 
@@ -662,11 +695,11 @@ export function StudioEditor(props: Props) {
                 </label>
               </div>
               {uploadMsg && <p className="text-xs text-muted-foreground" aria-live="polite">{uploadMsg}</p>}
-              {library.length === 0 ? (
+              {videos.length === 0 ? (
                 <p className="text-xs text-muted-foreground">Nenhum vídeo na Biblioteca. Envie um MP4 ou MOV (até 50 MB).</p>
               ) : (
                 <ul className="grid gap-1.5" aria-label="Vídeos da Biblioteca">
-                  {library.map((m) => (
+                  {videos.map((m) => (
                     <li key={m.id} className="flex items-center gap-2 rounded-lg border px-2 py-1.5">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-medium">{m.name}</p>
@@ -688,17 +721,49 @@ export function StudioEditor(props: Props) {
             </>
           ) : (
             <>
-              <h2 className="text-sm font-semibold">Música de fundo</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">Música de fundo</h2>
+                <label className={cn("inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-accent", !edit && "pointer-events-none opacity-60")}>
+                  <Upload className="size-3.5" aria-hidden /> Enviar MP3/M4A
+                  <input
+                    type="file"
+                    accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a"
+                    className="sr-only"
+                    aria-label="Enviar áudio para a Biblioteca"
+                    disabled={!edit}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) void uploadAudio(f);
+                    }}
+                  />
+                </label>
+              </div>
+              {audioMsg && <p className="text-xs text-muted-foreground" aria-live="polite">{audioMsg}</p>}
               <NativeSelect aria-label="Música de fundo" value={music?.mediaId ?? ""} disabled={!edit} onChange={(e) => void chooseMusic(e.target.value || null)}>
                 <option value="">Sem música</option>
-                {library
-                  .filter((m) => m.hasAudio !== false)
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
+                {library.some((m) => m.kind === "audio") && (
+                  <optgroup label="Áudios (MP3/M4A)">
+                    {library
+                      .filter((m) => m.kind === "audio")
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+                <optgroup label="Áudio de um vídeo">
+                  {videos
+                    .filter((m) => m.hasAudio !== false)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                </optgroup>
               </NativeSelect>
+              <p className="text-[11px] text-muted-foreground">Áudios ficam na Biblioteca só como música: não são publicados sozinhos.</p>
               {music && loadError[music.mediaId] && <p className="text-xs text-destructive">{loadError[music.mediaId]}</p>}
               {music && (
                 <div className="grid gap-2">
@@ -716,7 +781,7 @@ export function StudioEditor(props: Props) {
                 </div>
               )}
               <p className="text-[11px] text-muted-foreground">
-                A música vem do áudio de um vídeo da Biblioteca e termina junto com o vídeo. Arquivos só de áudio (MP3, M4A) ainda não são aceitos. Use apenas músicas que você tem direito de usar; o CriaFlow não oferece biblioteca de músicas.
+                A música pode ser um MP3 ou M4A, ou o áudio de um vídeo da Biblioteca, e termina junto com o vídeo. Use apenas músicas que você tem direito de usar; o CriaFlow não oferece biblioteca de músicas.
               </p>
               <p className="text-[11px] text-muted-foreground">O volume e o mudo de cada clipe ficam em Propriedades, ao selecionar o clipe.</p>
             </>

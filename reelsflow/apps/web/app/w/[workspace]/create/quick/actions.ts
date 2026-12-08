@@ -48,10 +48,10 @@ export async function quickScheduleAction(input: QuickInput): Promise<QuickResul
 
   // 2. vídeo e conta (do próprio workspace; RLS também barra)
   const [{ data: media }, { data: account }] = await Promise.all([
-    supabase.from("media_assets").select("id, name, status, deleted_at").eq("id", input.mediaId).eq("workspace_id", workspace.id).maybeSingle(),
+    supabase.from("media_assets").select("id, name, status, deleted_at, kind").eq("id", input.mediaId).eq("workspace_id", workspace.id).maybeSingle(),
     supabase.from("social_accounts").select("id, status").eq("id", input.accountId).eq("workspace_id", workspace.id).maybeSingle(),
   ]);
-  if (!media || media.deleted_at) return { ok: false, field: "media", message: "Escolha um vídeo da Biblioteca." };
+  if (!media || media.deleted_at || media.kind === "audio") return { ok: false, field: "media", message: "Escolha um vídeo da Biblioteca." };
   if (media.status !== "ready") return { ok: false, field: "media", message: "Este vídeo ainda está sendo analisado. Aguarde ficar pronto." };
   if (!account || account.status === "disconnected") return { ok: false, field: "account", message: "Escolha uma conta conectada." };
 

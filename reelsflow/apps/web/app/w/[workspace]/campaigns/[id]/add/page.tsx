@@ -20,6 +20,7 @@ export default async function AddVideosPage({ params }: { params: Promise<{ work
       .select("id, name, duration_ms, compatibility, thumbnail_path, created_at")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
+      .neq("kind", "audio") // áudio (MP3/M4A) é só música do Editor de vídeo; não se publica
       .is("deleted_at", null)
       .order("created_at")
       .limit(1000),
