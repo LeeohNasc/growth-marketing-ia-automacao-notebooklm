@@ -19,9 +19,9 @@ Data: 08/12/2026 · Branch `claude/zellon-v3` · PR #34 (rascunho, sem merge) ·
 | 11 páginas do app | 200, sem erro de console nem 4xx/5xx; navegador só fala com hosts da demo |
 | Envio de vídeo → worker (duração, miniatura) | OK (v3-homolog, 5 s) |
 | Studio: clipe da Biblioteca + envio de MP3 como música + exportação MP4 no navegador | OK (MP3 vira `kind=audio`, pronto em 8 s de duração; exportação em ~7 s) |
-| Biblioteca → Publicação rápida → Fila (conta simulada) | agendamento criado (`scheduled`); execução: ver abaixo |
+| Biblioteca → Publicação rápida → Fila → worker (conta simulada) | OK: agendado 03:08 UTC, `published` às 03:08:01 na 1ª tentativa, 1 post simulado (sem duplicata); nenhuma das 25 publicações anteriores mudou de status |
 | Marca Zellon AI (landing, login, painel, Studio, título, prévia de link, favicon) | OK |
-| Cadastro | **bloqueado fora do código**: o Supabase da demo usa o e-mail padrão, que só envia para membros da equipe ("Email address not authorized"); nenhum usuário fica criado |
+| Cadastro | **não validado de ponta a ponta**: o formulário chega ao Supabase Auth, que recusa o domínio fictício (`400: Email address ... is invalid`); nenhum usuário fica criado. Usar e-mail real exigiria envio pelo SMTP padrão da demo (só entrega para membros da equipe) |
 
 ## Testes simulados (mocks, no CI)
 
@@ -29,11 +29,11 @@ Conexões sociais e OAuth multiperfil Zernio (reserva de uso único, reconexão)
 
 ## Correções feitas nesta etapa
 
-- Worker da demo: wrapper com `Deno.env.set` derrubava a função (500: `NotSupported`). Revertido para um wrapper que não altera o ambiente.
+- Worker da demo: o wrapper com `Deno.env.set` derrubou a função por 3 ciclos (500: `NotSupported`, 02:58–03:00 UTC). Corrigido (versão 6): a flag de contas simuladas é aplicada só à leitura de `ENABLE_SIMULATED_ACCOUNTS` dentro desta demo; desde 03:01 todos os ciclos retornam 202 / "tick done", a fila de mídia represada foi processada (vídeo do Studio `ready`) e a publicação simulada executou. Código do repositório inalterado.
 
 ## Bloqueios externos
 
-1. Segredo `ENABLE_SIMULATED_ACCOUNTS=true` na Edge Function da demo (painel Supabase → Edge Functions → Secrets): sem ele o worker recusa publicar em conta simulada.
+1. (Opcional) Trocar o ajuste do wrapper pelo segredo `ENABLE_SIMULATED_ACCOUNTS=true` no painel da demo.
 2. SMTP próprio (ou desligar confirmação de e-mail) e Site URL no Auth da demo: cadastro e recuperação de senha.
 3. Chaves de teste Zernio e Stripe para a homologação.
 4. Backup de produção (senha do banco) — bloqueia GO de produção, não a homologação.
@@ -42,4 +42,5 @@ Conexões sociais e OAuth multiperfil Zernio (reserva de uso único, reconexão)
 ## Pendências não bloqueantes
 
 - Aviso de console no Studio após exportar ("AudioSample was garbage collected without being closed"): sem efeito no arquivo; P3.
+- Mensagem genérica no cadastro quando o Auth recusa o e-mail ("Não foi possível concluir"): P2.
 - Cookies de sessão sem `Secure` (padrão do @supabase/ssr; o site só é servido em HTTPS): P2.
