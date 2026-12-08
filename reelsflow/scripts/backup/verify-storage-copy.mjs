@@ -5,7 +5,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
 const [before, after, first, second] = process.argv.slice(2);
-assert.ok(second, "Uso: node verify-storage-copy.mjs antes.json depois.json cópia1 cópia2");
+assert.ok(first, "Uso: node verify-storage-copy.mjs antes.json depois.json cópia1 [cópia2]");
 async function inventory(path) {
   const value = JSON.parse(await readFile(path, "utf8"));
   assert.ok(!value.IsTruncated, "Inventário não contém o bucket completo");
@@ -44,13 +44,13 @@ try {
   const source = await inventory(before);
   const current = await inventory(after);
   assert.deepEqual(current, source, "Origem mudou durante as cópias");
-  const roots = [resolve(first), resolve(second)];
+  const roots = second ? [resolve(first), resolve(second)] : [resolve(first)];
   for (const root of roots) assert.deepEqual(await localFiles(root), new Set(source.keys()), "Cópia incompleta ou com arquivos extras");
   const manifest = [];
   for (const key of [...source.keys()].sort()) {
     const [left, right] = await Promise.all(roots.map(root => evidence(join(root, key))));
     assert.equal(left.size, source.get(key).Size, "Tamanho divergente da origem");
-    assert.deepEqual(left, right, "Leituras com conteúdo divergente");
+    if (right) assert.deepEqual(left, right, "Leituras com conteúdo divergente");
     manifest.push({ key, ...left });
   }
   console.log(JSON.stringify({ files: manifest.length, bytes: manifest.reduce((n,x)=>n+x.size,0), manifest }));

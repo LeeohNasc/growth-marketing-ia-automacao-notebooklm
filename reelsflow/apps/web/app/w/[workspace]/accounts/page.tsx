@@ -38,7 +38,7 @@ const IG_NOTICES: Record<string, { text: string; ok?: boolean }> = {
   forbidden: { text: "Somente administradores podem conectar contas." },
 };
 
-export default async function AccountsPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ meta?: string; ig?: string; connected?: string; zernio?: string; error?: string }> }) {
+export default async function AccountsPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ meta?: string; ig?: string; connected?: string; zernio?: string; error?: string; attempt?: string; accountId?: string }> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
   const { workspace, role } = await requireWorkspace(slug);
@@ -118,7 +118,11 @@ export default async function AccountsPage({ params, searchParams }: { params: P
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <ZernioConnect slug={slug} returned={sp.zernio === "retorno"} returnError={sp.zernio === "retorno" ? (sp.error?.slice(0, 40) ?? null) : null} />
+            <ZernioConnect slug={slug} returned={sp.zernio === "retorno"}
+              attempt={typeof sp.attempt === "string" ? sp.attempt : undefined}
+              externalAccount={typeof sp.accountId === "string" ? sp.accountId : undefined}
+              returnError={sp.zernio === "retorno" && typeof sp.error === "string" ? sp.error.slice(0, 40) : null}
+              accounts={(accounts ?? []).filter(a => a.provider === "zernio").map(a => ({ id: a.id, platform: a.platform, name: a.display_name }))} />
           </CardContent>
         </Card>
       )}
