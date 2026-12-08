@@ -9,7 +9,7 @@ import { ensureCardFonts } from "./fonts";
  *  - imagem: JPEG (publicação) ou PNG (download), na resolução exata do formato;
  *  - vídeo: MP4 H.264 (4:2:0), faststart, mesma duração do vídeo de origem; o áudio AAC original é
  *    COPIADO sem recodificar (sincronia e qualidade preservadas).
- * Roda no navegador (WebCodecs): o servidor do ReelsFlow não tem codificador de vídeo.
+ * Roda no navegador (WebCodecs): o servidor do Zellon AI não tem codificador de vídeo.
  */
 export class CardRenderError extends Error {
   constructor(readonly code: string, message: string) {

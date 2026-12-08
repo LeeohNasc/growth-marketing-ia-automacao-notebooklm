@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { Megaphone, Plus } from "lucide-react";
 import { MODE_LABELS, can } from "@reelsflow/domain";
@@ -31,20 +32,20 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Campanhas</h1>
-          <p className="text-sm text-muted-foreground">Cada campanha distribui um conjunto de vídeos automaticamente.</p>
-        </div>
-        {can(role, "editContent") && (
-          <Button asChild>
-            <Link href={`/w/${slug}/campaigns/new`}>
-              <Plus /> Nova campanha
-            </Link>
-          </Button>
-        )}
-      </div>
+    <div className="grid max-w-7xl gap-6">
+      <PageHeader
+        title="Campanhas"
+        description="Cada campanha distribui um conjunto de vídeos automaticamente."
+        actions={
+          can(role, "editContent") && (
+            <Button asChild size="lg" variant="outline" className="rounded-xl">
+              <Link href={`/w/${slug}/campaigns/new`}>
+                <Plus /> Nova campanha
+              </Link>
+            </Button>
+          )
+        }
+      />
       {(campaigns?.length ?? 0) === 0 ? (
         <div className="grid place-items-center gap-2 rounded-xl border border-dashed py-14 text-center">
           <Megaphone className="size-8 text-muted-foreground" aria-hidden />
@@ -52,7 +53,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
           <p className="text-sm text-muted-foreground">Crie uma campanha para gerar o calendário automaticamente.</p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border" tabIndex={0} role="region" aria-label="Lista de campanhas">
+        <div className="relative overflow-x-auto rounded-xl border bg-card shadow-xs" tabIndex={0} role="region" aria-label="Lista de campanhas">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-muted/50 text-left text-muted-foreground">
               <tr>
@@ -77,7 +78,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
                       <Badge variant={CAMPAIGN_STATUS[c.status].variant}>{CAMPAIGN_STATUS[c.status].label}</Badge>
                     </td>
                     <td className="px-4 py-3 tabular-nums">{s ? `${s.published} de ${s.total} publicadas` : "—"}</td>
-                    <td className="px-4 py-3 tabular-nums">{s?.next ? fmt.format(new Date(s.next)) : "—"}</td>
+                    <td className="px-4 py-3 text-tech">{s?.next ? fmt.format(new Date(s.next)) : "—"}</td>
                   </tr>
                 );
               })}

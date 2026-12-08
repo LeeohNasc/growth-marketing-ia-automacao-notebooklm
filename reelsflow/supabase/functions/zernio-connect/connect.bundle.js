@@ -1,7 +1,7 @@
 // GERADO por apps/worker/scripts/build-zernio-connect.mjs — não editar.
 
 
-// ../../packages/connectors/src/zernio/client.ts
+// packages/connectors/src/zernio/client.ts
 var ZERNIO_BASE_URL = "https://zernio.com/api/v1";
 var ZERNIO_SOCIAL_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube"];
 var ZernioApiError = class extends Error {
@@ -94,7 +94,7 @@ var ZernioClient = class _ZernioClient {
     return r.profile;
   }
   /**
-   * Perfil idempotente por `externalId` (id do tenant no ReelsFlow): procura, senão cria.
+   * Perfil idempotente por `externalId` (id do tenant no Zellon AI): procura, senão cria.
    * Corrida entre duas criações: a API responde 409 com details.existingProfileId — reaproveita.
    */
   async ensureProfile(input) {
@@ -141,6 +141,23 @@ var ZernioClient = class _ZernioClient {
     const r = await this.request("GET", "accounts/health");
     return r.accounts ?? [];
   }
+  // ---------------------------------------------------------------- métricas
+  /**
+   * Métricas sincronizadas pela Zernio. Escopo: `postId` (até 100, separados por vírgula) OU `accountId`
+   * (lista do período, paginada). Exige a área `analytics` na conexão da conta.
+   */
+  async listPostMetrics(q) {
+    const query = {
+      postId: q.postId?.length ? q.postId.slice(0, 100).join(",") : void 0,
+      accountId: q.accountId,
+      fromDate: q.fromDate,
+      toDate: q.toDate,
+      cursor: q.cursor,
+      limit: q.limit ? String(Math.min(100, q.limit)) : void 0
+    };
+    const r = await this.request("GET", "metrics/posts", { query });
+    return { data: r?.data ?? [], pagination: r?.pagination, meta: r?.meta };
+  }
   // ---------------------------------------------------------------- posts
   /**
    * Cria o post. `idempotencyKey`: repetir com a mesma chave em 24 h devolve o post original
@@ -170,7 +187,7 @@ function redact(message, key) {
   return key ? message.split(key).join("[redacted]") : message;
 }
 
-// ../../packages/connectors/src/zernio/connect-flow.ts
+// packages/connectors/src/zernio/connect-flow.ts
 function isZernioPlatform(p) {
   return typeof p === "string" && ZERNIO_SOCIAL_PLATFORMS.includes(p);
 }
@@ -179,7 +196,7 @@ async function startZernioConnect(zernio, input) {
   const { profile } = await zernio.ensureProfile({
     externalId: input.workspace.id,
     name: input.workspace.name.slice(0, 100) || "Workspace",
-    description: "Workspace do ReelsFlow"
+    description: "Workspace do Zellon AI"
   });
   const { authUrl } = await zernio.getConnectUrl(input.platform, profile._id, { redirectUrl: input.redirectUrl });
   const url = new URL(authUrl);

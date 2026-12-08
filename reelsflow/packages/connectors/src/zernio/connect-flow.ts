@@ -25,7 +25,7 @@ export async function startZernioConnect(
   const { profile } = await zernio.ensureProfile({
     externalId: input.workspace.id,
     name: input.workspace.name.slice(0, 100) || "Workspace",
-    description: "Workspace do ReelsFlow",
+    description: "Workspace do Zellon AI",
   });
   const { authUrl } = await zernio.getConnectUrl(input.platform, profile._id, { redirectUrl: input.redirectUrl });
   const url = new URL(authUrl);

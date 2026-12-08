@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { can } from "@reelsflow/domain";
 import { STATUS_GROUPS, listJobs } from "@/lib/jobs";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { QueueView } from "./queue-view";
 
-export const metadata: Metadata = { title: "Lista de publicações" };
+export const metadata: Metadata = { title: "Fila de publicação" };
 
 const PAGE = 50;
 
@@ -35,11 +36,8 @@ export default async function QueuePage({
     supabase.from("social_accounts").select("id, display_name").eq("workspace_id", workspace.id).order("display_name"),
   ]);
   return (
-    <div className="mx-auto grid max-w-7xl gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Lista de publicações</h1>
-        <p className="text-sm text-muted-foreground">Todas as publicações e a situação de cada uma. Clique no horário para ver detalhes ou reagendar.</p>
-      </div>
+    <div className="grid max-w-7xl gap-6">
+      <PageHeader title="Fila de publicações" description="Todas as publicações e a situação de cada uma. Clique no horário para ver detalhes ou reagendar." />
       <QueueView
         key={`${group}|${sp.campaign}|${sp.account}|${page}`}
         slug={slug}

@@ -9,7 +9,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Criar conta</h1>
+        <h1 className="text-page-title">Criar conta</h1>
         <p className="text-sm text-muted-foreground">Você receberá um e-mail para confirmar o cadastro.</p>
       </div>
       <SignUpForm next={next} />

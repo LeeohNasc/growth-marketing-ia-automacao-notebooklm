@@ -1,4 +1,4 @@
-// ReelsFlow · exclusão da própria conta (LGPD). verify_jwt ligado: só usuário autenticado.
+// Zellon AI · exclusão da própria conta (LGPD). verify_jwt ligado: só usuário autenticado.
 // A service role é injetada pelo runtime da Supabase e nunca chega ao navegador nem ao app web.
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { apikeyOnlyFetch, resolveKey } from "../_shared/keys.ts";

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { can } from "@reelsflow/domain";
 import { maxUploadBytes } from "@/lib/limits";
 import { listCollections, listMedia } from "@/lib/media";
@@ -27,16 +28,11 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
   const result = unfiltered ?? (await listMedia(workspace.id, { ...query, collection }));
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Biblioteca</h1>
-          <p className="text-sm text-muted-foreground">
-            {result.total} {result.total === 1 ? "vídeo" : "vídeos"}
-            {sp.trash === "1" ? " na lixeira (removidos definitivamente após 30 dias)" : ""}
-          </p>
-        </div>
-      </div>
+    <div className="grid max-w-7xl gap-6">
+      <PageHeader
+        title="Biblioteca"
+        description={`${result.total} ${result.total === 1 ? "vídeo" : "vídeos"}${sp.trash === "1" ? " na lixeira (removidos definitivamente após 30 dias)" : ""}`}
+      />
       {canUpload && (
         // Envio em massa dentro da própria Biblioteca (antes era uma tela separada). Duplicados continuam
         // sendo detectados pelo conteúdo do arquivo antes do envio.

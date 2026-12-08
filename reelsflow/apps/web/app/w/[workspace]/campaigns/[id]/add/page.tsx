@@ -20,6 +20,7 @@ export default async function AddVideosPage({ params }: { params: Promise<{ work
       .select("id, name, duration_ms, compatibility, thumbnail_path, created_at")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
+      .neq("kind", "audio") // áudio (MP3/M4A) é só música do Editor de vídeo; não se publica
       .is("deleted_at", null)
       .order("created_at")
       .limit(1000),
@@ -27,9 +28,9 @@ export default async function AddVideosPage({ params }: { params: Promise<{ work
   ]);
   const thumbs = await signPaths((videos ?? []).map((v) => v.thumbnail_path).filter((p): p is string => Boolean(p)), 3600);
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Adicionar vídeos</h1>
+        <h1 className="text-page-title">Adicionar vídeos</h1>
         <p className="text-sm text-muted-foreground">
           {campaign.name}: os vídeos entram no <strong>fim da fila</strong>, depois do último horário já agendado. Nada do que já está no calendário muda.
         </p>

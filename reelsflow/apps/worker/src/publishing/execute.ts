@@ -170,7 +170,7 @@ async function executeInner(claimed: ClaimedPublication, deps: PublishDeps): Pro
   try {
     connector = deps.connectors.forAccount(ctx.account);
     const viaZernio = ctx.account.provider === "zernio";
-    // Contas via Zernio não têm token no ReelsFlow (a chave da Zernio fica no conector).
+    // Contas via Zernio não têm token no Zellon AI (a chave da Zernio fica no conector).
     const credentials = viaZernio ? null : ((await deps.credentials?.get(ctx.account)) ?? null);
     const mediaUrl = ctx.account.platform === "mock" ? null : ((await deps.mediaUrl?.(ctx.media.storage_path, viaZernio ? ZERNIO_MEDIA_URL_TTL : undefined)) ?? null);
     const io = {

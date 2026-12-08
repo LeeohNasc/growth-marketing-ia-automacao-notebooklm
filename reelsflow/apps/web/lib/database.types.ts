@@ -9,6 +9,18 @@ export type WorkspaceRole = "viewer" | "editor" | "admin" | "owner";
 export type MediaStatus = "uploading" | "uploaded" | "processing" | "ready" | "failed";
 
 export type CardRenderStatus = "draft" | "rendering" | "processing" | "ready" | "error";
+export type SplitProjectRow = {
+  id: string; workspace_id: string; created_by: string | null; title: string; config: Json; top_media_id: string | null; bottom_media_id: string | null;
+  render_status: CardRenderStatus; render_error: string | null; rendered_media_id: string | null; render_started_at: string | null; rendered_at: string | null;
+  created_at: string; updated_at: string;
+};
+type SplitProjectUpdate = { title?: string; config?: Json; top_media_id?: string | null; bottom_media_id?: string | null };
+export type StudioProjectRow = {
+  id: string; workspace_id: string; created_by: string | null; title: string; config: Json;
+  render_status: CardRenderStatus; render_error: string | null; rendered_media_id: string | null; render_started_at: string | null; rendered_at: string | null;
+  created_at: string; updated_at: string;
+};
+type StudioProjectUpdate = { title?: string; config?: Json };
 export type EditorialCardRow = {
   id: string; workspace_id: string; created_by: string | null; template_type: "editorial_card"; template_version: number;
   title: string; page_name: string; username: string; headline: string; caption: string | null; hashtags: string[];
@@ -53,9 +65,11 @@ export type MediaAssetRow = {
   created_at: string;
   updated_at: string;
   /** Gerado pelo banco a partir do MIME: video | image. */
-  kind: "video" | "image";
+  kind: "video" | "image" | "audio"; // "audio" a partir da migration 28 (MP3/M4A, só música)
   /** Card Editorial que gerou este arquivo final (se houver). */
   source_card_id: string | null;
+  source_split_id?: string | null;
+  source_studio_id?: string | null;
 };
 
 type Timestamps = { created_at: string };
@@ -194,6 +208,18 @@ export type Database = {
         Update: EditorialCardUpdate;
         Relationships: [];
       };
+      split_projects: {
+        Row: SplitProjectRow;
+        Insert: Pick<SplitProjectRow, "workspace_id" | "created_by" | "title"> & SplitProjectUpdate;
+        Update: SplitProjectUpdate;
+        Relationships: [];
+      };
+      studio_projects: {
+        Row: StudioProjectRow;
+        Insert: Pick<StudioProjectRow, "workspace_id" | "created_by" | "title"> & StudioProjectUpdate;
+        Update: StudioProjectUpdate;
+        Relationships: [];
+      };
       media_assets: {
         Row: MediaAssetRow;
         Insert: never;
@@ -254,6 +280,24 @@ export type Database = {
         id: string; job_id: string; workspace_id: string; social_account_id: string | null; platform: SocialPlatform; external_id: string | null;
         permalink: string | null; published_at: string; source: "api" | "reconciled" | "manual"; created_at: string;
       }>;
+      social_posts: ReadOnly<{
+        id: string; workspace_id: string; social_account_id: string; platform: SocialPlatform; provider: "zernio"; provider_post_id: string | null;
+        platform_post_id: string; permalink: string | null; published_at: string; origin: "reelsflow" | "external"; external_publication_id: string | null;
+        media_asset_id: string | null; provider_sync_status: string | null; provider_sync_error: string | null; provider_synced_at: string | null;
+        views: number | null; reach: number | null; impressions: number | null; likes: number | null; comments: number | null; shares: number | null;
+        saves: number | null; engagement: number | null; engagement_rate: number | null; follows: number | null; profile_views: number | null;
+        avg_watch_ms: number | null; total_watch_ms: number | null; skip_rate: number | null; completion_rate: number | null;
+        metrics_updated_at: string | null; created_at: string; updated_at: string;
+      }>;
+      social_post_metrics_daily: ReadOnly<{
+        social_post_id: string; workspace_id: string; day: string; captured_at: string; views: number | null; reach: number | null; likes: number | null;
+        comments: number | null; shares: number | null; saves: number | null; engagement: number | null; follows: number | null; profile_views: number | null;
+        total_watch_ms: number | null;
+      }>;
+      metrics_sync_state: ReadOnly<{
+        social_account_id: string; workspace_id: string; status: "pending" | "ok" | "needs_analytics_scope" | "rate_limited" | "error" | "not_supported";
+        last_run_at: string | null; last_success_at: string | null; next_run_at: string; last_error: string | null; posts_seen: number; updated_at: string;
+      }>;
       social_account_capabilities: ReadOnly<{ social_account_id: string; workspace_id: string; capability: string; granted: boolean; details: Json; checked_at: string }>;
       workspace_invitations: ReadOnly<{
         id: string; workspace_id: string; email: string; role: WorkspaceRole; invited_by: string | null; created_at: string;
@@ -283,6 +327,14 @@ export type Database = {
       set_card_render_state: { Args: { p_card: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
       attach_card_render: { Args: { p_card: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_editorial_card: { Args: { p_card: string }; Returns: string };
+      set_split_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
+      attach_split_render: { Args: { p_project: string; p_media: string }; Returns: CardRenderStatus };
+      duplicate_split_project: { Args: { p_project: string }; Returns: string };
+      delete_split_project: { Args: { p_project: string }; Returns: undefined };
+      set_studio_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
+      attach_studio_render: { Args: { p_project: string; p_media: string }; Returns: CardRenderStatus };
+      duplicate_studio_project: { Args: { p_project: string }; Returns: string };
+      delete_studio_project: { Args: { p_project: string }; Returns: undefined };
       delete_editorial_card: { Args: { p_card: string }; Returns: undefined };
       create_workspace: {
         Args: { p_name: string; p_timezone: string };

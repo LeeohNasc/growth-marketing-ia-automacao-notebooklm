@@ -231,14 +231,29 @@ const SPECS: Record<Platform, Spec> = {
 
 export type CompatIssue = { level: "error" | "warning"; code: string; message: string };
 export type PlatformCompat = { status: "ok" | "warning" | "error"; verified?: boolean; issues: CompatIssue[] };
-export type Compatibility = { rulesVersion: string; kind?: "video" | "image"; platforms: Record<Platform, PlatformCompat> };
+export type Compatibility = { rulesVersion: string; kind?: "video" | "image" | "audio"; platforms: Record<Platform, PlatformCompat> };
+
+/** Áudio (MP3/M4A): serve só como música no Editor de vídeo; não é publicável em nenhuma rede. */
+export const AUDIO_RULES_VERSION = "2026-12-04-audio-v1";
+export function evaluateAudioCompatibility(): Compatibility {
+  const no = (label: string): PlatformCompat => ({
+    status: "error",
+    verified: true,
+    issues: [{ level: "error", code: "audio_only", message: `Arquivo só de áudio: não é publicado no ${label}. Use como música no Editor de vídeo.` }],
+  });
+  return {
+    rulesVersion: AUDIO_RULES_VERSION,
+    kind: "audio",
+    platforms: { instagram_reels: no("Instagram"), facebook_reels: no("Facebook"), tiktok: no("TikTok"), youtube_shorts: no("YouTube") },
+  };
+}
 
 /**
  * Imagem (ex.: Card Editorial renderizado). Mesmas chaves por rede da compatibilidade de vídeo
  * para a interface e o agendamento funcionarem sem casos especiais:
  *  - instagram_reels → publicação no FEED do Instagram (via Zernio): JPEG, proporção 4:5 a 1,91:1;
  *  - facebook_reels  → foto na Página (via Zernio);
- *  - tiktok / youtube_shorts → o ReelsFlow não publica imagens nessas redes.
+ *  - tiktok / youtube_shorts → o Zellon AI não publica imagens nessas redes.
  */
 export const IMAGE_RULES_VERSION = "2026-11-21-image-v1";
 export function evaluateImageCompatibility(img: { width: number; height: number; format: string }, sizeBytes?: number): Compatibility {
@@ -251,7 +266,7 @@ export function evaluateImageCompatibility(img: { width: number; height: number;
   if (sizeBytes && sizeBytes > 8 * MB_) ig.push({ level: "error", code: "too_large", message: "Imagem acima de 8 MB." });
   ig.push({ level: "warning", code: "feed_post", message: "Imagem: publicada no feed (não como Reel), somente por contas conectadas via Zernio." });
   const fb: CompatIssue[] = [{ level: "warning", code: "feed_post", message: "Imagem: publicada como foto na Página, somente via Zernio." }];
-  const no = (label: string): PlatformCompat => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O ReelsFlow não publica imagens no ${label}.` }] });
+  const no = (label: string): PlatformCompat => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O Zellon AI não publica imagens no ${label}.` }] });
   const st = (issues: CompatIssue[]): PlatformCompat["status"] => (issues.some((i) => i.level === "error") ? "error" : issues.length ? "warning" : "ok");
   return {
     rulesVersion: IMAGE_RULES_VERSION,

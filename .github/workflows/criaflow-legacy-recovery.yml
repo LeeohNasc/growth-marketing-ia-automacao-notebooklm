@@ -1,0 +1,44 @@
+name: CriaFlow · ensaio de assinaturas legadas
+on:
+  push:
+    branches: [codex/criaflow-v2-rc1]
+    paths: [.github/workflows/criaflow-legacy-recovery.yml, reelsflow/supabase/recovery/**]
+permissions:
+  contents: read
+jobs:
+  legacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: reelsflow
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Aplicar migrations e testar dados fictícios
+        run: |
+          psql -Xq -v ON_ERROR_STOP=1 -f supabase/tests/supabase-shim.sql
+          for f in supabase/migrations/*.sql; do
+            echo "$(basename "$f")"
+            psql -Xq -v ON_ERROR_STOP=1 -f "$f"
+            last="$(basename "$f")"
+          done
+          test "$last" = 20261204000027_studio_projects.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/recovery/legacy-subscription-fixture.sql
+      - name: Ensaiar remapeamento de histórico e atualização
+        run: |
+          createdb criaflow_history_rehearsal
+          PGDATABASE=criaflow_history_rehearsal node supabase/recovery/rehearse-legacy-history.mjs
+      - name: Reproduzir migration 12 original e transportar dados
+        run: bash supabase/recovery/rehearse-migration-12.sh

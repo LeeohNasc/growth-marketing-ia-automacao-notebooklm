@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { TechDetails } from "@/components/tech-details";
 import { ERROR_CLASS_LABELS, REVIEW_REASONS, friendlyError } from "@/lib/labels";
+import { useConfirm } from "@/components/ui/confirm";
 
 export function JobSheet({ slug, jobId, onClose, canEdit, displayTz }: { slug: string; jobId: string | null; onClose: () => void; canEdit: boolean; displayTz: string }) {
   const [details, setDetails] = useState<JobDetails | null>(null);
@@ -64,6 +65,7 @@ export function JobSheet({ slug, jobId, onClose, canEdit, displayTz }: { slug: s
 function JobBody({ slug, d, canEdit, displayTz, onChanged }: { slug: string; d: JobDetails; canEdit: boolean; displayTz: string; onChanged: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [date, setDate] = useState(d.localDate);
   const [time, setTime] = useState(d.localTime);
@@ -76,7 +78,7 @@ function JobBody({ slug, d, canEdit, displayTz, onChanged }: { slug: string; d: 
   const run = (fn: () => Promise<{ ok: boolean; message?: string; conflict?: boolean }>, retryForce?: () => Promise<{ ok: boolean; message?: string }>) =>
     start(async () => {
       let r = await fn();
-      if (!r.ok && r.conflict && retryForce && window.confirm(r.message)) r = await retryForce();
+      if (!r.ok && r.conflict && retryForce && (await ask({ title: "Conflito de horário", description: r.message, confirmLabel: "Confirmar mesmo assim" }))) r = await retryForce();
       setMsg(r.message ? { ok: r.ok, text: r.message } : null);
       if (r.ok) {
         router.refresh();
@@ -204,7 +206,7 @@ function JobBody({ slug, d, canEdit, displayTz, onChanged }: { slug: string; d: 
             </Button>
           )}
           {editable && (
-            <Button size="sm" variant="ghost" className="text-destructive" disabled={pending} onClick={() => window.confirm("Cancelar esta publicação?") && run(() => cancelJobsAction(slug, [d.id]))}>
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={pending} onClick={async () => (await ask({ title: "Cancelar esta publicação?", description: "Ela não será enviada. O histórico é mantido.", confirmLabel: "Cancelar publicação", cancelLabel: "Voltar", destructive: true })) && run(() => cancelJobsAction(slug, [d.id]))}>
               Cancelar publicação
             </Button>
           )}

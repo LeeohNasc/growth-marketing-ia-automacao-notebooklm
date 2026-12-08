@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 /**
  * Inicia o Instagram Login (Instagram API with Instagram Login). Somente admin do workspace.
  * O state é aleatório, de uso único, amarrado ao usuário e ao workspace, e expira em 15 min.
- * O ReelsFlow nunca vê a senha: o login acontece no instagram.com.
+ * O Zellon AI nunca vê a senha: o login acontece no instagram.com.
  */
 export async function GET(request: NextRequest) {
   const slug = request.nextUrl.searchParams.get("w") ?? "";

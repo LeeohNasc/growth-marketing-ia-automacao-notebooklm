@@ -11,7 +11,7 @@ export default async function CheckEmailPage({ searchParams }: { searchParams: P
   return (
     <div className="grid gap-4 text-center">
       <MailCheck className="mx-auto size-10 text-primary" aria-hidden />
-      <h1 className="text-2xl font-semibold tracking-tight">Verifique seu e-mail</h1>
+      <h1 className="text-page-title">Verifique seu e-mail</h1>
       <p className="text-sm text-muted-foreground">
         {recovery
           ? "Se houver uma conta com esse e-mail, enviamos um link para redefinir a senha."

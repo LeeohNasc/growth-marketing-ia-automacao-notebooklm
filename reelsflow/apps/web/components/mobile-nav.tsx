@@ -1,28 +1,23 @@
 "use client";
 import { useState } from "react";
 import { Menu } from "lucide-react";
-import { AppNav } from "@/components/app-nav";
-import { Logo } from "@/components/logo";
+import { SidebarBody, type SidebarProps } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
-export function MobileNav({ slug }: { slug: string }) {
+/** Menu em gaveta (abaixo de 1024 px): o mesmo conteúdo escuro da barra lateral. */
+export function MobileNav(p: SidebarProps) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Abrir menu">
+        <Button variant="ghost" size="icon" className="-ml-2 lg:hidden" aria-label="Abrir menu">
           <Menu className="size-5" />
         </Button>
       </SheetTrigger>
-      <SheetContent aria-describedby={undefined}>
+      <SheetContent aria-describedby={undefined} className="cf-sidebar flex flex-col border-0 p-0">
         <SheetTitle className="sr-only">Menu</SheetTitle>
-        <div className="flex h-14 items-center px-6">
-          <Logo href={`/w/${slug}/overview`} />
-        </div>
-        <div className="flex-1 overflow-y-auto pb-6">
-          <AppNav slug={slug} onNavigate={() => setOpen(false)} />
-        </div>
+        <SidebarBody {...p} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );
