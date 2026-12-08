@@ -111,6 +111,23 @@ export async function signPaths(paths: string[], expiresIn: number): Promise<Map
   return out;
 }
 
+/**
+ * Miniaturas: igual a signPaths, mas para imagens (miniatura = o próprio original) prefere a versão pequena
+ * `thumb.jpg` gerada no envio, ao lado do original. Sem ela (ex.: Card Editorial), usa o original.
+ */
+export async function signThumbs(paths: string[], expiresIn: number): Promise<Map<string, string>> {
+  const small = (p: string) => (/\/original\.jpe?g$/.test(p) ? p.replace(/original\.jpe?g$/, "thumb.jpg") : null);
+  const all = [...new Set(paths.flatMap((p) => [p, small(p)].filter((x): x is string => Boolean(x))))];
+  const signed = await signPaths(all, expiresIn);
+  const out = new Map<string, string>();
+  for (const p of paths) {
+    const s = small(p);
+    const url = (s && signed.get(s)) || signed.get(p);
+    if (url) out.set(p, url);
+  }
+  return out;
+}
+
 export async function listCollections(workspaceId: string) {
   const supabase = await createClient();
   const { data } = await supabase.from("collections").select("id, name").eq("workspace_id", workspaceId).order("name");

@@ -9,9 +9,14 @@ export const ACCEPTED_VIDEO_TYPES = {
   "video/quicktime": "mov",
 } as const;
 
-export type AcceptedMime = keyof typeof ACCEPTED_VIDEO_TYPES;
+/** Pôsteres e imagens: JPEG (o formato aceito pelo Instagram; a análise no servidor lê o cabeçalho). */
+export const ACCEPTED_IMAGE_TYPES = { "image/jpeg": "jpg" } as const;
+/** Limite do Instagram para imagens no feed. */
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-const EXT_TO_MIME: Record<string, AcceptedMime> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime" };
+export type AcceptedMime = keyof typeof ACCEPTED_VIDEO_TYPES | keyof typeof ACCEPTED_IMAGE_TYPES;
+
+const EXT_TO_MIME: Record<string, AcceptedMime> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
 /** Limite padrão por arquivo: 50 MB (limite por arquivo do plano Free do Supabase). */
 export const DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -25,11 +30,18 @@ export type FileCheck = { ok: true; mime: AcceptedMime } | { ok: false; reason: 
  * Validação prévia no navegador. Não substitui o ffprobe: um arquivo com
  * extensão correta pode não ser um vídeo válido (o worker detecta).
  */
-export function checkUploadFile(file: { name: string; size: number; type: string }, maxBytes = DEFAULT_MAX_UPLOAD_BYTES): FileCheck {
+export function checkUploadFile(
+  file: { name: string; size: number; type: string },
+  maxBytes = DEFAULT_MAX_UPLOAD_BYTES,
+  opts: { allowImages?: boolean } = {},
+): FileCheck {
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  const mime = (file.type in ACCEPTED_VIDEO_TYPES ? file.type : EXT_TO_MIME[ext]) as AcceptedMime | undefined;
-  if (!mime) return { ok: false, reason: "Formato não suportado. Use MP4 ou MOV." };
+  const known = file.type in ACCEPTED_VIDEO_TYPES || file.type in ACCEPTED_IMAGE_TYPES;
+  let mime = (known ? file.type : EXT_TO_MIME[ext]) as AcceptedMime | undefined;
+  if (mime === "image/jpeg" && !opts.allowImages) mime = undefined;
+  if (!mime) return { ok: false, reason: opts.allowImages ? "Formato não suportado. Use MP4, MOV ou JPEG." : "Formato não suportado. Use MP4 ou MOV." };
   if (file.size <= 0) return { ok: false, reason: "Arquivo vazio." };
+  if (mime === "image/jpeg" && file.size > Math.min(maxBytes, MAX_IMAGE_BYTES)) return { ok: false, reason: `Imagem maior que ${formatBytes(Math.min(maxBytes, MAX_IMAGE_BYTES))} (limite do Instagram).` };
   if (file.size > maxBytes) return { ok: false, reason: `Arquivo maior que o limite de ${formatBytes(maxBytes)}.` };
   if (file.name.length > 255) return { ok: false, reason: "Nome de arquivo muito longo." };
   return { ok: true, mime };

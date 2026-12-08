@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import * as tus from "tus-js-client";
 import { CheckCircle2, CircleAlert, Copy, Loader2, RotateCcw, UploadCloud, X } from "lucide-react";
-import { ACCEPTED_VIDEO_TYPES, TUS_CHUNK_SIZE, checkUploadFile, formatBytes } from "@reelsflow/domain";
+import { ACCEPTED_IMAGE_TYPES, ACCEPTED_VIDEO_TYPES, TUS_CHUNK_SIZE, checkUploadFile, formatBytes } from "@reelsflow/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
@@ -53,7 +53,7 @@ function reducer(state: Item[], action: Action): Item[] {
 
 const UPLOAD_CONCURRENCY = 3;
 const HASH_CONCURRENCY = 2;
-const ACCEPT = Object.keys(ACCEPTED_VIDEO_TYPES).join(",") + ",.mp4,.mov,.m4v";
+const ACCEPT = [...Object.keys(ACCEPTED_VIDEO_TYPES), ...Object.keys(ACCEPTED_IMAGE_TYPES)].join(",") + ",.mp4,.mov,.m4v,.jpg,.jpeg";
 
 const STATUS_LABEL: Record<Status, string> = {
   invalid: "Inválido",
@@ -85,7 +85,7 @@ export function Uploader({ workspaceId, slug, maxBytes, embedded = false }: { wo
       const next: Item[] = [];
       for (const file of Array.from(list)) {
         const id = crypto.randomUUID();
-        const check = checkUploadFile({ name: file.name, size: file.size, type: file.type }, maxBytes);
+        const check = checkUploadFile({ name: file.name, size: file.size, type: file.type }, maxBytes, { allowImages: true });
         files.current.set(id, file);
         next.push({
           id,
@@ -304,13 +304,13 @@ export function Uploader({ workspaceId, slug, maxBytes, embedded = false }: { wo
       >
         <UploadCloud className="size-10 text-primary" aria-hidden />
         <div>
-          <p className="font-medium">Arraste vídeos para cá</p>
+          <p className="font-medium">Arraste vídeos ou imagens para cá</p>
           <p className="text-sm text-muted-foreground">
-            MP4 ou MOV · até {formatBytes(maxBytes)} por arquivo · vários de uma vez
+            Vídeos MP4 ou MOV (até {formatBytes(maxBytes)}) · imagens JPEG (até 8 MB) · vários de uma vez
           </p>
         </div>
         <Button type="button" onClick={() => inputRef.current?.click()}>
-          Selecionar vídeos
+          Selecionar arquivos
         </Button>
         <input
           ref={inputRef}
@@ -318,7 +318,7 @@ export function Uploader({ workspaceId, slug, maxBytes, embedded = false }: { wo
           accept={ACCEPT}
           multiple
           className="sr-only"
-          aria-label="Selecionar vídeos"
+          aria-label="Selecionar vídeos ou imagens"
           data-testid="file-input"
           onChange={(e) => {
             if (e.target.files?.length) addFiles(e.target.files);

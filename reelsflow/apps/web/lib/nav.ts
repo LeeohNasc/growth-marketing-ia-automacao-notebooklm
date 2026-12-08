@@ -50,7 +50,10 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Rocket,
     description: "Escolha o vídeo, personalize por rede e agende.",
     group: "main",
-    sections: [{ path: "create/quick", label: "Publicação rápida" }],
+    sections: [
+      { path: "create/quick", label: "Publicação rápida" },
+      { path: "create/batch", label: "Planejar em lote" },
+    ],
   },
   {
     key: "calendar",
@@ -58,7 +61,10 @@ export const NAV_ITEMS: NavItem[] = [
     icon: CalendarDays,
     description: "Planeje e organize seu conteúdo com facilidade.",
     group: "main",
-    sections: [{ path: "calendar", label: "Calendário" }],
+    sections: [
+      { path: "calendar", label: "Calendário" },
+      { path: "calendar/feed", label: "Prévia do feed" },
+    ],
   },
   {
     key: "library",

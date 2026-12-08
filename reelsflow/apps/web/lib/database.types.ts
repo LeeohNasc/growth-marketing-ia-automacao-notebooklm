@@ -98,6 +98,7 @@ export type CampaignRow = {
   order_strategy: string; random_seed: number; caption: string | null; hashtags: string[]; max_lateness_minutes: number;
   activated_at: string | null; completed_at: string | null; summary: Json | null; created_by: string | null; created_at: string; updated_at: string;
   editorial_status: "planned" | "approved"; approved_by: string | null; approved_at: string | null;
+  client_request_id: string | null; // migration 32
 };
 export type CampaignTargetRow = {
   id: string; campaign_id: string; workspace_id: string; social_account_id: string; offset_minutes: number; weekdays: number[] | null;
@@ -358,6 +359,14 @@ export type Database = {
       set_campaign_status: { Args: { p_campaign: string; p_action: string }; Returns: CampaignStatus };
       cancel_jobs: { Args: { p_ids: string[] }; Returns: number };
       reschedule_job: { Args: { p_job: string; p_at: string }; Returns: undefined };
+      create_planned_batch: {
+        Args: {
+          p_workspace: string; p_request: string; p_name: string; p_timezone: string; p_weekdays: number[]; p_times: string[];
+          p_start: string; p_end: string; p_accounts: string[]; p_media: string[]; p_order?: string;
+        };
+        Returns: { campaign_id: string; created: boolean }[];
+      };
+      swap_job_times: { Args: { p_a: string; p_b: string }; Returns: undefined };
       update_job_caption: { Args: { p_job: string; p_caption: string }; Returns: undefined };
       confirm_job_published: { Args: { p_job: string; p_permalink?: string }; Returns: undefined };
       begin_oauth: { Args: { p_workspace: string; p_provider: string }; Returns: string };

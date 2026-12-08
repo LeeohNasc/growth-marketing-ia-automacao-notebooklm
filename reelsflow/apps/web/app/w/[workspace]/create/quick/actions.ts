@@ -229,8 +229,12 @@ export async function plannedContentAction(slug: string, campaignId: string, act
     if (error) result = { ok: false, message: error.code === "42501" ? "Só administradores aprovam conteúdo." : "Não foi possível mudar o estado." };
   } else if (action === "schedule") {
     if (c.editorial_status !== "approved") return { ok: false, message: "Aprove o conteúdo antes de agendar." };
-    const r = await campaignStatusAction(slug, campaignId, "activate");
-    if (!r.ok) result = { ok: false, message: r.message ?? "Não foi possível agendar." };
+    // Sem replanejar: os horários aprovados (prévia do lote, ajustes no calendário/feed) são mantidos exatamente.
+    // O banco manda para revisão o que já tiver passado do horário (set_campaign_status), nunca publica atrasado.
+    const { count } = await supabase.from("publication_jobs").select("id", { count: "exact", head: true }).eq("campaign_id", campaignId).eq("status", "draft");
+    if (!count) return { ok: false, message: "Este conteúdo não tem publicações para agendar." };
+    const { error } = await supabase.rpc("set_campaign_status", { p_campaign: campaignId, p_action: "activate" });
+    if (error) result = { ok: false, message: /quota|limit/i.test(error.message) ? "O limite de publicações do plano foi atingido." : "Não foi possível agendar." };
   } else {
     const r = await campaignStatusAction(slug, campaignId, "archive");
     if (!r.ok) result = { ok: false, message: r.message ?? "Não foi possível cancelar." };

@@ -1,4 +1,5 @@
 "use client";
+import { TIMEZONES } from "@/lib/timezones";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -78,19 +79,6 @@ export function accountLabel(a: {
  * derivado do que já foi preenchido. Uma conta por publicação (regra atual do servidor, inalterada).
  * A prévia do texto final usa as mesmas regras do worker (precedência + composição sem hashtag repetida).
  */
-/** Fusos oferecidos por publicação (o padrão do workspace entra sempre). */
-const TIMEZONES = [
-  "America/Sao_Paulo",
-  "America/Manaus",
-  "America/Fortaleza",
-  "America/Noronha",
-  "America/Rio_Branco",
-  "America/New_York",
-  "America/Los_Angeles",
-  "Europe/Lisbon",
-  "Europe/London",
-  "UTC",
-];
 
 export function QuickPublish(props: {
   slug: string;
