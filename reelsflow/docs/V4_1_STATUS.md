@@ -78,7 +78,7 @@ Mocks não provam publicação externa real: "publicado" aqui é o conector simu
 
 - **Carrossel não suportado** (domínio, conectores e worker não têm o formato). A prévia avisa; cada imagem sai como post separado.
 - **"Quantidade por dia ou semana"**: hoje é derivada de dias da semana × horários por dia; não há um campo numérico "N por semana".
-- **Política "editor só planeja" está na aplicação, não no banco**: um editor com acesso direto à API ainda consegue criar campanha aprovada. Fechar no banco exige gatilho em `campaigns` (decisão de produto + migration).
+- ~~Política "editor só planeja" só na aplicação~~ → **resolvido pela migration 33** (seção abaixo).
 - Editar pelo Composer um item de lote cria um conteúdo avulso (sai do lote) — documentado na tela.
 - Aprovar/agendar é por lote inteiro; aprovação item a item não existe.
 - Desempenho: mês com ~200 itens em 5,5 s na demo (plano gratuito); aceitável, sem virtualização.
@@ -87,3 +87,41 @@ Mocks não provam publicação externa real: "publicado" aqui é o conector simu
 ## Dados de teste na demo
 
 30 pôsteres; lote "V4.1 · 30 pôsteres" (planejado, 28 ativos); "V4.1 · carga 90 dias" (planejado, 90); "V4.1 · nunca aprovado" (2 vencidos em rascunho); "V4.1 · multiperfil" (concluído); usuário `editor@exemplo.test` (editor, fictício). "Perfil de teste (falha)" voltou a sucesso. Backup `backup_pre_v41`.
+
+## Migration 33 — "editor só planeja" (regra no banco)
+
+Arquivo `supabase/migrations/20261211000033_editor_plans_only.sql`; rollback `docs/rollback/20261211000033_down.sql`. Só acrescenta 2 funções-gatilho e 3 gatilhos; não reescreve funções nem altera linhas existentes.
+
+**Regra (vale para o app e para chamadas diretas à API com o token do usuário):**
+- campanha criada por quem não é admin nasce `planned`, mesmo que o pedido diga `approved`;
+- aprovar já exigia admin (migration 30);
+- agendar exige admin: ativar ou retomar campanha (`draft`/`paused` → `active`) e colocar publicação em `scheduled`/`queued`. Isso inclui `save_campaign_plan` em campanha ativa ou pausada.
+
+**Continua permitido ao editor:** planejar, planejar em lote, reagendar horário, trocar horários, pausar, arquivar, cancelar e fazer retentativa (B1) de algo que já tinha sido agendado, inclusive reabrir campanha concluída.
+
+**Processos internos** (worker, service_role, sem usuário) não passam pela regra.
+
+**Mudança de comportamento para editores:** não ativam, não retomam e não recalculam campanha ativa ou pausada. A interface esconde esses botões e mostra "Seu papel planeja; um administrador aprova e agenda."
+
+**Testes:**
+- `editor-plans-only.test.ts` tem 9 casos: owner, admin, editor, leitor, outro workspace e worker;
+- `scheduling` e `editorial-planning` foram ajustados;
+- banco: 241/241; worker: 149 (5 pulados); domínio: 153; conectores: 79; lint e typecheck sem erros; CI `verify` verde no commit `2cc1202`;
+- controle negativo: sem a migration, 5 dos 9 casos novos falham. Os outros 4 protegem fluxos legítimos.
+
+**Homologação (`criaflow-demo`):**
+- backup `backup_pre_v41_m33` (campanhas e publicações);
+- migration aplicada (28 no histórico); hash das linhas idêntico antes e depois;
+- rollback ensaiado dentro de transação e desfeito;
+- funções sem EXECUTE para `anon`/`authenticated`; 0 tabelas públicas sem RLS.
+
+**Validação com os usuários fictícios na demo:**
+- interface do editor: sem "Ativar automação"/"Retomar"/"Recalcular" em campanha ativa; sem "Agendar"/"Aprovar" no calendário;
+- interface do owner: botões presentes;
+- API direta com token do editor: aprovar → 42501; publicação → `scheduled` → 42501; reagendar horário → 204, desfeito em seguida;
+- em transação desfeita com o lote real "V4.1 · 30 pôsteres":
+  - editor aprova → 42501;
+  - owner aprova → ok;
+  - editor ativa o lote aprovado → 42501 `scheduling requires admin`;
+  - editor cria campanha pedindo `approved` → gravada `planned`;
+  - owner ativa → `active`, com 27 publicações agendadas.
