@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/page-header";
 import { Temporal } from "temporal-polyfill";
 import { can } from "@reelsflow/domain";
 import { listJobs, STATUS_GROUPS } from "@/lib/jobs";
-import { signPaths } from "@/lib/media";
+import { signThumbs } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { CalendarView, type CalendarJob } from "./calendar-view";
@@ -25,7 +25,7 @@ export default async function CalendarPage({
   searchParams,
 }: {
   params: Promise<{ workspace: string }>;
-  searchParams: Promise<{ view?: string; date?: string; campaign?: string; account?: string; status?: string }>;
+  searchParams: Promise<{ view?: string; date?: string; campaign?: string; account?: string; status?: string; network?: string; format?: string }>;
 }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
@@ -44,7 +44,7 @@ export default async function CalendarPage({
   const endInstant = start.add({ days }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
 
   const supabase = await createClient();
-  const [{ items }, { data: campaigns }, { data: accounts }] = await Promise.all([
+  const [{ items: all }, { data: campaigns }, { data: accounts }] = await Promise.all([
     listJobs(workspace.id, {
       statuses: (STATUS_GROUPS[sp.status ?? ""] ?? STATUS_GROUPS.all!).statuses,
       campaign: sp.campaign,
@@ -54,14 +54,19 @@ export default async function CalendarPage({
       limit: 1000,
     }),
     supabase.from("campaigns").select("id, name, status, editorial_status").eq("workspace_id", workspace.id).order("name"),
-    supabase.from("social_accounts").select("id, display_name").eq("workspace_id", workspace.id).order("display_name"),
+    supabase.from("social_accounts").select("id, display_name, platform").eq("workspace_id", workspace.id).order("display_name"),
   ]);
 
-  // Miniaturas (até 300 vídeos por tela). Horário local e caminho da miniatura já vêm de listJobs:
+  // Rede e formato filtrados aqui (a consulta já é limitada ao período; até 1000 itens por tela).
+  const network = sp.network && (accounts ?? []).some((a) => a.platform === sp.network) ? sp.network : "";
+  const format = sp.format === "image" || sp.format === "video" ? sp.format : "";
+  const items = all.filter((j) => (!network || j.platform === network) && (!format || j.mediaKind === format));
+
+  // Miniaturas (até 300 por tela; imagens usam a versão reduzida thumb.jpg). Horário local e caminho da miniatura já vêm de listJobs:
   // antes eram mais 2 consultas em fila (publication_jobs de novo + media_assets).
   const thumbPathByMedia = new Map<string, string>();
   for (const j of items) if (j.mediaAssetId && j.thumbnailPath && thumbPathByMedia.size < 300) thumbPathByMedia.set(j.mediaAssetId, j.thumbnailPath);
-  const thumbs = await signPaths([...new Set(thumbPathByMedia.values())], 3600);
+  const thumbs = await signThumbs([...new Set(thumbPathByMedia.values())], 3600);
   const thumbByMedia = new Map([...thumbPathByMedia].map(([id, path]) => [id, thumbs.get(path) ?? null]));
 
   // Estado editorial (planejado/aprovado) só existe enquanto o conteúdo não foi agendado (campanha em rascunho).
@@ -81,6 +86,7 @@ export default async function CalendarPage({
       campaignId: j.campaignId,
       editorial: j.status === "draft" && j.campaignId ? (editorialOf.get(j.campaignId) ?? null) : null,
       thumbUrl: j.mediaAssetId ? (thumbByMedia.get(j.mediaAssetId) ?? null) : null,
+      mediaKind: j.mediaKind === "image" ? "image" : "video",
     };
   });
 
@@ -88,7 +94,7 @@ export default async function CalendarPage({
     <div className="grid max-w-[85rem] gap-5">
       <PageHeader title="Calendário editorial" description={`Planeje e organize seu conteúdo com facilidade. Horários em ${tz.replaceAll("_", " ")}.`} />
       <CalendarView
-        key={`${view}|${anchor}|${sp.campaign}|${sp.account}`}
+        key={`${view}|${anchor}|${sp.campaign}|${sp.account}|${network}|${format}`}
         slug={slug}
         view={view}
         anchor={anchor.toString()}
@@ -97,8 +103,9 @@ export default async function CalendarPage({
         days={days}
         jobs={jobs}
         campaigns={(campaigns ?? []).map((c) => ({ id: c.id, name: c.name }))}
-        accounts={accounts ?? []}
-        filters={{ campaign: sp.campaign ?? "", account: sp.account ?? "", status: sp.status && STATUS_GROUPS[sp.status] ? sp.status : "" }}
+        accounts={(accounts ?? []).map((a) => ({ id: a.id, display_name: a.display_name }))}
+        networks={[...new Set((accounts ?? []).map((a) => a.platform))]}
+        filters={{ campaign: sp.campaign ?? "", account: sp.account ?? "", status: sp.status && STATUS_GROUPS[sp.status] ? sp.status : "", network, format }}
         canEdit={can(role, "editContent")}
         canApprove={can(role, "approveContent")}
         tz={tz}

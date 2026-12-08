@@ -9,7 +9,9 @@ import {
   EDITABLE_STATUSES,
   JOB_STATUS_LABELS,
   JOB_STATUS_TONE,
+  SOCIAL_PLATFORM_LABELS,
   type JobStatus,
+  type SocialPlatform,
 } from "@reelsflow/domain";
 import { rescheduleJobAction } from "@/app/w/[workspace]/queue/actions";
 import { plannedContentAction, type PlanAction } from "@/app/w/[workspace]/create/quick/actions";
@@ -36,6 +38,7 @@ export type CalendarJob = {
   /** Estado editorial enquanto não agendado: planejado (aguarda aprovação) ou aprovado (pronto para agendar). */
   editorial: "planned" | "approved" | null;
   thumbUrl: string | null;
+  mediaKind: "video" | "image";
 };
 
 const EDITORIAL_LABEL = { planned: "Planejado", approved: "Aprovado" } as const;
@@ -50,7 +53,8 @@ type Props = {
   jobs: CalendarJob[];
   campaigns: { id: string; name: string }[];
   accounts: { id: string; display_name: string }[];
-  filters: { campaign: string; account: string; status: string };
+  networks: string[];
+  filters: { campaign: string; account: string; status: string; network: string; format: string };
   canEdit: boolean;
   canApprove: boolean;
   tz: string;
@@ -58,6 +62,7 @@ type Props = {
 
 /** Filtros de situação (mesmos grupos da Lista; "canceladas" fica só na Lista). */
 const CALENDAR_STATUS_FILTERS = [
+  ["planned", "Planejadas (não agendadas)"],
   ["upcoming", "Agendadas"],
   ["active", "Saindo agora"],
   ["problems", "Com problema"],
@@ -213,7 +218,7 @@ export function CalendarView(p: Props) {
         }}
         onDragEnd={() => setDragId(null)}
         onClick={() => setOpenId(j.id)}
-        title={`${j.time} · ${j.media ?? "—"} · ${j.account ?? "—"} · ${j.editorial ? EDITORIAL_LABEL[j.editorial] : JOB_STATUS_LABELS[j.status]}`}
+        title={`${j.time} · ${j.mediaKind === "image" ? "Imagem" : "Vídeo"} · ${j.media ?? "—"} · ${j.account ?? "—"} · ${j.editorial ? EDITORIAL_LABEL[j.editorial] : JOB_STATUS_LABELS[j.status]}`}
         className={cn(
           "flex w-full min-w-0 items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left text-xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           compact
@@ -484,6 +489,29 @@ export function CalendarView(p: Props) {
                   {a.display_name}
                 </option>
               ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="cal-network" className="sr-only">
+              Rede
+            </Label>
+            <NativeSelect id="cal-network" value={p.filters.network} onChange={(e) => go({ network: e.target.value })} className="h-9 w-auto">
+              <option value="">Todas as redes</option>
+              {p.networks.map((n) => (
+                <option key={n} value={n}>
+                  {SOCIAL_PLATFORM_LABELS[n as SocialPlatform] ?? n}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="cal-format" className="sr-only">
+              Formato
+            </Label>
+            <NativeSelect id="cal-format" value={p.filters.format} onChange={(e) => go({ format: e.target.value })} className="h-9 w-auto">
+              <option value="">Todos os formatos</option>
+              <option value="video">Vídeo (Reel)</option>
+              <option value="image">Imagem</option>
             </NativeSelect>
           </div>
         </div>

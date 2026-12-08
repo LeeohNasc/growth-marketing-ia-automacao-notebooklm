@@ -113,6 +113,11 @@ function JobBody({ slug, d, canEdit, displayTz, onChanged }: { slug: string; d: 
               </Badge>
             )}
           </div>
+          {canEdit && (status === "draft" || status === "scheduled") && d.mediaName && (
+            <Link href={`/w/${slug}/create/quick?from=${d.id}`} className="w-fit text-primary hover:underline">
+              Editar no Composer
+            </Link>
+          )}
         </div>
       </div>
 

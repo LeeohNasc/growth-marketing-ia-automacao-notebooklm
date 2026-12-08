@@ -28,9 +28,11 @@ export type QuickInput = {
   hashtags: string;
   /** "schedule" agenda já; "plan" salva como planejado (rascunho que nunca entra na fila até ser aprovado e agendado). */
   mode?: "schedule" | "plan";
+  /** Edição pelo Composer: publicação de origem (planejada ou agendada), substituída depois que a nova é gravada. */
+  replaceJobId?: string;
 };
 export type QuickResult =
-  | { ok: true; jobId: string; jobIds: string[]; campaignId: string; scheduledAt: string; planned?: boolean; note?: "already_scheduled" | "resumed" }
+  | { ok: true; jobId: string; jobIds: string[]; campaignId: string; scheduledAt: string; planned?: boolean; note?: "already_scheduled" | "resumed"; replaced?: boolean }
   | { ok: false; message: string; field?: "media" | "account" | "when" | "caption"; retry?: boolean };
 
 /**
@@ -43,8 +45,33 @@ export type QuickResult =
  * cria outro). Pedido repetido depois de agendado: devolve a publicação existente (nada é duplicado).
  */
 export async function quickScheduleAction(input: QuickInput): Promise<QuickResult> {
-  const { workspace, user, role } = await requireWorkspace(input.slug);
+  const { workspace, role } = await requireWorkspace(input.slug);
   if (!can(role, "editContent")) return { ok: false, message: "Seu papel neste workspace é somente leitura." };
+  // Política V4.1: quem não aprova conteúdo só planeja; agendar direto exige administrador.
+  if (input.mode !== "plan" && !can(role, "approveContent")) {
+    return { ok: false, message: "Seu papel pode planejar conteúdo; um administrador aprova e agenda." };
+  }
+  let original: { id: string } | null = null;
+  if (input.replaceJobId) {
+    const supabase = await createClient();
+    const { data: j } = await supabase.from("publication_jobs").select("id, status, scheduled_at").eq("id", input.replaceJobId).eq("workspace_id", workspace.id).maybeSingle();
+    if (!j || !["draft", "scheduled"].includes(j.status)) return { ok: false, message: "A publicação de origem não pode mais ser editada (já saiu, foi concluída ou cancelada)." };
+    if (Date.parse(j.scheduled_at) < Date.now() + 2 * 60_000) return { ok: false, message: "A publicação de origem está perto demais do horário para ser editada." };
+    original = { id: j.id };
+  }
+  const r = await quickScheduleInner(input);
+  // Substitui a original só depois que a nova foi gravada; se o resultado é a própria original (nada mudou), mantém.
+  if (r.ok && original && !r.jobIds.includes(original.id)) {
+    const supabase = await createClient();
+    const { data: n, error } = await supabase.rpc("cancel_jobs", { p_ids: [original.id] });
+    revalidatePath(`/w/${input.slug}/calendar`);
+    return { ...r, replaced: !error && (n ?? 0) > 0 };
+  }
+  return r;
+}
+
+async function quickScheduleInner(input: QuickInput): Promise<QuickResult> {
+  const { workspace, user } = await requireWorkspace(input.slug);
   const supabase = await createClient();
   const mode = input.mode === "plan" ? "plan" : "schedule";
   const accountIds = [...new Set(input.accountIds ?? [])];

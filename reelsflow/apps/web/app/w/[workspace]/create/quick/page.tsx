@@ -5,7 +5,7 @@ import { Temporal } from "temporal-polyfill";
 import { can } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { maxUploadBytes } from "@/lib/limits";
-import { signPaths } from "@/lib/media";
+import { signThumbs } from "@/lib/media";
 import { PageHeader } from "@/components/page-header";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Criar publicação" };
 const VIDEO_LIMIT = 1000;
 const THUMB_LIMIT = 200;
 
-export default async function QuickPublishPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ media?: string; date?: string }> }) {
+export default async function QuickPublishPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ media?: string; date?: string; from?: string }> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
   const { workspace, role } = await requireWorkspace(slug);
@@ -31,7 +31,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
       .select("id, name, duration_ms, default_caption, default_hashtags, source_card_id, created_at, thumbnail_path")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
-      .eq("kind", "video")
+      .in("kind", ["video", "image"])
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(VIDEO_LIMIT + 1),
@@ -40,13 +40,41 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   ]);
 
   // Miniaturas assinadas só para os vídeos mais recentes (os demais mostram um ícone).
-  const thumbs = await signPaths(
+  const thumbs = await signThumbs(
     (videos ?? [])
       .slice(0, THUMB_LIMIT)
       .map((v) => v.thumbnail_path)
       .filter((x): x is string => Boolean(x)),
     3600,
   );
+
+  // Edição de uma publicação existente (?from=<publicação>): só planejada ou agendada, ainda futura.
+  let edit: { jobId: string; caption: string; hashtags: string; timezone: string; accounts: string[]; planned: boolean; media: string; date: string; time: string } | null = null;
+  if (canEdit && sp.from && /^[0-9a-f-]{36}$/i.test(sp.from)) {
+    const { data: j } = await supabase
+      .from("publication_jobs")
+      .select("id, status, scheduled_at, timezone, local_date, local_time, media_asset_id, social_account_id, campaign_id, caption_override, campaign_media_id")
+      .eq("id", sp.from)
+      .eq("workspace_id", workspace.id)
+      .maybeSingle();
+    if (j && ["draft", "scheduled"].includes(j.status) && j.media_asset_id && Date.parse(j.scheduled_at) > Temporal.Now.instant().epochMilliseconds + 2 * 60_000) {
+      const [{ data: cm }, { data: camp }] = await Promise.all([
+        j.campaign_media_id ? supabase.from("campaign_media").select("caption_override, hashtags_override").eq("id", j.campaign_media_id).maybeSingle() : Promise.resolve({ data: null }),
+        j.campaign_id ? supabase.from("campaigns").select("caption, hashtags, status").eq("id", j.campaign_id).maybeSingle() : Promise.resolve({ data: null }),
+      ]);
+      edit = {
+        jobId: j.id,
+        caption: j.caption_override ?? cm?.caption_override ?? camp?.caption ?? "",
+        hashtags: (cm?.hashtags_override ?? camp?.hashtags ?? []).join(" "),
+        timezone: j.timezone,
+        accounts: j.social_account_id ? [j.social_account_id] : [],
+        planned: j.status === "draft",
+        media: j.media_asset_id,
+        date: j.local_date,
+        time: j.local_time.slice(0, 5),
+      };
+    }
+  }
 
   // Sugestão de horário: próxima hora cheia com pelo menos 30 min de folga.
   const now = Temporal.Now.zonedDateTimeISO(tz);
@@ -125,12 +153,14 @@ export default async function QuickPublishPage({ params, searchParams }: { param
           )}
           accounts={accs}
           defaults={{
-            media: (videos ?? []).some((v) => v.id === sp.media) ? sp.media! : "",
+            media: edit && (videos ?? []).some((v) => v.id === edit.media) ? edit.media : (videos ?? []).some((v) => v.id === sp.media) ? sp.media! : "",
             account: defaultAccount,
-            date: startDate.toString(),
-            time: next.toPlainTime().toString({ smallestUnit: "minute" }),
+            date: edit?.date ?? startDate.toString(),
+            time: edit?.time ?? next.toPlainTime().toString({ smallestUnit: "minute" }),
             today: now.toPlainDate().toString(),
           }}
+          canSchedule={can(role, "approveContent")}
+          edit={edit ?? undefined}
           workspaceDefaults={{
             caption: ws.default_caption ?? null,
             hashtags: ws.default_hashtags ?? [],

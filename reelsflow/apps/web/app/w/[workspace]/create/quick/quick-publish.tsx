@@ -97,12 +97,17 @@ export function QuickPublish(props: {
   workspaceDefaults: { caption: string | null; hashtags: string[] };
   /** A Biblioteca tem mais vídeos prontos do que os carregados aqui. */
   truncated?: boolean;
+  /** Agendar direto exige quem aprova conteúdo; os demais só planejam (política V4.1). */
+  canSchedule?: boolean;
+  /** Edição de uma publicação existente (Calendário/Prévia do feed → Composer). */
+  edit?: { jobId: string; caption: string; hashtags: string; timezone: string; accounts: string[]; planned: boolean };
 }) {
+  const canSchedule = props.canSchedule ?? true;
   const router = useRouter();
   const [mediaId, setMediaId] = useState(props.defaults.media);
   const [q, setQ] = useState("");
-  const [accountIds, setAccountIds] = useState<string[]>(props.defaults.account ? [props.defaults.account] : []);
-  const [tz, setTz] = useState(props.timezone);
+  const [accountIds, setAccountIds] = useState<string[]>(props.edit?.accounts ?? (props.defaults.account ? [props.defaults.account] : []));
+  const [tz, setTz] = useState(props.edit?.timezone ?? props.timezone);
   const [mode, setMode] = useState<"schedule" | "plan">("schedule");
   const toggleAccount = (id: string) =>
     setAccountIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -112,8 +117,8 @@ export function QuickPublish(props: {
   // a prévia usa o primeiro perfil escolhido (o texto padrão de cada conta pode variar)
   const chosen = useMemo(() => props.accounts.filter((a) => accountIds.includes(a.id)), [props.accounts, accountIds]);
   const account = chosen[0] ?? null;
-  const [caption, setCaption] = useState(video?.caption ?? "");
-  const [extra, setExtra] = useState((video?.hashtags ?? []).join(" "));
+  const [caption, setCaption] = useState(props.edit ? props.edit.caption : (video?.caption ?? ""));
+  const [extra, setExtra] = useState(props.edit ? props.edit.hashtags : (video?.hashtags ?? []).join(" "));
   const [result, setResult] = useState<QuickResult | null>(null);
   const [pending, start] = useTransition();
 
@@ -184,6 +189,7 @@ export function QuickPublish(props: {
           caption,
           hashtags: extra,
           mode: m,
+          replaceJobId: props.edit?.jobId,
         }),
       );
       router.refresh();
@@ -220,6 +226,7 @@ export function QuickPublish(props: {
         {pending && mode === "plan" ? <Loader2 className="animate-spin" /> : <CalendarDays />}
         {pending && mode === "plan" ? "Salvando…" : "Salvar como planejado"}
       </Button>
+      {canSchedule && (
       <Button
         type="button"
         size="lg"
@@ -232,8 +239,11 @@ export function QuickPublish(props: {
           ? "Agendando…"
           : result && !result.ok && result.retry
             ? "Tentar de novo"
-            : "Agendar"}
+            : props.edit && !props.edit.planned
+              ? "Salvar e manter agendado"
+              : "Agendar"}
       </Button>
+      )}
     </div>
   );
 
@@ -255,6 +265,7 @@ export function QuickPublish(props: {
               " Nada vai para a fila até um administrador aprovar e você agendar no Calendário."}
             {result.note === "already_scheduled" &&
               " Essa publicação já estava agendada — nada foi duplicado."}
+            {result.replaced && " A versão anterior foi substituída (cancelada) — não há duplicata."}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild>
@@ -284,6 +295,13 @@ export function QuickPublish(props: {
         global={false}
         actions={scheduleBtn("hidden xl:inline-flex")}
       />
+
+      {props.edit && (
+        <Alert>
+          Editando uma publicação {props.edit.planned ? "planejada" : "agendada"}. Ao salvar, a nova versão é gravada primeiro e a anterior é cancelada — nada é publicado em dobro.
+        </Alert>
+      )}
+      {!canSchedule && <Alert>Seu papel pode planejar conteúdo. Um administrador aprova e agenda no Calendário.</Alert>}
 
       {/* Progresso (referência 03): derivado do preenchimento; cada etapa leva à seção correspondente. */}
       <nav
