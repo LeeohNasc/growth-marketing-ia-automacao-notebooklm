@@ -39,7 +39,7 @@ async function account() {
   const id = (await q("select public.link_zernio_account($1, $2, $3, 'instagram', 'pipocoumemes', 'Pipocou') as id", [ws, acc, hex24()]))[0].id;
   return { id, acc };
 }
-/** Uma publicação do ReelsFlow já concluída (para testar o vínculo com o vídeo da biblioteca). */
+/** Uma publicação do Zellon AI já concluída (para testar o vínculo com o vídeo da biblioteca). */
 async function reelsflowPublication(accountId: string, zernioPostId: string, igId: string) {
   const camp = (await q("insert into public.campaigns (workspace_id, name, status, timezone, weekdays, times, start_date, caption, created_by) values ($1,'C','active','America/Sao_Paulo','{1,2,3,4,5,6,7}','{09:00}',current_date,'x',$2) returning id", [ws, user]))[0].id;
   const media = (await q("insert into public.media_assets (workspace_id, name, original_filename, storage_path, mime_type, size_bytes, sha256, status) values ($1,'v','v.mp4',$2,'video/mp4',10,$3,'uploading') returning id", [ws, `${ws}/${crypto.randomUUID()}/o.mp4`, "f".repeat(64)]))[0].id;
@@ -81,7 +81,7 @@ describe("sincronização de métricas (Zernio simulada)", () => {
     expect(await run(z)).toEqual({ synced: 0 });
   });
 
-  it("com escopo: grava posts do ReelsFlow (vinculados à biblioteca) e externos, foto diária; idempotente", async () => {
+  it("com escopo: grava posts do Zellon AI (vinculados à biblioteca) e externos, foto diária; idempotente", async () => {
     const { id, acc } = await account();
     const { media, ext } = await reelsflowPublication(id, "zpost-rf-1", "17900000000000111");
     const ours = row(acc, { postId: "zpost-rf-1", platformPostId: "17900000000000111", metrics: { views: 4000, likes: 300, comments: 20, shares: 50 } });

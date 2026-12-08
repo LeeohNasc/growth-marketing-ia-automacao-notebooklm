@@ -12,7 +12,7 @@
 
 export const ZERNIO_BASE_URL = "https://zernio.com/api/v1";
 
-/** Plataformas de publicação aceitas por GET /v1/connect/{platform} que o ReelsFlow usa. */
+/** Plataformas de publicação aceitas por GET /v1/connect/{platform} que o Zellon AI usa. */
 export const ZERNIO_SOCIAL_PLATFORMS = ["instagram", "facebook", "tiktok", "youtube"] as const;
 export type ZernioPlatform = (typeof ZERNIO_SOCIAL_PLATFORMS)[number];
 
@@ -206,7 +206,7 @@ export class ZernioClient {
   }
 
   /**
-   * Perfil idempotente por `externalId` (id do tenant no ReelsFlow): procura, senão cria.
+   * Perfil idempotente por `externalId` (id do tenant no Zellon AI): procura, senão cria.
    * Corrida entre duas criações: a API responde 409 com details.existingProfileId — reaproveita.
    */
   async ensureProfile(input: { name: string; externalId: string; description?: string }): Promise<{ profile: ZernioProfile; created: boolean }> {

@@ -3,7 +3,7 @@ import Image from "next/image";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const SCREENS = [
-  { id: "comando", label: "Central de comando", alt: "Visão geral do CriaFlow: pendências que precisam de atenção, agenda, publicações recentes e indicadores." },
+  { id: "comando", label: "Central de comando", alt: "Visão geral do Zellon AI: pendências que precisam de atenção, agenda, publicações recentes e indicadores." },
   { id: "compositor", label: "Compositor", alt: "Publicação rápida: escolha do vídeo na Biblioteca, legenda e prévia aproximada por rede." },
   { id: "calendario", label: "Calendário", alt: "Calendário editorial com publicações agendadas por dia." },
   { id: "estudio", label: "Estúdio", alt: "Editor de tela dividida com prévia vertical, divisão e enquadramento." },

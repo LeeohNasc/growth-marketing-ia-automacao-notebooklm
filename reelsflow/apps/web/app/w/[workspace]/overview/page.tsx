@@ -197,7 +197,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   // ——— Primeiros passos (workspace novo) ———
   const steps = [
     { done: true, title: "Criar o workspace", hint: `${workspace.name} está pronto.`, href: null, cta: null },
-    { done: (realAccounts.count ?? 0) > 0, title: "Conectar uma rede social", hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do CriaFlow; enquanto isso, você pode enviar vídeos e montar rascunhos.", href: "accounts", cta: "Ver contas" },
+    { done: (realAccounts.count ?? 0) > 0, title: "Conectar uma rede social", hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do Zellon AI; enquanto isso, você pode enviar vídeos e montar rascunhos.", href: "accounts", cta: "Ver contas" },
     { done: (anyMedia.count ?? 0) > 0, title: "Enviar um vídeo", hint: "Arraste um ou vários arquivos para a biblioteca.", href: "library?enviar=1", cta: "Enviar vídeos" },
     { done: (anyJob.count ?? 0) > 0, title: "Agendar a primeira publicação", hint: "Sem conta conectada, ela fica salva como rascunho.", href: "create/quick", cta: "Criar publicação" },
   ];
@@ -384,7 +384,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
         <section aria-labelledby="studio-title" className="relative isolate flex min-h-52 overflow-hidden rounded-2xl bg-gradient-to-r from-banner-from via-banner-via to-banner-to p-6 shadow-card sm:p-7">
           <div className="relative z-10 grid content-center gap-2 sm:max-w-[52%]">
             <h2 id="studio-title" className="flex items-center gap-2 text-[1.5rem] font-bold leading-tight tracking-tight">
-              CriaFlow Studio <Sparkles className="size-5 text-primary" aria-hidden />
+              Zellon AI Studio <Sparkles className="size-5 text-primary" aria-hidden />
             </h2>
             <p className="text-[0.9375rem] text-foreground/80">Edite seus vídeos com a Tela Dividida e o Card Editorial e salve o resultado pronto na Biblioteca.</p>
             <Button asChild size="lg" className="mt-2 w-fit rounded-xl">

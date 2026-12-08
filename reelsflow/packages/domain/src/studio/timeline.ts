@@ -1,5 +1,5 @@
 /**
- * CriaFlow Studio — linha do tempo de vídeos curtos. Regras puras, sem I/O.
+ * Zellon AI Studio — linha do tempo de vídeos curtos. Regras puras, sem I/O.
  * Usadas pela prévia E pelo arquivo final (mesmas contas = mesmo resultado).
  *
  * Modelo NÃO destrutivo: cada clipe aponta para um vídeo da Biblioteca (`mediaId`) e guarda só o trecho

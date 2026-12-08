@@ -8,7 +8,7 @@ export default function TermsPage() {
     <LegalLayout title="Termos de Uso" updated="19/11/2026">
       <h2>1. O serviço</h2>
       <p>
-        O CriaFlow organiza vídeos e os publica automaticamente nas contas que você conectar, por meio das APIs oficiais das plataformas. A
+        O Zellon AI organiza vídeos e os publica automaticamente nas contas que você conectar, por meio das APIs oficiais das plataformas. A
         disponibilidade de cada rede depende das regras e aprovações da própria plataforma, que podem mudar sem aviso.
       </p>
       <h2>2. Sua responsabilidade pelo conteúdo</h2>

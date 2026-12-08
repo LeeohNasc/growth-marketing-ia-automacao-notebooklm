@@ -657,7 +657,7 @@ var ZernioClient = class _ZernioClient {
     return r.profile;
   }
   /**
-   * Perfil idempotente por `externalId` (id do tenant no ReelsFlow): procura, senão cria.
+   * Perfil idempotente por `externalId` (id do tenant no Zellon AI): procura, senão cria.
    * Corrida entre duas criações: a API responde 409 com details.existingProfileId — reaproveita.
    */
   async ensureProfile(input) {
@@ -1140,13 +1140,13 @@ var ACTION = {
   "plan.limit_reached": "Abra Assinatura para ver o uso e os planos."
 };
 function composeEmail(p, appUrl) {
-  const subject = `[CriaFlow] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
+  const subject = `[Zellon AI] ${SUBJECTS[p.type] ?? "Novo aviso"}`;
   const pick = (k) => typeof p.payload[k] === "string" ? String(p.payload[k]).slice(0, 120) : null;
   const lines = [`Workspace: ${p.workspace}`];
   if (pick("account")) lines.push(`Conta: ${pick("account")}`);
   if (pick("campaign")) lines.push(`Campanha: ${pick("campaign")}`);
   if (pick("media")) lines.push(`V\xEDdeo: ${pick("media")}`);
-  lines.push("", ACTION[p.type] ?? "Abra o CriaFlow para ver os detalhes.");
+  lines.push("", ACTION[p.type] ?? "Abra o Zellon AI para ver os detalhes.");
   if (appUrl) lines.push("", `${appUrl.replace(/\/$/, "")}/w/${p.slug}/notifications`);
   lines.push("", "Voc\xEA recebe este e-mail porque \xE9 membro do workspace. Ajuste em Notifica\xE7\xF5es \u2192 Prefer\xEAncias.");
   return { subject, text: lines.join("\n") };
@@ -1407,7 +1407,7 @@ function evaluateImageCompatibility(img, sizeBytes) {
   if (sizeBytes && sizeBytes > 8 * MB_) ig.push({ level: "error", code: "too_large", message: "Imagem acima de 8 MB." });
   ig.push({ level: "warning", code: "feed_post", message: "Imagem: publicada no feed (n\xE3o como Reel), somente por contas conectadas via Zernio." });
   const fb = [{ level: "warning", code: "feed_post", message: "Imagem: publicada como foto na P\xE1gina, somente via Zernio." }];
-  const no = (label) => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O CriaFlow n\xE3o publica imagens no ${label}.` }] });
+  const no = (label) => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O Zellon AI n\xE3o publica imagens no ${label}.` }] });
   const st = (issues) => issues.some((i) => i.level === "error") ? "error" : issues.length ? "warning" : "ok";
   return {
     rulesVersion: IMAGE_RULES_VERSION,

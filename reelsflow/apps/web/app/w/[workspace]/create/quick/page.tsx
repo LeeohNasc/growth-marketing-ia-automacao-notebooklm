@@ -83,7 +83,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
         <div className="grid gap-3 rounded-xl border border-dashed p-6">
           <h2 className="font-semibold">Nenhuma conta conectada ainda</h2>
           <p className="text-sm text-muted-foreground">
-            Para agendar, este workspace precisa de pelo menos uma rede social conectada. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do CriaFlow. Enquanto
+            Para agendar, este workspace precisa de pelo menos uma rede social conectada. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do Zellon AI. Enquanto
             isso, você pode enviar os vídeos para a biblioteca.
           </p>
           <div className="flex flex-wrap gap-2">

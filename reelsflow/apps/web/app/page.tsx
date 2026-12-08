@@ -8,10 +8,10 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: { absolute: "CriaFlow · Da ideia à publicação. Tudo sob seu controle." },
+  title: { absolute: "Zellon AI · Da ideia à publicação. Tudo sob seu controle." },
   description:
     "Plataforma criativa para planejar, editar, agendar e acompanhar vídeos curtos em Instagram, Facebook, TikTok e YouTube. Conexão por login oficial, sem pedir a senha das suas redes.",
-  openGraph: { title: "CriaFlow · Creative Intelligence Platform", description: "Da ideia à publicação. Tudo sob seu controle.", type: "website", locale: "pt_BR" },
+  openGraph: { title: "Zellon AI · Creative Intelligence Platform", description: "Da ideia à publicação. Tudo sob seu controle.", type: "website", locale: "pt_BR" },
 };
 
 /** Proposta de valor: três compromissos verificáveis no produto. */
@@ -41,8 +41,8 @@ const INTEGRATIONS = [
 
 const FAQ = [
   {
-    q: "O CriaFlow pede a senha das minhas redes sociais?",
-    a: "Não. A conexão é feita pelo login oficial de cada plataforma (OAuth). O CriaFlow recebe só a autorização para publicar e ler métricas, e você pode revogá-la a qualquer momento.",
+    q: "O Zellon AI pede a senha das minhas redes sociais?",
+    a: "Não. A conexão é feita pelo login oficial de cada plataforma (OAuth). O Zellon AI recebe só a autorização para publicar e ler métricas, e você pode revogá-la a qualquer momento.",
   },
   {
     q: "Quais redes são suportadas?",
@@ -54,7 +54,7 @@ const FAQ = [
   },
   {
     q: "As métricas são reais?",
-    a: "Sim. Os números vêm das redes conectadas. Quando uma métrica não está disponível, o CriaFlow mostra que ela está indisponível em vez de estimar.",
+    a: "Sim. Os números vêm das redes conectadas. Quando uma métrica não está disponível, o Zellon AI mostra que ela está indisponível em vez de estimar.",
   },
   {
     q: "Posso exportar ou apagar meus dados?",
@@ -148,7 +148,7 @@ export default function HomePage() {
         {/* 3. Proposta de valor */}
         <section aria-labelledby="valor-titulo" className="border-y bg-card/60">
           <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-20 sm:px-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-            <SectionHead id="valor-titulo" eyebrow="Por que CriaFlow" title="Menos abas abertas. Mais controle sobre o que sai." />
+            <SectionHead id="valor-titulo" eyebrow="Por que Zellon AI" title="Menos abas abertas. Mais controle sobre o que sai." />
             <ul className="grid gap-8">
               {VALUES.map(({ icon: Icon, title, text }) => (
                 <li key={title} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-4">
@@ -183,7 +183,7 @@ export default function HomePage() {
         <section id="estudio" aria-labelledby="estudio-titulo" className="scroll-mt-20 border-y bg-card/60">
           <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 py-24 sm:px-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
             <div>
-              <SectionHead id="estudio-titulo" eyebrow="CriaFlow Studio" title="Edite no formato em que vai publicar." text="A prévia usa as mesmas regras de enquadramento e tempo do arquivo final. Os vídeos de origem nunca são alterados." />
+              <SectionHead id="estudio-titulo" eyebrow="Zellon AI Studio" title="Edite no formato em que vai publicar." text="A prévia usa as mesmas regras de enquadramento e tempo do arquivo final. Os vídeos de origem nunca são alterados." />
               <ul className="mt-8 grid gap-2.5 text-sm">
                 {STUDIO_HAS.map((t) => (
                   <li key={t} className="flex gap-2.5"><Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />{t}</li>
@@ -304,7 +304,7 @@ export default function HomePage() {
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground sm:px-6">
           <div className="flex items-center gap-3">
             <Logo />
-            <span>© {new Date().getFullYear()} CriaFlow</span>
+            <span>© {new Date().getFullYear()} Zellon AI</span>
           </div>
           <nav aria-label="Institucional" className="flex gap-4">
             <Link href="/privacy" className="hover:text-foreground hover:underline">

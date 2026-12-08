@@ -99,7 +99,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         // A unique, empty profile prevents an authorization from replacing an existing account at the provider.
         const { profile } = await zernio.ensureProfile({
           externalId: attempt, name: `${member.name.slice(0, 78)} · ${attempt.slice(0, 8)}`,
-          description: "Conexão CriaFlow",
+          description: "Conexão Zellon AI",
         });
         if (!externalId.test(profile._id) || (profile.externalId && profile.externalId !== attempt) ||
             (await zernio.listAccounts(profile._id)).length !== 0) {

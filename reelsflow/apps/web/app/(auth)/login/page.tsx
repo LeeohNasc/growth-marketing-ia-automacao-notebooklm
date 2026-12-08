@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <div className="grid gap-6">
       <div className="grid gap-1">
         <h1 className="text-page-title">Entrar</h1>
-        <p className="text-sm text-muted-foreground">Acesse seu painel do CriaFlow.</p>
+        <p className="text-sm text-muted-foreground">Acesse seu painel do Zellon AI.</p>
       </div>
       {n && <Alert variant={n.variant}>{n.text}</Alert>}
       <LoginForm next={next} />

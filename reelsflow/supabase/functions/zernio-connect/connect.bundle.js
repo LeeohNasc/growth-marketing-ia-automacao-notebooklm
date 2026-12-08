@@ -94,7 +94,7 @@ var ZernioClient = class _ZernioClient {
     return r.profile;
   }
   /**
-   * Perfil idempotente por `externalId` (id do tenant no ReelsFlow): procura, senão cria.
+   * Perfil idempotente por `externalId` (id do tenant no Zellon AI): procura, senão cria.
    * Corrida entre duas criações: a API responde 409 com details.existingProfileId — reaproveita.
    */
   async ensureProfile(input) {
@@ -196,7 +196,7 @@ async function startZernioConnect(zernio, input) {
   const { profile } = await zernio.ensureProfile({
     externalId: input.workspace.id,
     name: input.workspace.name.slice(0, 100) || "Workspace",
-    description: "Workspace do ReelsFlow"
+    description: "Workspace do Zellon AI"
   });
   const { authUrl } = await zernio.getConnectUrl(input.platform, profile._id, { redirectUrl: input.redirectUrl });
   const url = new URL(authUrl);

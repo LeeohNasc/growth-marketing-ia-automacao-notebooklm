@@ -9,7 +9,7 @@ import { Metric, PerformanceBadge, TotalTile, fmtDateTime, fmtInt, fmtPct } from
 
 type Data = Awaited<ReturnType<typeof loadContentAnalytics>>;
 
-export const postTitle = (p: ContentPost) => p.mediaName ?? (p.origin === "external" ? `Post publicado fora do CriaFlow (${p.platformPostId.slice(-6)})` : `Post ${p.platformPostId.slice(-6)}`);
+export const postTitle = (p: ContentPost) => p.mediaName ?? (p.origin === "external" ? `Post publicado fora do Zellon AI (${p.platformPostId.slice(-6)})` : `Post ${p.platformPostId.slice(-6)}`);
 
 /** Visão geral: resultado NO período (diferença entre fotos diárias) e acumulado dos vídeos publicados no período. */
 export function ContentOverview({ slug, tz, period, data }: { slug: string; tz: string; period: Period; data: Data }) {
@@ -27,7 +27,7 @@ export function ContentOverview({ slug, tz, period, data }: { slug: string; tz: 
         </CardHeader>
         <CardContent>
           <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-            Ainda não há métricas sincronizadas. Assim que a conta tiver permissão de métricas, o CriaFlow passa a ler os resultados a cada 3 horas. Nenhum número é estimado enquanto isso.
+            Ainda não há métricas sincronizadas. Assim que a conta tiver permissão de métricas, o Zellon AI passa a ler os resultados a cada 3 horas. Nenhum número é estimado enquanto isso.
           </p>
         </CardContent>
       </Card>
@@ -96,7 +96,7 @@ const SORTS: { key: RankSort | "period_views"; label: string }[] = [
 ];
 const ORIGINS = [
   { key: "all", label: "Todos" },
-  { key: "reelsflow", label: "Publicados pelo CriaFlow" },
+  { key: "reelsflow", label: "Publicados pelo Zellon AI" },
   { key: "external", label: "Publicados fora" },
 ] as const;
 
@@ -178,7 +178,7 @@ export function RankingTab(props: { slug: string; tz: string; period: Period; da
                       {postTitle(p)}
                     </Link>
                     <span className="text-xs text-muted-foreground">
-                      {p.accountName ?? "—"} · {SOCIAL_PLATFORM_LABELS[p.platform]} · {p.origin === "reelsflow" ? "CriaFlow" : "fora do CriaFlow"}
+                      {p.accountName ?? "—"} · {SOCIAL_PLATFORM_LABELS[p.platform]} · {p.origin === "reelsflow" ? "Zellon AI" : "fora do Zellon AI"}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-xs">{fmtDateTime(p.publishedAt, tz)}</td>
@@ -222,7 +222,7 @@ export function InsightsTab() {
           Esta área vai resumir padrões a partir das métricas reais (por exemplo, horários e formatos com melhor resultado), sempre citando os números usados e o tamanho da amostra. Ela ainda não está ativa porque depende de
           uma chave de API de IA e de um limite de gasto, que precisam da sua autorização.
         </p>
-        <p>Nenhuma sugestão será aplicada automaticamente: o CriaFlow não reagenda nem altera campanhas com base em IA.</p>
+        <p>Nenhuma sugestão será aplicada automaticamente: o Zellon AI não reagenda nem altera campanhas com base em IA.</p>
         <p className="flex items-center gap-1">
           Enquanto isso, use o ranking e o indicador de desempenho, que são calculados por regras fixas e documentadas.
           <ExternalLink className="size-3" aria-hidden />

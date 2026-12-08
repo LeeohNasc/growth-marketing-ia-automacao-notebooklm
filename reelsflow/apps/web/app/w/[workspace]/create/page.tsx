@@ -57,7 +57,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
 
   return (
     <div className="grid max-w-5xl gap-6">
-      <PageHeader title="Editor de vídeos" description="Monte conteúdos no próprio CriaFlow. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia." />
+      <PageHeader title="Editor de vídeos" description="Monte conteúdos no próprio Zellon AI. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia." />
       {sp.e && ERRORS[sp.e] && <Alert variant="destructive">{ERRORS[sp.e]}</Alert>}
       {sp.ok === "deleted" && <Alert variant="success">Card excluído. O arquivo final (se houver) continua na Biblioteca.</Alert>}
       {sp.ok === "studio_deleted" && <Alert variant="success">Projeto excluído. Os vídeos de origem e as exportações continuam na Biblioteca.</Alert>}

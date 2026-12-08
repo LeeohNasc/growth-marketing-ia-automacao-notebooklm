@@ -98,7 +98,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
   );
 }
 
-/** Indicadores operacionais (dados do próprio ReelsFlow) — mesmos de antes, agora no período escolhido. */
+/** Indicadores operacionais (dados do próprio Zellon AI) — mesmos de antes, agora no período escolhido. */
 async function OperationalSection({ workspaceId, tz, period }: { workspaceId: string; tz: string; period: Period }) {
   const supabase = await createClient();
   const { data } = await supabase.rpc("publication_analytics", { p_workspace: workspaceId, p_from: period.fromIso, p_to: period.toIso });

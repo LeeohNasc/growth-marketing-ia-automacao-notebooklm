@@ -63,7 +63,7 @@ export function SidebarBody({ slug, current, workspaces, planName, user, canCrea
     <>
       <div className={cn("flex h-[4.5rem] shrink-0 items-center", collapsed ? "justify-center" : "justify-between pl-5 pr-4")}>
         {collapsed ? (
-          <Link href={`/w/${slug}/overview`} aria-label="CriaFlow, Visão geral" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Link href={`/w/${slug}/overview`} aria-label="Zellon AI, Visão geral" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <LogoMark className="size-8" />
           </Link>
         ) : (

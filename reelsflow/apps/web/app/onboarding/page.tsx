@@ -38,7 +38,7 @@ export default async function OnboardingPage() {
           )}
           <Card>
             <CardHeader>
-              <h1 className="text-xl font-semibold leading-none tracking-tight">{first ? "Bem-vindo ao CriaFlow" : "Novo workspace"}</h1>
+              <h1 className="text-xl font-semibold leading-none tracking-tight">{first ? "Bem-vindo ao Zellon AI" : "Novo workspace"}</h1>
               <CardDescription>
                 O workspace reúne vídeos, campanhas e contas conectadas. Dados de workspaces diferentes nunca se misturam. Depois de criá-lo, os próximos passos aparecem na tela Início.
               </CardDescription>

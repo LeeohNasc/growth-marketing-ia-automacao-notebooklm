@@ -90,7 +90,7 @@ export default async function setup() {
     `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head>
 <body class="bg-background text-foreground antialiased">
 <div class="flex min-h-dvh">
-  <aside class="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex"><div class="flex h-14 items-center px-6 font-semibold">ReelsFlow</div></aside>
+  <aside class="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex"><div class="flex h-14 items-center px-6 font-semibold">Zellon AI</div></aside>
   <div class="flex min-w-0 flex-1 flex-col">
     <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur sm:px-6"><span class="text-sm">Workspace</span></header>
     <main id="conteudo" class="flex-1 px-4 py-6 sm:px-6 lg:px-8">

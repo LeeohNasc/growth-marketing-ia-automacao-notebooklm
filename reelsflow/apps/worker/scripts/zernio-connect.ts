@@ -17,12 +17,12 @@ if (!ZERNIO_SOCIAL_PLATFORMS.includes(platform)) {
   process.exit(2);
 }
 const externalId = flag("external-id") ?? "reelsflow:default";
-const name = flag("name") ?? "ReelsFlow";
+const name = flag("name") ?? "Zellon AI";
 const redirectUrl = flag("redirect");
 
 try {
   const zernio = ZernioClient.fromEnv();
-  const { profile, created } = await zernio.ensureProfile({ name, externalId, description: "Perfil do ReelsFlow (contas conectadas via Zernio)" });
+  const { profile, created } = await zernio.ensureProfile({ name, externalId, description: "Perfil do Zellon AI (contas conectadas via Zernio)" });
   console.log(`Perfil ${created ? "criado" : "existente"}: ${profile._id} (name="${profile.name}", externalId="${profile.externalId ?? externalId}")`);
   const { authUrl } = await zernio.getConnectUrl(platform, profile._id, { redirectUrl });
   console.log(`\nLink de conexão (${platform}) — abra no navegador e autorize a conta:\n${authUrl}\n`);

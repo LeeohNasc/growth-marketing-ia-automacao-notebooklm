@@ -7,7 +7,7 @@ export default function PrivacyPage() {
   return (
     <LegalLayout title="Política de Privacidade" updated="19/11/2026">
       <p>
-        Esta política descreve como o CriaFlow (“nós”) trata dados pessoais ao oferecer o serviço de organização, agendamento e publicação
+        Esta política descreve como o Zellon AI (“nós”) trata dados pessoais ao oferecer o serviço de organização, agendamento e publicação
         automática de vídeos em redes sociais, nos termos da Lei nº 13.709/2018 (LGPD). Controlador: <strong>[razão social, CNPJ e endereço a definir]</strong>.
         Encarregado (DPO): <strong>[nome e e-mail a definir]</strong>.
       </p>

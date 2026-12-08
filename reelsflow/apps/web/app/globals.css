@@ -22,7 +22,7 @@
 }
 
 :root {
-  /* ===== CriaFlow · Referência visual (docs/design/CRIAFLOW_REFERENCE_SPEC.md) · tema claro (padrão) =====
+  /* ===== Zellon AI · Referência visual (docs/design/CRIAFLOW_REFERENCE_SPEC.md) · tema claro (padrão) =====
      Cores amostradas das 4 referências (moda de regiões sólidas, ver spec). Ajustes só onde WCAG 2.2 AA exige
      (verificados em scripts/ux/contraste.mjs). */
   --background: #f7f6fd;

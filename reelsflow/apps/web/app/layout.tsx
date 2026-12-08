@@ -3,7 +3,7 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "CriaFlow", template: "%s · CriaFlow" },
+  title: { default: "Zellon AI", template: "%s · Zellon AI" },
   description: "Da ideia à publicação. Tudo sob seu controle.",
 };
 

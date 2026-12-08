@@ -2,17 +2,30 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /**
- * Marca CriaFlow: monograma com um "C" aberto que conduz a um ponto, a ideia que flui até a publicação.
- * Cores da referência visual: bloco roxo primário, "C" branco, ponto lavanda. Mesmo desenho do monograma anterior
- * (o símbolo das referências, um triângulo, não foi adotado sem autorização explícita de troca de marca).
+ * Marca Zellon AI. Arquivos recortados da logo oficial (public/brand):
+ * - zellon-symbol.png: símbolo "Z" colorido, fundo transparente;
+ * - zellon-word-mask.png / zellon-ai-mask.png: letras oficiais usadas como máscara, para "Zellon" seguir a cor do texto
+ *   (escuro no tema claro, branco na barra lateral) e "AI" seguir a cor primária.
+ * Pendência: trocar pelos arquivos vetoriais (SVG) oficiais quando estiverem disponíveis.
  */
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden className={cn("size-7 shrink-0", className)}>
-      <rect width="32" height="32" rx="8" className="fill-primary" />
-      <path d="M21.5 10.2A8 8 0 1 0 21.5 21.8" fill="none" strokeWidth="3.2" strokeLinecap="round" stroke="#ffffff" />
-      <circle cx="23.2" cy="16" r="2.6" fill="#c4b5fd" />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element -- arquivo estático pequeno; next/image não traz ganho aqui
+    <img src="/brand/zellon-symbol.png" alt="" aria-hidden width={334} height={256} className={cn("h-7 w-auto shrink-0 object-contain", className)} />
+  );
+}
+
+const mask = (file: string) => ({
+  WebkitMaskImage: `url(/brand/${file})`, maskImage: `url(/brand/${file})`,
+  WebkitMaskSize: "100% 100%", maskSize: "100% 100%", WebkitMaskRepeat: "no-repeat", maskRepeat: "no-repeat",
+});
+
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <span role="img" aria-label="Zellon AI" className={cn("relative inline-block h-[0.82em] aspect-[607/120]", className)}>
+      <span aria-hidden className="absolute inset-0 bg-current" style={mask("zellon-word-mask.png")} />
+      <span aria-hidden className="absolute inset-0 bg-primary" style={mask("zellon-ai-mask.png")} />
+    </span>
   );
 }
 
@@ -20,7 +33,7 @@ export function Logo({ href = "/", className, markClassName }: { href?: string; 
   return (
     <Link href={href} className={cn("inline-flex items-center gap-2.5 text-[15px] font-bold tracking-tight", className)}>
       <LogoMark className={markClassName} />
-      <span>CriaFlow</span>
+      <Wordmark />
     </Link>
   );
 }

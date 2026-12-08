@@ -1,4 +1,4 @@
-// Verifica contraste WCAG 2.2 dos pares de tokens do CriaFlow (identidade das referências). Uso: node scripts/ux/contraste.mjs
+// Verifica contraste WCAG 2.2 dos pares de tokens do Zellon AI (identidade das referências). Uso: node scripts/ux/contraste.mjs
 const L = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
@@ -11,7 +11,7 @@ export const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 const T = {
-  // CriaFlow — identidade das referências (roxo, barra lateral azul-marinho). Valores de apps/web/app/globals.css.
+  // Zellon AI — identidade das referências (roxo, barra lateral azul-marinho). Valores de apps/web/app/globals.css.
   light: { bg: "#f7f6fd", card: "#ffffff", s2: "#f1f0fa", fg: "#12131f", muted: "#5d6075", primary: "#5419d8", pfg: "#ffffff", ontint: "#4a1fb8", tint: "#ede9fe",
     destr: "#b91c1c", success: "#166534", warning: "#92400e", info: "#075985", pending: "#4b4f66", processing: "#4338ca", ai: "#7c3aed", disabled: "#9a9cb0",
     border: "#e8e7f3", input: "#8b8da6", ring: "#5419d8", chart1: "#6d3be6", chart2: "#4f3fea", chart3: "#6f8cf2",

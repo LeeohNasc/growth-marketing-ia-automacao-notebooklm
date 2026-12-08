@@ -3,7 +3,7 @@ import { ArrowLeft, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Ambiente escuro do CriaFlow Studio (referências 01–03): barra superior com voltar, nome da ferramenta e ações reais
+ * Ambiente escuro do Zellon AI Studio (referências 01–03): barra superior com voltar, nome da ferramenta e ações reais
  * do editor; abaixo, o editor ocupa a altura útil. A classe .dark redefine os tokens só aqui dentro; o resto do app
  * segue o tema escolhido. Nenhuma ação é inventada: `actions` recebe apenas o que o editor já faz.
  */
@@ -40,7 +40,7 @@ export function StudioShell({
         </Link>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            CriaFlow Studio <Sparkles className="size-3.5 text-sidebar-sparkle" aria-hidden />
+            Zellon AI Studio <Sparkles className="size-3.5 text-sidebar-sparkle" aria-hidden />
           </p>
           <h1 className="truncate text-lg font-semibold leading-tight">{tool}</h1>
           {description && <p className="truncate text-xs text-muted-foreground max-md:hidden">{description}</p>}

@@ -7,8 +7,8 @@ import type { Logger } from "../log";
  *
  * - Frequência: a cada 3 h por conta (a Zernio atualiza ~90 min nos 7 primeiros dias e depois a cada
  *   24–72 h; consultar mais vezes não traz dado novo). No máximo 1 conta por ciclo do worker.
- * - Lê: (1) os posts publicados pelo ReelsFlow, pelo id da Zernio (até 100 por chamada);
- *       (2) a lista da conta nos últimos 92 dias (inclui posts publicados fora do ReelsFlow), paginada.
+ * - Lê: (1) os posts publicados pelo Zellon AI, pelo id da Zernio (até 100 por chamada);
+ *       (2) a lista da conta nos últimos 92 dias (inclui posts publicados fora do Zellon AI), paginada.
  * - Grava: social_posts (métricas mais recentes) e uma foto diária (social_post_metrics_daily), sem
  *   duplicar (upsert por post e dia). Métrica ausente fica NULL.
  * - Conta sem a área `analytics` na conexão: não consulta métricas; marca `needs_analytics_scope`.
@@ -68,7 +68,7 @@ export async function syncContentMetrics(db: Db, deps: { zernio: ZernioClient; l
       return { synced: 0, status: "needs_analytics_scope" };
     }
 
-    // 2) Posts do ReelsFlow (id da Zernio no checkpoint da publicação), últimos 92 dias.
+    // 2) Posts do Zellon AI (id da Zernio no checkpoint da publicação), últimos 92 dias.
     const ours = await db.query<{ ext_pub_id: string; zernio_post_id: string; media_asset_id: string | null; external_id: string | null }>(
       `select e.id as ext_pub_id, j.external_checkpoint ->> 'zernio_post_id' as zernio_post_id, j.media_asset_id, e.external_id
          from public.external_publications e join public.publication_jobs j on j.id = e.job_id
@@ -83,7 +83,7 @@ export async function syncContentMetrics(db: Db, deps: { zernio: ZernioClient; l
     const ids = [...byZernioId.keys()];
     for (let i = 0; i < ids.length; i += 100) rows.push(...(await deps.zernio.listPostMetrics({ postId: ids.slice(i, i + 100) })).data);
 
-    // 3) Lista da conta (inclui posts publicados fora do ReelsFlow).
+    // 3) Lista da conta (inclui posts publicados fora do Zellon AI).
     const from = new Date(now.getTime() - (WINDOW_DAYS - 1) * 86_400_000);
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {

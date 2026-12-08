@@ -139,7 +139,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
               Conta simulada <Badge variant="warning">Teste</Badge>
             </CardTitle>
             <CardDescription>
-              Permite testar campanhas, fila e falhas sem redes reais. Nada é publicado fora do CriaFlow; os links gerados
+              Permite testar campanhas, fila e falhas sem redes reais. Nada é publicado fora do Zellon AI; os links gerados
               não levam a conteúdo real.
             </CardDescription>
           </CardHeader>
