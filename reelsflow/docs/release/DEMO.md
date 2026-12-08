@@ -49,3 +49,12 @@ Data: 07/12/2026 · Código: commit `70298a1` (branch `claude/criaflow-v2-rc1-sy
 ## Função temporária de montagem
 
 A montagem usou uma Edge Function temporária, `demo-setup`, protegida por token. Ao final ela foi substituída por uma versão que só responde 410 e exige JWT.
+
+## Homologação Zellon AI V3.0 (08/12/2026)
+
+- Código: commit `c1075e3` (branch `claude/zellon-v3`, PR #34 em rascunho). CI verde.
+- Banco da demo: migrations 28 (`audio_media`) e 29 (`zernio_oauth_reservations`) aplicadas, cada uma em transação, com histórico gravado. Antes, cópia dos dados afetados no schema `backup_pre_v3` (sem acesso público). Conferido: 16 vídeos com o mesmo `kind`, 4 contas e 25 publicações preservadas.
+- Worker `worker-tick` da demo fixado no commit `c1075e3`. App publicado no projeto Vercel `criaflow-demo` (a URL técnica não muda).
+- Marca: Zellon AI em todo texto exibido; logo recortada do arquivo oficial (`apps/web/public/brand`). Identificadores técnicos inalterados.
+- Testado na demo: login, 11 páginas com status 200 e sem erro de console, envio de vídeo processado pelo worker novo (duração e miniatura), título e prévia de link com Zellon AI, sem "CriaFlow"/"ReelsFlow" na landing.
+- Não testado: envio de MP3 pela interface; publicação simulada (segredo `ENABLE_SIMULATED_ACCOUNTS` ainda ausente); Stripe e Zernio (sem chaves de teste).
