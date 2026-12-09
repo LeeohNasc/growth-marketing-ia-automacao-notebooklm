@@ -1,19 +1,17 @@
 import * as React from "react";
 import { AreaTabs } from "@/components/area-tabs";
-import { GlobalActions } from "@/components/global-actions";
 import { cn } from "@/lib/utils";
 
 /**
- * Cabeçalho de página (referências 02 e 04): título grande e subtítulo à esquerda; ações da página e ações globais
- * (busca, avisos, criar) à direita, na mesma linha. Abaixo, as abas da área quando houver mais de uma tela.
- * `global={false}` esconde as ações globais (telas com ações próprias fortes, como Criar publicação).
+ * Cabeçalho de página (redesign): título grande e subtítulo à esquerda; ações da própria página à direita.
+ * Busca e avisos agora ficam na barra superior global (TopBar) e "Criar" na barra lateral.
+ * Abaixo, as abas da área quando houver mais de uma tela. `global` é mantido só por compatibilidade (sem efeito).
  */
 export function PageHeader({
   title,
   description,
   actions,
   eyebrow,
-  global = true,
   tabs = true,
   className,
 }: {
@@ -21,6 +19,7 @@ export function PageHeader({
   description?: React.ReactNode;
   actions?: React.ReactNode;
   eyebrow?: React.ReactNode;
+  /** @deprecated sem efeito desde o redesign (ações globais saíram do cabeçalho). */
   global?: boolean;
   tabs?: boolean;
   className?: string;
@@ -33,12 +32,7 @@ export function PageHeader({
           <h1 className="text-page-title">{title}</h1>
           {description && <p className="mt-1 text-[0.9375rem] text-muted-foreground">{description}</p>}
         </div>
-        {(actions || global) && (
-          <div className="flex flex-wrap items-center gap-3">
-            {actions}
-            {global && <GlobalActions className="hidden lg:flex" />}
-          </div>
-        )}
+        {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
       </div>
       {tabs && <AreaTabs />}
     </div>

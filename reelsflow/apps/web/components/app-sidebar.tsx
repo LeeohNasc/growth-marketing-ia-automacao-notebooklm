@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronsLeft, ChevronsRight, Plus } from "lucide-react";
+import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { AppNav } from "@/components/app-nav";
+import { CreateMenu } from "@/components/create-menu";
 import { Logo, LogoMark } from "@/components/logo";
 import { SidebarAccount, type Ws } from "@/components/sidebar-account";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -20,7 +21,7 @@ export type SidebarProps = {
 };
 
 /**
- * Barra lateral azul-marinho (desktop), como nas referências: logo + atalho de criar, menu, cartão do workspace.
+ * Barra lateral azul-marinho (desktop, redesign): logo, botão Criar, 6 áreas, grupo Workspace e cartão do workspace.
  * Recolhe para ícones (alça na borda); a escolha fica num cookie (o servidor já renderiza no estado certo).
  */
 export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialCollapsed: boolean }) {
@@ -48,7 +49,7 @@ export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialC
           onClick={toggle}
           aria-label={label}
           aria-expanded={!collapsed}
-          className="absolute -right-3 top-[4.75rem] z-10 grid size-6 place-items-center rounded-full border border-sidebar-border bg-sidebar text-sidebar-muted shadow-sm transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute -right-3 top-[1.125rem] z-10 grid size-6 place-items-center rounded-full border border-sidebar-border bg-sidebar text-sidebar-muted shadow-sm transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {collapsed ? <ChevronsRight className="size-3.5" aria-hidden /> : <ChevronsLeft className="size-3.5" aria-hidden />}
         </button>
@@ -61,31 +62,24 @@ export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialC
 export function SidebarBody({ slug, current, workspaces, planName, user, canCreate, collapsed = false, onNavigate }: SidebarProps & { collapsed?: boolean; onNavigate?: () => void }) {
   return (
     <>
-      <div className={cn("flex h-[4.5rem] shrink-0 items-center", collapsed ? "justify-center" : "justify-between pl-5 pr-4")}>
+      <div className={cn("flex h-[3.75rem] shrink-0 items-center", collapsed ? "justify-center" : "pl-4 pr-4")}>
         {collapsed ? (
-          <Link href={`/w/${slug}/overview`} aria-label="Zellon AI, Visão geral" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Link href={`/w/${slug}/overview`} aria-label="Zellon AI, Início" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <LogoMark className="size-8" />
           </Link>
         ) : (
-          <Logo href={`/w/${slug}/overview`} className="text-[1.375rem] text-white" markClassName="size-[2.125rem]" />
-        )}
-        {canCreate && !collapsed && (
-          <Tooltip content="Criar publicação" side="right">
-            <Link
-              href={`/w/${slug}/create/quick`}
-              onClick={onNavigate}
-              aria-label="Criar publicação"
-              className="grid size-7 place-items-center rounded-full bg-sidebar-card text-white transition-colors hover:bg-sidebar-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-4" aria-hidden />
-            </Link>
-          </Tooltip>
+          <Logo href={`/w/${slug}/overview`} className="text-[1.1875rem] text-white" markClassName="size-7" />
         )}
       </div>
-      <div className="scrollbar-rf min-h-0 flex-1 overflow-y-auto pb-4 pt-2">
+      {canCreate && (
+        <div className={cn("shrink-0 pb-3 pt-1", collapsed ? "flex justify-center px-3" : "px-3")}>
+          <CreateMenu slug={slug} collapsed={collapsed} onNavigate={onNavigate} />
+        </div>
+      )}
+      <div className="scrollbar-rf min-h-0 flex-1 overflow-y-auto pb-3">
         <AppNav slug={slug} collapsed={collapsed} onNavigate={onNavigate} />
       </div>
-      <div className={cn("shrink-0 pb-4 pt-2", collapsed ? "px-3" : "px-4")}>
+      <div className={cn("shrink-0 pb-4 pt-2", collapsed ? "px-3" : "px-3")}>
         <SidebarAccount current={current} workspaces={workspaces} planName={planName} user={user} collapsed={collapsed} />
       </div>
     </>

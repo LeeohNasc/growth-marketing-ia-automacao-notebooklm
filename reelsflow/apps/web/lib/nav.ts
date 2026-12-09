@@ -2,10 +2,9 @@ import {
   CalendarDays,
   ChartNoAxesColumn,
   Clapperboard,
-  Clock3,
   FolderClosed,
-  LayoutDashboard,
-  LayoutGrid,
+  House,
+  ListChecks,
   Megaphone,
   Rocket,
   Settings,
@@ -23,21 +22,25 @@ export type NavItem = {
   icon: LucideIcon;
   description: string;
   sections: NavSection[];
-  /** "main" = trabalho do dia a dia; "studio" = editores; "workspace" = administração (fim da barra lateral). */
-  group: "main" | "studio" | "workspace";
+  /**
+   * "main" = as 6 áreas de trabalho; "workspace" = administração (fim da barra lateral);
+   * "create" = telas de criação, abertas pelo botão Criar (não aparecem como item do menu, mas têm abas e título).
+   */
+  group: "main" | "workspace" | "create";
+  /** Atalho sempre visível logo abaixo do item (ex.: Campanhas dentro de Calendário), para não esconder telas usadas com frequência. */
+  shortcut?: { path: string; label: string; icon: LucideIcon };
 };
 
 /**
- * Menu na ordem das referências visuais (docs/design/CRIAFLOW_REFERENCE_SPEC.md). Todas as telas continuam nos
- * mesmos endereços (links salvos funcionam); telas relacionadas aparecem como abas dentro da área.
- * "IA Criativa" (presente nas referências) não existe no produto e por isso não aparece.
+ * Redesign aprovado (docs/design/REDESIGN.md): 6 áreas de trabalho + 2 de workspace + botão Criar. Todas as telas
+ * continuam nos mesmos endereços (links salvos funcionam); telas relacionadas aparecem como abas dentro da área.
  */
 export const NAV_ITEMS: NavItem[] = [
   {
     key: "overview",
-    label: "Visão geral",
-    icon: LayoutDashboard,
-    description: "Gerencie suas publicações, resultados e o desempenho das suas redes sociais.",
+    label: "Início",
+    icon: House,
+    description: "O que precisa da sua ação, próximas publicações e resultados.",
     group: "main",
     sections: [
       { path: "overview", label: "Resumo" },
@@ -45,59 +48,23 @@ export const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    key: "create",
-    label: "Criar publicação",
-    icon: Rocket,
-    description: "Escolha o vídeo, personalize por rede e agende.",
-    group: "main",
-    sections: [
-      { path: "create/quick", label: "Publicação rápida" },
-      { path: "create/batch", label: "Planejar em lote" },
-    ],
-  },
-  {
     key: "calendar",
     label: "Calendário",
     icon: CalendarDays,
-    description: "Planeje e organize seu conteúdo com facilidade.",
+    description: "Planeje, aprove e acompanhe tudo o que vai ao ar.",
     group: "main",
     sections: [
       { path: "calendar", label: "Calendário" },
       { path: "calendar/feed", label: "Prévia do feed" },
+      { path: "campaigns", label: "Campanhas e lotes" },
     ],
-  },
-  {
-    key: "library",
-    label: "Biblioteca",
-    icon: FolderClosed,
-    description: "Seus vídeos e imagens, coleções e envios.",
-    group: "main",
-    sections: [{ path: "library", label: "Biblioteca" }],
-  },
-  {
-    key: "campaigns",
-    label: "Campanhas",
-    icon: Megaphone,
-    description: "Sequências de publicações com regras de horário e legenda.",
-    group: "main",
-    sections: [
-      { path: "campaigns", label: "Campanhas" },
-      { path: "campaigns/new", label: "Nova campanha" },
-    ],
-  },
-  {
-    key: "analytics",
-    label: "Analytics",
-    icon: ChartNoAxesColumn,
-    description: "Resultados reais das publicações e dos conteúdos nas redes.",
-    group: "main",
-    sections: [{ path: "analytics", label: "Analytics" }],
+    shortcut: { path: "campaigns", label: "Campanhas", icon: Megaphone },
   },
   {
     key: "queue",
-    label: "Fila de publicações",
-    icon: Clock3,
-    description: "Pendentes, em processamento, publicadas e com falha.",
+    label: "Publicações",
+    icon: ListChecks,
+    description: "Tudo o que foi, está indo ou vai ao ar: pendentes, em andamento, publicadas e com falha.",
     group: "main",
     sections: [
       { path: "queue", label: "Fila" },
@@ -105,28 +72,39 @@ export const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
+    key: "library",
+    label: "Biblioteca",
+    icon: FolderClosed,
+    description: "Seus vídeos, imagens e áudios, coleções e envios.",
+    group: "main",
+    sections: [{ path: "library", label: "Biblioteca" }],
+  },
+  {
+    key: "studio",
+    label: "Studio",
+    icon: Clapperboard,
+    description: "Editor de vídeo, Card Editorial, Tela Dividida e modelos de publicação.",
+    group: "main",
+    sections: [
+      { path: "create", label: "Projetos" },
+      { path: "templates", label: "Modelos de publicação" },
+    ],
+  },
+  {
+    key: "analytics",
+    label: "Resultados",
+    icon: ChartNoAxesColumn,
+    description: "Resultados reais das publicações e dos conteúdos nas redes.",
+    group: "main",
+    sections: [{ path: "analytics", label: "Resultados" }],
+  },
+  {
     key: "accounts",
     label: "Contas conectadas",
     icon: Share2,
     description: "Redes sociais conectadas ao workspace.",
-    group: "main",
+    group: "workspace",
     sections: [{ path: "accounts", label: "Contas" }],
-  },
-  {
-    key: "editor",
-    label: "Editor de vídeos",
-    icon: Clapperboard,
-    description: "Tela Dividida e Card Editorial.",
-    group: "studio",
-    sections: [{ path: "create", label: "Editores" }],
-  },
-  {
-    key: "templates",
-    label: "Templates",
-    icon: LayoutGrid,
-    description: "Padrões de publicação reutilizáveis (legenda, horário, contas).",
-    group: "studio",
-    sections: [{ path: "templates", label: "Padrões de publicação" }],
   },
   {
     key: "settings",
@@ -138,6 +116,17 @@ export const NAV_ITEMS: NavItem[] = [
       { path: "settings", label: "Geral" },
       { path: "automations", label: "Automações" },
       { path: "billing", label: "Plano e faturamento" },
+    ],
+  },
+  {
+    key: "create",
+    label: "Criar",
+    icon: Rocket,
+    description: "Publicação rápida ou planejamento em lote.",
+    group: "create",
+    sections: [
+      { path: "create/quick", label: "Publicação rápida" },
+      { path: "create/batch", label: "Planejar em lote" },
     ],
   },
 ];

@@ -6,14 +6,14 @@ import { GlobalActions } from "@/components/global-actions";
 import { Logo } from "@/components/logo";
 import { MobileNav } from "@/components/mobile-nav";
 import { ShellProvider } from "@/components/shell-context";
+import { TopBar } from "@/components/top-bar";
 import { Badge } from "@/components/ui/badge";
 import { getProfile, listMyWorkspaces, requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * Estrutura das referências visuais: barra lateral azul-marinho + conteúdo claro. No desktop não há barra superior:
- * título e ações globais ficam na mesma linha, no cabeçalho de cada página (PageHeader). Abaixo de 1024 px,
- * uma barra fina com menu, logo e ações.
+ * Casca do redesign: barra lateral azul-marinho + barra superior fina (trilha, busca, avisos) + conteúdo claro.
+ * Abaixo de 1024 px, uma barra fina com menu, logo e ações (a barra inferior do celular vem na fase Mobile).
  */
 export default async function WorkspaceLayout({
   children,
@@ -25,13 +25,17 @@ export default async function WorkspaceLayout({
   const { workspace: slug } = await params;
   const { user, workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
-  const [workspaces, profile, jar, ent, unread] = await Promise.all([
+  const [workspaces, profile, jar, ent, unread, problems, accounts] = await Promise.all([
     listMyWorkspaces(user.id),
     getProfile(user.id),
     cookies(),
     supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
     supabase.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).eq("user_id", user.id).is("read_at", null),
+    // Mesmos critérios do bloco "Precisa de atenção" do Início.
+    supabase.from("publication_jobs").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).in("status", ["failed_permanent", "needs_review", "uncertain"]),
+    supabase.from("social_accounts").select("status, paused").eq("workspace_id", workspace.id),
   ]);
+  const accountsAttention = (accounts.data ?? []).filter((a) => a.status === "needs_reauth" || (a.paused && a.status !== "disconnected")).length;
   const current = { id: workspace.id, name: workspace.name, slug: workspace.slug, role };
   const collapsed = jar.get(SIDEBAR_COOKIE)?.value === "collapsed";
   const planName = ((ent.data as { plan_name?: string | null } | null)?.plan_name ?? null) || null;
@@ -39,13 +43,14 @@ export default async function WorkspaceLayout({
   const sidebar = { slug, current, workspaces, planName, canCreate, user: { name: profile?.display_name ?? "", email: user.email ?? "" } };
 
   return (
-    <ShellProvider value={{ slug, canCreate, unread: unread.count ?? 0 }}>
+    <ShellProvider value={{ slug, canCreate, unread: unread.count ?? 0, problems: problems.count ?? 0, accountsAttention }}>
       <div className="flex min-h-dvh">
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
           Pular para o conteúdo
         </a>
         <AppSidebar {...sidebar} initialCollapsed={collapsed} />
         <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar workspaceName={workspace.name} className="hidden lg:flex" />
           <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:hidden">
             <MobileNav {...sidebar} />
             <Logo href={`/w/${slug}/overview`} className="text-base" />

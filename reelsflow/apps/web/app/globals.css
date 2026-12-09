@@ -50,6 +50,7 @@
   --destructive-foreground: #ffffff;
   --success: #166534;
   --warning: #92400e;
+  --attention-dot: #f59e0b; /* ponto âmbar na barra lateral (escura nos dois temas) */
   --info: #075985;
   --pending: #4b4f66;
   --processing: #4338ca;
@@ -84,7 +85,7 @@
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --duration-slow: 320ms;
-  --sidebar-width: 16.75rem; /* 268 px = 311 px da referência ÷ 1,161 */
+  --sidebar-width: 14.5rem; /* 232 px, protótipo do redesign */
   --sidebar-width-collapsed: 4.5rem;
   /* Sidebar: sempre azul-marinho, nos dois temas (referências 01–04) */
   --sidebar: #11152c;
@@ -126,6 +127,7 @@
   --destructive-foreground: #0d1023;
   --success: #4ade80;
   --warning: #fbbf24;
+  --attention-dot: #f59e0b;
   --info: #38bdf8;
   --pending: #cfd2e3;
   --processing: #a5b4fc;
@@ -192,6 +194,7 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-attention-dot: var(--attention-dot);
   --color-info: var(--info);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
