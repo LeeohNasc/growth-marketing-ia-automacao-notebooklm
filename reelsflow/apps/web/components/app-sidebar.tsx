@@ -36,7 +36,7 @@ export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialC
     <aside
       data-collapsed={collapsed}
       className={cn(
-        "cf-sidebar relative hidden shrink-0 transition-[width] duration-200 ease-out lg:block",
+        "cf-sidebar relative z-40 hidden shrink-0 transition-[width] duration-200 ease-out lg:block",
         collapsed ? "w-[var(--sidebar-width-collapsed)]" : "w-[var(--sidebar-width)]",
       )}
     >
