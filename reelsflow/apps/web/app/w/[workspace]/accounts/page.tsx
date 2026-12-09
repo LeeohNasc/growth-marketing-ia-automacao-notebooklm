@@ -15,7 +15,7 @@ import { AccountRow, CreateSimulatedForm } from "./accounts-client";
 import { Link2, Plus, ShieldCheck } from "lucide-react";
 import { ZernioConnect } from "./zernio-connect";
 
-export const metadata: Metadata = { title: "Conexões" };
+export const metadata: Metadata = { title: "Contas conectadas" };
 
 const NOTICES: Record<string, { text: string; ok?: boolean }> = {
   not_configured: { text: "A conexão pelo Facebook está indisponível neste ambiente." },
@@ -65,8 +65,8 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const totalLimit = plan?.limits?.social_accounts;
 
   return (
-    <div className="grid max-w-6xl gap-8">
-      <PageHeader title="Conexões" description="Conecte e gerencie suas redes sociais em um só lugar." global={false} tabs={false} actions={canManage && <Button asChild><a href="#redes-sociais"><Plus aria-hidden="true" /> Conectar conta</a></Button>} />
+    <div className="grid max-w-page gap-8">
+      <PageHeader title="Contas conectadas" description="Conecte e gerencie suas redes sociais em um só lugar." global={false} tabs={false} actions={canManage && <Button asChild><a href="#redes-sociais"><Plus aria-hidden="true" /> Conectar conta</a></Button>} />
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
       {igNotice && <Alert variant={igNotice.ok ? "success" : "destructive"}>{igNotice.text}</Alert>}

@@ -23,6 +23,7 @@ const THEMES = [
 ] as const;
 
 /**
+ * Nome do workspace: até 2 linhas antes de cortar; o nome completo fica na dica (title) e no menu.
  * Cartão do rodapé da sidebar (referências 01–04: avatar, workspace e plano). O plano vem do banco
  * (workspace_entitlements); sem plano conhecido, mostra o papel do usuário. Abre o menu de workspace e conta.
  */
@@ -49,17 +50,18 @@ export function SidebarAccount({
         <DropdownMenuTrigger
           className={cn(
             "flex w-full items-center gap-3 rounded-xl bg-sidebar-card text-left transition-colors hover:bg-sidebar-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            collapsed ? "justify-center p-2" : "p-3",
+            collapsed ? "justify-center p-2" : "gap-2.5 p-2.5",
           )}
+          title={`${current.name} · ${subtitle}`}
           aria-label={`${current.name}, ${subtitle}. Abrir menu do workspace e da conta`}
         >
-          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-avatar-from to-avatar-to text-[0.9375rem] font-semibold uppercase text-white">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-avatar-from to-avatar-to text-[0.9375rem] font-semibold uppercase text-white">
             {current.name.replace(/^@/, "").slice(0, 1)}
           </span>
           {!collapsed && (
             <>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[0.9375rem] font-semibold leading-tight text-white">{current.name}</span>
+                <span className="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-tight text-white">{current.name}</span>
                 <span className="mt-0.5 block truncate text-[0.8125rem] text-sidebar-muted">{subtitle}</span>
               </span>
               <ChevronRight className="size-4 shrink-0 text-sidebar-muted" aria-hidden />

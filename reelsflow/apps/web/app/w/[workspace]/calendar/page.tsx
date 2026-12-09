@@ -99,8 +99,8 @@ export default async function CalendarPage({
   });
 
   return (
-    <div className="grid max-w-[85rem] gap-5">
-      <PageHeader title="Calendário editorial" description={`Planeje e organize seu conteúdo com facilidade. Horários em ${tz.replaceAll("_", " ")}.`} />
+    <div className="grid max-w-page gap-5">
+      <PageHeader title="Calendário" description={`Planeje e organize seu conteúdo com facilidade. Horários em ${tz.replaceAll("_", " ")}.`} />
       <CalendarView
         key={`${view}|${anchor}|${sp.campaign}|${sp.account}|${network}|${format}`}
         slug={slug}

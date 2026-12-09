@@ -33,8 +33,8 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="grid max-w-3xl gap-6">
-      <PageHeader title="Visão geral" description="Avisos do workspace: falhas, reconexões e o que mudou." />
+    <div className="grid max-w-form gap-6">
+      <PageHeader title="Início" description="Avisos do workspace: falhas, reconexões e o que mudou." />
       <div className="flex flex-wrap items-center justify-end gap-3">
         {hasUnread && (
           <form action={markAllReadAction}>

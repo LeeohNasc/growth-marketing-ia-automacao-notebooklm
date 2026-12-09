@@ -30,8 +30,8 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
     `/w/${slug}/history?${new URLSearchParams({ ...(sp.show ? { show: sp.show } : {}), ...(account ? { account } : {}), ...patch })}`;
 
   return (
-    <div className="grid max-w-7xl gap-6">
-      <PageHeader title="Fila de publicações" description="O que já saiu e o que não foi possível publicar. O registro continua aqui mesmo se o vídeo for excluído." />
+    <div className="grid max-w-page gap-6">
+      <PageHeader title="Publicações" description="O que já saiu e o que não foi possível publicar. O registro continua aqui mesmo se o vídeo for excluído." />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <form action={`/w/${slug}/history`} className="flex min-w-0 max-w-full items-center gap-2">

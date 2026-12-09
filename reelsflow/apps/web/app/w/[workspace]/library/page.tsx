@@ -28,7 +28,7 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
   const result = unfiltered ?? (await listMedia(workspace.id, { ...query, collection }));
 
   return (
-    <div className="grid max-w-7xl gap-6">
+    <div className="grid max-w-page gap-6">
       <PageHeader
         title="Biblioteca"
         description={`${result.total} ${result.total === 1 ? "vídeo" : "vídeos"}${sp.trash === "1" ? " na lixeira (removidos definitivamente após 30 dias)" : ""}`}

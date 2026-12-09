@@ -40,7 +40,7 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
   return (
     <StudioShell
       backHref={`/w/${slug}/create`}
-      backLabel="Voltar para Editor de vídeos"
+      backLabel="Voltar para Studio"
       tool="Editor de vídeo"
       description="Corte, divida e organize clipes; adicione música. A prévia segue as mesmas regras do arquivo final e os vídeos de origem nunca são alterados."
       actions={

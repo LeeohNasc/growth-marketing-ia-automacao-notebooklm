@@ -84,7 +84,7 @@ export default async function EditorialCardPage({
   return (
     <StudioShell
       backHref={`/w/${slug}/create`}
-      backLabel="Voltar para Editor de vídeos"
+      backLabel="Voltar para Studio"
       tool="Card Editorial"
       description="A prévia é desenhada pelo mesmo código que gera o arquivo final."
     >

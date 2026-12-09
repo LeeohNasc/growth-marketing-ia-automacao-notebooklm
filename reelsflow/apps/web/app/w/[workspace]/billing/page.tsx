@@ -107,7 +107,7 @@ export default async function BillingPage({
   const included = e ? Object.entries(e.features).filter(([, on]) => on).map(([k]) => FEATURE_LABELS[k] ?? k) : [];
 
   return (
-    <div className="grid max-w-5xl gap-6">
+    <div className="grid max-w-form gap-6">
       <PageHeader title="Configurações" description="Plano, limites e faturamento deste workspace." />
 
       {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}

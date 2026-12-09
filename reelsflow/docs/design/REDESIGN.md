@@ -14,9 +14,19 @@ Status: **Fase 0 (estrutura global) em homologação**. Fases 1–8 aguardam apr
 | `--sidebar-width-collapsed` | 4.5rem | barra recolhida (ícones) |
 | `--attention-dot` | `#f59e0b` | ponto âmbar de atenção na barra lateral |
 | barra superior | 3.75rem (60 px) | `TopBar` |
+| `max-w-page` (`--container-page`) | 105rem (1680 px) | painéis, tabelas, grades e listas: ocupam a tela até 1920 px |
+| `max-w-form` (`--container-form`) | 64rem (1024 px) | formulários e leitura (Configurações, Assinatura, Automações, Nova campanha, Avisos) |
+
+## Títulos de página
+O título da página é o nome da área no menu lateral; a aba ativa indica a seção (ex.: Publicações › Fila / Publicadas).
+Exceções: Campanhas (atalho próprio no menu) e telas abertas pelo menu Criar, que usam o nome do item (Publicação rápida, Planejar em lote, Nova campanha).
+O título da aba do navegador usa o nome da seção.
+
+Composer (Publicação rápida), Planejar em lote e Prévia do feed mantêm a largura atual (85rem) até as fases 3 e 4.
+A grade da Biblioteca ganha colunas em telas largas (mín. 10,5rem por cartão) em vez de esticar os cartões.
 
 ## Componentes da casca
-- **AppSidebar / SidebarBody**: logo → botão **Criar** → 6 áreas (Início, Calendário, Publicações, Biblioteca, Studio, Resultados) → grupo **Workspace** (Contas conectadas, Configurações) no rodapé → cartão do workspace. A mesma estrutura aparece na gaveta do celular.
+- **AppSidebar / SidebarBody**: logo → botão **Criar** → 6 áreas (Início, Calendário, Publicações, Biblioteca, Studio, Resultados) → grupo **Workspace** (Contas conectadas, Configurações) no rodapé → cartão do workspace (nome em até 2 linhas; nome completo na dica e no menu). A mesma estrutura aparece na gaveta do celular.
 - **Atalho Campanhas**: sub-link fixo sob Calendário (Campanhas e lotes continua também como aba do Calendário).
 - **Contadores**: Publicações mostra o número de publicações com falha definitiva / em revisão / incertas; Contas conectadas mostra um ponto quando há conta para reconectar ou pausada. Mesmos critérios do bloco "Precisa de atenção" do Início.
 - **CreateMenu** (tecla `C`): Publicar (publicação rápida, planejar em lote, nova campanha) e Studio (projeto de vídeo, card, tela dividida). Só aparece para papéis que podem editar conteúdo.

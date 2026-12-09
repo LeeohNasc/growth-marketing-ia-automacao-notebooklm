@@ -9,7 +9,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { DeleteTemplateButton } from "./delete-button";
 
-export const metadata: Metadata = { title: "Padrões de publicação" };
+export const metadata: Metadata = { title: "Modelos de publicação" };
 
 export default async function TemplatesPage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace: slug } = await params;
@@ -19,10 +19,10 @@ export default async function TemplatesPage({ params }: { params: Promise<{ work
   const canEdit = can(role, "editContent");
 
   return (
-    <div className="grid max-w-5xl gap-6">
+    <div className="grid max-w-page gap-6">
       <PageHeader
-        title="Templates"
-        description="Padrões de publicação: configure uma vez e reutilize em várias campanhas."
+        title="Studio"
+        description="Modelos de publicação: configure uma vez e reutilize em várias campanhas."
         actions={
           canEdit && (
             <Button asChild size="lg" variant="outline" className="rounded-xl">

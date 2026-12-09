@@ -53,10 +53,10 @@ function meter(p) {
   // ---------- 1. Publicação rápida (cronometrada) ----------
   {
     const { ctx, p, errs } = await login(b, editor); const { m, act } = meter(p);
-    await p.goto(`${SITE}/w/${B.slug}/overview`); await p.locator("main h1", { hasText: "Visão geral" }).waitFor();
+    await p.goto(`${SITE}/w/${B.slug}/overview`); await p.locator("main h1", { hasText: "Início" }).waitFor();
     m.screens.clear(); m.t0 = Date.now();
     const date = inDays(3), time = "10:17";
-    await act(() => p.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Criar publicação" }).click()); await p.locator("main h1", { hasText: "Publicação rápida" }).waitFor();
+    await act(() => p.locator("aside").getByRole("button", { name: /Criar/ }).click().then(() => p.getByRole("menuitem", { name: "Publicação rápida" }).click())); await p.locator("main h1", { hasText: "Publicação rápida" }).waitFor();
     await act(() => p.getByLabel("Buscar vídeo na Biblioteca").fill(`sintetico ${V1}`));
     await act(() => p.getByRole("radio", { name: new RegExp(`Video sintetico ${V1}`) }).check());
     await act(() => p.getByLabel("Legenda", { exact: true }).fill("Teste rápido #memes #Humor"));
@@ -113,7 +113,7 @@ function meter(p) {
   // ---------- 3. assistente de campanha (fluxo anterior para 1 vídeo), cronometrado ----------
   {
     const { ctx, p } = await login(b, editor); const { m, act } = meter(p);
-    await p.goto(`${SITE}/w/${B.slug}/overview`); await p.locator("main h1", { hasText: "Visão geral" }).waitFor();
+    await p.goto(`${SITE}/w/${B.slug}/overview`); await p.locator("main h1", { hasText: "Início" }).waitFor();
     m.screens.clear(); m.t0 = Date.now();
     const date = inDays(5), time = "12:41";
     await act(() => p.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Campanhas", exact: true }).click());

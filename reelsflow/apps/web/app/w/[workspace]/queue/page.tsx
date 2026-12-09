@@ -6,7 +6,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { QueueView } from "./queue-view";
 
-export const metadata: Metadata = { title: "Fila de publicação" };
+export const metadata: Metadata = { title: "Publicações" };
 
 const PAGE = 50;
 
@@ -36,8 +36,8 @@ export default async function QueuePage({
     supabase.from("social_accounts").select("id, display_name").eq("workspace_id", workspace.id).order("display_name"),
   ]);
   return (
-    <div className="grid max-w-7xl gap-6">
-      <PageHeader title="Fila de publicações" description="Todas as publicações e a situação de cada uma. Clique no horário para ver detalhes ou reagendar." />
+    <div className="grid max-w-page gap-6">
+      <PageHeader title="Publicações" description="Todas as publicações e a situação de cada uma. Clique no horário para ver detalhes ou reagendar." />
       <QueueView
         key={`${group}|${sp.campaign}|${sp.account}|${page}`}
         slug={slug}

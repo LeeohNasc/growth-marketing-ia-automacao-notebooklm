@@ -32,7 +32,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="grid max-w-7xl gap-6">
+    <div className="grid max-w-page gap-6">
       <PageHeader
         title="Campanhas"
         description="Cada campanha distribui um conjunto de vídeos automaticamente."

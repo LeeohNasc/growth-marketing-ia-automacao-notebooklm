@@ -302,7 +302,7 @@ export function LibraryView(props: Props) {
         </div>
       ) : (
         <>
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))]">
             {items.map((item, idx) => (
               <li key={item.id} className={cn("group relative overflow-hidden rounded-xl border bg-card", selected.has(item.id) && "ring-2 ring-primary")}>
                 <button type="button" onClick={() => setOpenId(item.id)} className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

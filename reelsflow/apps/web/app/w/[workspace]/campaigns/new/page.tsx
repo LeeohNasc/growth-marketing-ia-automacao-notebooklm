@@ -34,8 +34,8 @@ export default async function NewCampaignPage({ params, searchParams }: { params
   const today = Temporal.Now.plainDateISO(workspace.default_timezone).toString();
 
   return (
-    <div className="grid max-w-5xl gap-6">
-      <PageHeader title="Campanhas" description="Nova campanha: mídias prontas → contas e modelo → calendário gerado automaticamente → revisar → ativar." />
+    <div className="grid max-w-form gap-6">
+      <PageHeader title="Nova campanha" description="Nova campanha: mídias prontas → contas e modelo → calendário gerado automaticamente → revisar → ativar." />
       <CampaignWizard
         slug={slug}
         preselectedMedia={preselect && /^[0-9a-f-]{36}$/.test(preselect) ? [preselect] : []}

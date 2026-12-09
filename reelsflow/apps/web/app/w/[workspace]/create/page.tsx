@@ -13,7 +13,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { createCardAction, createSplitAction, createStudioAction } from "./actions";
 
-export const metadata: Metadata = { title: "Editores" };
+export const metadata: Metadata = { title: "Studio" };
 
 const STATUS: Record<CardRenderStatus, { label: string; variant: "secondary" | "warning" | "success" | "outline" }> = {
   draft: { label: "Rascunho", variant: "secondary" },
@@ -56,8 +56,8 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
 
   return (
-    <div className="grid max-w-5xl gap-6">
-      <PageHeader title="Editor de vídeos" description="Monte conteúdos no próprio Zellon AI. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia." />
+    <div className="grid max-w-page gap-6">
+      <PageHeader title="Studio" description="Monte conteúdos no próprio Zellon AI. O arquivo final vai para a Biblioteca e pode ser agendado como qualquer mídia." />
       {sp.e && ERRORS[sp.e] && <Alert variant="destructive">{ERRORS[sp.e]}</Alert>}
       {sp.ok === "deleted" && <Alert variant="success">Card excluído. O arquivo final (se houver) continua na Biblioteca.</Alert>}
       {sp.ok === "studio_deleted" && <Alert variant="success">Projeto excluído. Os vídeos de origem e as exportações continuam na Biblioteca.</Alert>}

@@ -62,8 +62,8 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
   const content = await loadContentAnalytics(workspace.id, period);
 
   return (
-    <div className="grid max-w-7xl gap-6">
-      <PageHeader title="Analytics" description="Resultados reais dos conteúdos nas redes e desempenho operacional das publicações. Nada aqui é estimado." />
+    <div className="grid max-w-page gap-6">
+      <PageHeader title="Resultados" description="Resultados reais dos conteúdos nas redes e desempenho operacional das publicações. Nada aqui é estimado." />
       <div className="flex flex-wrap items-end justify-end gap-3">
         {tab !== "insights" && <PeriodPicker base={base} period={period} extra={{ tab, ...(sp.sort ? { sort: sp.sort } : {}), ...(sp.origin ? { origin: sp.origin } : {}) }} />}
       </div>

@@ -61,7 +61,7 @@ export default async function SplitProjectPage({
   return (
     <StudioShell
       backHref={`/w/${slug}/create`}
-      backLabel="Voltar para Editor de vídeos"
+      backLabel="Voltar para Studio"
       tool="Tela Dividida"
       description="A prévia usa as mesmas regras de enquadramento e tempo do arquivo final. Os vídeos de origem nunca são alterados."
       actions={

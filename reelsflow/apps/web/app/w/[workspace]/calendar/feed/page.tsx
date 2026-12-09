@@ -25,7 +25,7 @@ export default async function FeedPage({ params, searchParams }: { params: Promi
   if (!account) {
     return (
       <div className="grid max-w-[85rem] gap-5">
-        <PageHeader title="Prévia do feed" global={false} />
+        <PageHeader title="Calendário" global={false} />
         <Alert>
           Nenhum perfil conectado. <Link className="underline" href={`/w/${slug}/accounts`}>Ver contas</Link>
         </Alert>
@@ -87,7 +87,7 @@ export default async function FeedPage({ params, searchParams }: { params: Promi
   return (
     <div className="grid max-w-[85rem] gap-5">
       <PageHeader
-        title="Prévia do feed"
+        title="Calendário"
         description="Veja como o perfil vai ficar. Itens futuros são uma simulação e podem ser reordenados; publicados não mudam."
         global={false}
       />

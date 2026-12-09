@@ -57,7 +57,7 @@ export type QuickAccount = {
 
 const step = "grid gap-4 rounded-2xl border bg-card p-5 shadow-card sm:p-6";
 const stepTitle = "flex items-center gap-2 text-card-title";
-const TITLE = "Criar publicação";
+const TITLE = "Publicação rápida";
 const SUBTITLE =
   "Escolha o vídeo, personalize a legenda, revise a prévia e agende. Nada é publicado antes do horário.";
 

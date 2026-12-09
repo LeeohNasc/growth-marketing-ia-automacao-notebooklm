@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { PerfChart } from "./perf-chart";
 import { PeriodMenu } from "./period-menu";
 
-export const metadata: Metadata = { title: "Visão geral" };
+export const metadata: Metadata = { title: "Início" };
 
 type Entitlements = {
   plan_name: string | null;
@@ -207,8 +207,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const showSteps = doneCount < steps.length;
 
   return (
-    <div className="grid max-w-[85rem] gap-6">
-      <PageHeader title="Visão geral" description="Gerencie suas publicações, resultados e o desempenho das suas redes sociais." tabs={false} />
+    <div className="grid max-w-page gap-6">
+      <PageHeader title="Início" description="Gerencie suas publicações, resultados e o desempenho das suas redes sociais." tabs={false} />
 
       {attention.length > 0 && (
         <details className="group rounded-xl border border-destructive/25 bg-card shadow-xs open:shadow-sm">
