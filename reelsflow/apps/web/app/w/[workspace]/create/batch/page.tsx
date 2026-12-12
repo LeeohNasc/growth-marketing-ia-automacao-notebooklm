@@ -44,6 +44,7 @@ export default async function BatchPage({ params }: { params: Promise<{ workspac
       <PageHeader
         title="Planejar em lote"
         description="Escolha vários conteúdos, os perfis e o período. O Zellon AI distribui os horários; tudo fica como planejado até ser aprovado e agendado."
+        tabs={false}
         actions={<ComposerModeSwitch slug={slug} current="batch" />}
       />
       {!canEdit ? (

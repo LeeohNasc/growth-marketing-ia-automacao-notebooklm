@@ -132,7 +132,7 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
           </div>
         </div>
         {truncated && <p className="text-xs text-muted-foreground">Mostrando os 500 mais recentes.</p>}
-        <ul className="grid max-h-[40rem] grid-cols-3 gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]" aria-label="Biblioteca">
+        <ul className="grid max-h-[40rem] auto-rows-max grid-cols-3 content-start gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]" aria-label="Biblioteca">
           {visible.map((m) => {
             const pos = selected.indexOf(m.id);
             return (

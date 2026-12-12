@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { FlaskConical } from "lucide-react";
 import { SOCIAL_PLATFORM_LABELS, type SocialPlatform } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
@@ -10,13 +11,15 @@ export function NetworkIcon({ platform, className, decorative = false }: { platf
   const label = platform === "mock" ? "Conta simulada" : (SOCIAL_PLATFORM_LABELS[platform as SocialPlatform] ?? platform ?? "Rede");
   const a11y = decorative ? { "aria-hidden": true as const } : { role: "img" as const, "aria-label": label };
   const cls = cn("size-6 shrink-0 text-foreground", className);
+  // Id único por instância: com um id fixo, se a primeira cópia estiver oculta (display:none), o gradiente some nas demais.
+  const gid = `cf-ig-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   switch (platform) {
     case "instagram":
       return (
         <svg viewBox="0 0 24 24" className={cls} {...a11y}>
           <title>{label}</title>
           <defs>
-            <linearGradient id="cf-ig" x1="0" y1="1" x2="1" y2="0">
+            <linearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
               <stop offset="0" stopColor="#feda75" />
               <stop offset="0.35" stopColor="#fa7e1e" />
               <stop offset="0.6" stopColor="#d62976" />
@@ -24,7 +27,7 @@ export function NetworkIcon({ platform, className, decorative = false }: { platf
               <stop offset="1" stopColor="#4f5bd5" />
             </linearGradient>
           </defs>
-          <rect x="2" y="2" width="20" height="20" rx="6" fill="url(#cf-ig)" />
+          <rect x="2" y="2" width="20" height="20" rx="6" fill={`url(#${gid})`} />
           <rect x="6.5" y="6.5" width="11" height="11" rx="3.5" fill="none" stroke="#fff" strokeWidth="1.8" />
           <circle cx="12" cy="12" r="2.7" fill="none" stroke="#fff" strokeWidth="1.8" />
           <circle cx="16.3" cy="7.7" r="1" fill="#fff" />

@@ -250,6 +250,7 @@ export function QuickPublish(props: {
     <PageHeader
       title={TITLE}
       description={SUBTITLE}
+      tabs={false}
       actions={!props.edit && <ComposerModeSwitch slug={props.slug} current="quick" />}
     />
   );
@@ -321,7 +322,7 @@ export function QuickPublish(props: {
             }
           >
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-0 flex-1 sm:max-w-xs">
+              <div className="relative min-w-0 flex-1 basis-full sm:basis-0 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <Input
                   type="search"
@@ -355,7 +356,7 @@ export function QuickPublish(props: {
             <div
               role="radiogroup"
               aria-label="Itens da Biblioteca"
-              className="grid max-h-[26rem] grid-cols-3 gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
+              className="grid max-h-[26rem] auto-rows-max grid-cols-3 content-start gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
             >
               <button
                 type="button"

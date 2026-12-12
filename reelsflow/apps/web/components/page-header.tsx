@@ -27,7 +27,7 @@ export function PageHeader({
   return (
     <div className={cn("grid gap-5", className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0 max-w-3xl">
+        <div className="min-w-0 max-w-3xl flex-[1_1_24rem]">
           {eyebrow && <div className="mb-1.5 text-sm text-muted-foreground">{eyebrow}</div>}
           <h1 className="text-page-title">{title}</h1>
           {description && <p className="mt-1 text-[0.9375rem] text-muted-foreground">{description}</p>}
