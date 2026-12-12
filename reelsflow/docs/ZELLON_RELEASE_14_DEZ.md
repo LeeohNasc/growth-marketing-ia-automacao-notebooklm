@@ -98,7 +98,7 @@ Rollback por migration: `docs/rollback/*_down.sql`, agora para **todas** as 19�
 | Idempotência e retries | comprovados (testes + worker real da homologação) | — |
 | Limites por plano | testes de banco (quotas/entitlements) | validar com assinatura real de teste |
 | Stripe (checkout, webhooks, upgrade/downgrade, cancelamento, expiração) | contrato e fluxo com Stripe simulada local; **sandbox real nunca executado** | conta Stripe em modo teste, preços de teste, endpoint de webhook apontado para a homologação |
-| Migrations | 19–34 pendentes em produção (16; não existe 18) | janela de implantação autorizada, após backup |
+| Migrations | 19–35 pendentes em produção (17; não existe 18) | janela de implantação autorizada, após backup |
 | Backup/restore | procedimento comprovado localmente (banco + 109 arquivos) | **backup de produção não executado** (exige senha do banco e service_role, só na máquina do dono) |
 | Monitoramento/logs | heartbeat do worker, vigia a cada 5 min, alertas operacionais no banco | e-mail de alerta está desligado; definir destino |
 | Segredos | nenhum segredo no repositório nem nos artefatos | — |
@@ -122,7 +122,7 @@ Rollback por migration: `docs/rollback/*_down.sql`, agora para **todas** as 19�
 - [ ] Stripe sandbox real: checkout, webhook, upgrade/downgrade, cancelamento, expiração (dono fornece conta de teste)
 - [ ] Zernio com chave de teste: conectar, reconectar, publicar em conta de teste (dono)
 - [ ] Consulta de leitura em produção por publicações presas do defeito B1 (autorização)
-- [ ] Janela de implantação das migrations 19–34 + deploy do `worker-tick` (autorização)
+- [ ] Janela de implantação das migrations 19–35 + deploy do `worker-tick` (autorização)
 - [ ] Autorização final do responsável
 
 ## 9. Decisão
@@ -216,7 +216,7 @@ Limite: origem local, não a produção. Backup de produção **não executado**
 | 5 | Zernio: `ZERNIO_API_KEY` de teste + deploy de `zernio-connect` + `ZERNIO_SELF_CONNECT=true` | Supabase → Edge Functions → Secrets; Vercel |
 | 6 | Destino dos alertas por e-mail (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`) | Supabase → Edge Functions → Secrets |
 | 7 | Executar o backup de produção e enviar só o arquivo de evidência | máquina do responsável ou workflow `reelsflow-backup` |
-| 8 | Autorizar a janela de migrations 19–34 + worker | — |
+| 8 | Autorizar a janela de migrations 19–35 + worker | — |
 
 ### 11.7 Regressão final (12/12, branch em `9fd0652`)
 | Verificação | Resultado |

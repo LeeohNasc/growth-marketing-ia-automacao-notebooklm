@@ -145,5 +145,5 @@ A publicação só acontece com a sua autorização explícita, conforme a regra
 ## O que este checklist NÃO cobre (exige autorização separada)
 
 - Qualquer mudança no projeto Vercel `reelsflow` ou no Supabase de produção. Isso inclui a correção do Preview: ver o relatório da Fase 9.1.
-- Aplicar as migrations 19–34 em produção.
+- Aplicar as migrations 19–35 em produção.
 - Uso de `sk_live_` ou `BILLING_ALLOW_LIVE`.
