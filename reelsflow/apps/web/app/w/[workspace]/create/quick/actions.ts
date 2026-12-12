@@ -207,10 +207,17 @@ async function quickScheduleInner(input: QuickInput): Promise<QuickResult> {
     return { ok: false, retry: true, message: "Não foi possível montar o horário. Tente de novo; nada será duplicado." };
   }
   const { data: planned } = await supabase.from("publication_jobs").select("id, scheduled_at, status, social_account_id").eq("campaign_id", campaignId).neq("status", "cancelled");
-  if (!planned?.length) return { ok: false, field: "media", message: "Este vídeo não é compatível com os perfis escolhidos (formato, duração ou tamanho)." };
+  // Incompatível: o rascunho montado acima é arquivado (cancela o que foi planejado). Antes ficava uma campanha
+  // em rascunho com publicação parcial, que aparecia no calendário e não era retomada ao trocar os perfis.
+  const discard = () => supabase.rpc("set_campaign_status", { p_campaign: campaignId, p_action: "archive" });
+  if (!planned?.length) {
+    await discard();
+    return { ok: false, field: "media", message: "Este conteúdo não é compatível com os perfis escolhidos (formato, duração ou tamanho)." };
+  }
   if (planned.length !== accountIds.length) {
     const missing = accountIds.length - planned.length;
-    return { ok: false, field: "account", message: `Este vídeo não é compatível com ${missing} ${missing === 1 ? "dos perfis escolhidos" : "dos perfis escolhidos"}. Desmarque ${missing === 1 ? "esse perfil" : "esses perfis"} e tente de novo.` };
+    await discard();
+    return { ok: false, field: "account", message: `Este conteúdo não é compatível com ${missing} ${missing === 1 ? "dos perfis escolhidos" : "dos perfis escolhidos"}. Desmarque ${missing === 1 ? "esse perfil" : "esses perfis"} e tente de novo.` };
   }
   if (planned.some((j) => Date.parse(j.scheduled_at) !== at.epochMilliseconds)) {
     return { ok: false, retry: true, message: "O horário calculado não confere com o escolhido. Nada foi agendado; tente de novo." };

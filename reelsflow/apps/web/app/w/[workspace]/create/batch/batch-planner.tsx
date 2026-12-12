@@ -57,10 +57,19 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
   const input = (): BatchInput => {
     const base = { slug, name, mediaIds: selected, order, accountIds, startDate, days, weekdays, times: times.split(/[\s,;]+/).filter(Boolean), timezone: tz, spread };
     const sig = JSON.stringify({ ...base, name: undefined });
+    // Também guardada na aba (sessionStorage): recarregar a página depois de um erro de rede e salvar de novo
+    // devolve o mesmo lote em vez de criar outro. Outra aba gera chave nova (permite refazer um lote arquivado).
+    const store = `zellon:batch-key:${sig}`;
     let id = requestIds.current.get(sig);
     if (!id) {
-      id = crypto.randomUUID();
+      try {
+        id = sessionStorage.getItem(store) ?? undefined;
+      } catch {}
+      id ??= crypto.randomUUID();
       requestIds.current.set(sig, id);
+      try {
+        sessionStorage.setItem(store, id);
+      } catch {}
     }
     return { ...base, requestId: id };
   };
