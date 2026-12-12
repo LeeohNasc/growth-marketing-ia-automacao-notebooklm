@@ -74,10 +74,13 @@ export function ComposerSection({
   );
 }
 
-/** Barra de ações fixa (sticky) no pé da página: resumo do que já está pronto + botões. */
+/**
+ * Barra de ações no pé da página: resumo do que já está pronto + botões. Fixa (sticky) a partir de 640 px; no celular
+ * fica no fim do formulário, porque fixa ocuparia quase metade da tela com o teclado aberto e cobriria a legenda.
+ */
 export function ComposerFooter({ checks, children }: { checks: { label: string; ok: boolean }[]; children: React.ReactNode }) {
   return (
-    <div className="sticky bottom-3 z-20 rounded-2xl border bg-card/95 px-4 py-3 shadow-[0_-8px_24px_-16px_rgb(17_21_44/0.25),var(--shadow-card)] backdrop-blur-md sm:px-5">
+    <div className="z-20 rounded-2xl sm:sticky sm:bottom-3 border bg-card/95 px-4 py-3 shadow-[0_-8px_24px_-16px_rgb(17_21_44/0.25),var(--shadow-card)] backdrop-blur-md sm:px-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <ul className="hidden min-w-0 flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] sm:flex" aria-label="O que já está pronto">
           {checks.map((c) => (
