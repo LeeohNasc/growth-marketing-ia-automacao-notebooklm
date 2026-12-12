@@ -4,8 +4,10 @@ Documento de acompanhamento da branch `claude/zellon-redesign` (base `bbadbaf`, 
 Homologação: https://criaflow-demo.vercel.app (Supabase `criaflow-demo`, dados fictícios, contas simuladas).
 Produção **não foi alterada**: nenhum deploy, nenhuma migration, nenhuma cobrança, nenhuma publicação real.
 
-> Status geral em 12/12 15:25 UTC (Fase 9): **Fases 1–8 integradas; worker corrigido na homologação; backup/restore e
-> rollback das migrations comprovados localmente. Decisão: NO-GO até fechar os itens da seção 11.6** (nenhum é de código).
+> Status geral em 12/12 (Fase 9.1): **D7 (cookie sem `Secure`) corrigido e validado (E2E 25/25); backup/restauração e
+> rollback 19–34 reexecutados com evidência; revisão independente do PR #35 sem bloqueador de auth/RLS. Decisão:
+> NO-GO comercial mantido** — depende de configuração (seção 12.5) e da correção do Preview da Vercel (12.1, aguarda
+> autorização).
 
 ## 1. Fases do redesign
 
@@ -70,7 +72,7 @@ Rodada `f8h`: **24/25**. Única falha: cookie sem `Secure` (D7, mitigado).
 | D4 | P1 | Lote salvo, página recarregada e salvo de novo → lote duplicado | chave de idempotência só na memória da página | chave também na aba (sessionStorage) | E2E: 2º salvamento → "já estava salvo" |
 | D5 | P1 | Celular: barra de ações do Composer cobria a legenda com o teclado aberto | barra fixa de ~160 px | fixa só a partir de 640 px | medição 390×450 |
 | D6 | P2 | Contadores divergentes (menu 7 × aba 8; "Agendadas" 133 incluía planejados) | grupos de status diferentes entre telas | mesmos critérios em todas | f0nav: menu = Início = aba |
-| D7 | P3 | Cookie de sessão sem `Secure` | padrão do `@supabase/ssr` | não alterado (auth perto do lançamento); HSTS com preload ativo mitiga | cabeçalhos verificados |
+| D7 | P3 | Cookie de sessão sem `Secure` | padrão do `@supabase/ssr` | **corrigido (Fase 9.1, `436baea`)**: `secure` ligado quando o site é HTTPS; `httpOnly` segue desligado por exigência do cliente do navegador | E2E `f91a`/`f91b` 25/25 (`secure=true sameSite=Lax`) |
 | D8 | P2 | Ícone do Instagram em branco no calendário; grade do Composer sobreposta; abas duplicadas; cabeçalho quebrando em 1366 | id de SVG duplicado; `aspect-ratio` em grid com altura máxima | `useId`; `auto-rows-max` | capturas r4 |
 | D9 | P2 (dado) | 1 publicação da homologação presa em "Agendada" desde 08/12 numa campanha concluída | defeito B1 antes da migration 31 chegar à homologação | nenhuma (resíduo de teste) | auditoria: retentativa 03:50 sem `campaign_reopened` |
 
@@ -96,7 +98,7 @@ Rollback por migration: `docs/rollback/*_down.sql`, agora para **todas** as 19�
 | Idempotência e retries | comprovados (testes + worker real da homologação) | — |
 | Limites por plano | testes de banco (quotas/entitlements) | validar com assinatura real de teste |
 | Stripe (checkout, webhooks, upgrade/downgrade, cancelamento, expiração) | contrato e fluxo com Stripe simulada local; **sandbox real nunca executado** | conta Stripe em modo teste, preços de teste, endpoint de webhook apontado para a homologação |
-| Migrations | 18–34 pendentes em produção (17) | janela de implantação autorizada, após backup |
+| Migrations | 19–34 pendentes em produção (16; não existe 18) | janela de implantação autorizada, após backup |
 | Backup/restore | procedimento comprovado localmente (banco + 109 arquivos) | **backup de produção não executado** (exige senha do banco e service_role, só na máquina do dono) |
 | Monitoramento/logs | heartbeat do worker, vigia a cada 5 min, alertas operacionais no banco | e-mail de alerta está desligado; definir destino |
 | Segredos | nenhum segredo no repositório nem nos artefatos | — |
@@ -120,7 +122,7 @@ Rollback por migration: `docs/rollback/*_down.sql`, agora para **todas** as 19�
 - [ ] Stripe sandbox real: checkout, webhook, upgrade/downgrade, cancelamento, expiração (dono fornece conta de teste)
 - [ ] Zernio com chave de teste: conectar, reconectar, publicar em conta de teste (dono)
 - [ ] Consulta de leitura em produção por publicações presas do defeito B1 (autorização)
-- [ ] Janela de implantação das migrations 18–34 + deploy do `worker-tick` (autorização)
+- [ ] Janela de implantação das migrations 19–34 + deploy do `worker-tick` (autorização)
 - [ ] Autorização final do responsável
 
 ## 9. Decisão
@@ -242,3 +244,69 @@ que só existem com ação do responsável: cobrança nunca rodou contra a Strip
 nem as variáveis para isso —, Zernio nunca rodou contra a API, SMTP/Site URL sem contraprova, backup de produção não
 executado e migrations 19–34 não aplicadas. Passa a GO quando os itens 1–8 da seção 11.6 estiverem feitos e a fumaça
 da seção 11.5 (passo 7) estiver verde.
+
+## 12. Fase 9.1 — correção dos bloqueios de lançamento (12/12, somente homologação)
+
+### 12.1 Preview da Vercel ligado ao banco de produção (auditoria; correção AGUARDA autorização)
+- Projeto `reelsflow`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e `NEXT_PUBLIC_SITE_URL` são
+  UMA entrada cada, com alvos production + preview + development → todo Preview usa o Supabase de produção.
+- Só Preview: `STRIPE_SECRET_KEY` (sensível; tipo da chave não verificável por aqui), `STRIPE_WEBHOOK_SECRET`,
+  `STRIPE_PRICE_*` e `STRIPE_PORTAL_CONFIGURATION` (21/11). A cobrança está inerte sem `SUPABASE_SERVICE_ROLE_KEY`.
+- Sem Git ligado ao projeto: Previews só nascem por CLI. Existem Previews antigos (21/11, 25/11, 04/12) apontando para
+  produção; todos atrás do SSO da Vercel (302 sem login) → risco interno (membros do time), não público.
+- Correção proposta (não executada): separar as 3 entradas (produção/desenvolvimento mantêm o valor; Preview passa a
+  apontar para a homologação `oejdfucnvrsusdbjkfmm` e `https://criaflow-demo.vercel.app`); conferir no Stripe se a chave
+  de Preview é `sk_test_`/`rk_test_` e, se não for, removê-la; opcional e irreversível: apagar os Previews antigos.
+
+### 12.2 Cookie de sessão sem `Secure` (D7) — corrigido
+- `apps/web/lib/supabase/cookie-options.ts` + `cookieOptions` nos 3 clientes (`proxy.ts`, `server.ts`, `client.ts`).
+- Homologação (deploy `dpl_9ZjsBGZvnrkGH7ju8nPUEkAZfsqh`): E2E `f91a` 25/25, `f91b` 25/25; navegação `f0nav` 61/61;
+  alcance `f0reach` 18/18; 0 erro de JS. Antes de `f91b`, as 3 contas Zernio fictícias da demo foram pausadas de novo
+  (tinham sido reativadas em 12/12 04:38 UTC por ação na interface; pausa/retomada não é auditada — ver 12.3).
+
+### 12.3 Revisão independente do PR #35 (auth, RLS, permissões, worker, cobrança, migrations)
+Sem achado bloqueante em autenticação/RLS: `zernio-connect` valida usuário pelo próprio Auth, papel admin/owner (de novo
+dentro da transação), sessão e reserva de uso único; `authenticated` não tem INSERT/UPDATE em `publication_jobs` nem em
+`campaigns.status` (só via RPCs com `has_role`); ações de contas agora conferem o workspace. Achados:
+
+| # | Gravidade | Achado | Ação |
+|---|---|---|---|
+| R1 | importante (custo/operação) | Cada tentativa de conexão Zernio cria um perfil novo na Zernio, nunca apagado | confirmar se o plano Zernio limita/cobra perfis; se sim, apagar/reaproveitar perfil vazio |
+| R2 | pré-existente | Editor pode retentar publicação `needs_review` (resultado incerto); a 31 agora reabre a campanha | checkpoint é mantido (mitiga), falta teste de que não duplica post |
+| R3 | pré-existente | Sessão em cookie legível por JS (exigência do `@supabase/ssr`) e nenhuma Content-Security-Policy | adicionar CSP |
+| R4 | pré-existente | Pausar/retomar conta não gera auditoria | auditar `account.paused/resumed` |
+| R5 | menor | Sincronização de métricas inclui contas pausadas | filtrar `status = 'active'` ou documentar |
+| R6 | menor | Migration 28 reescreve `media_assets` com lock exclusivo | janela de baixo tráfego + `lock_timeout` |
+| R7 | menor | `Secure` depende só de `NEXT_PUBLIC_SITE_URL` | validar SITE_URL https em produção |
+
+### 12.4 Documentação de migrations
+Fonte única: `docs/HISTORICO_MIGRATIONS.md` (seção "Atualização 12/12/2026"). Produção: 13 migrations (1–11, 15, 17).
+Pendentes: **19–34 = 16** (12, 13, 14, 16 e 18 só existem em branches antigas). Seções 5 e 8 e corpo do PR alinhados.
+Homologação: exatamente 1–11, 15, 17, 19–34 (leitura do histórico em 12/12).
+
+### 12.5 Configuração guiada
+`docs/release/CHECKLIST_CONFIG_HOMOLOGACAO.md`: URLs do Auth, SMTP, Stripe Sandbox (eventos exatos do webhook, chave
+restrita, variáveis da demo), Zernio de teste (sem sandbox conhecido → só conta de teste sua) e o que NÃO cobre.
+
+### 12.6 Backup e rollback — evidências
+`docs/release/evidencias/BACKUP_ROLLBACK_2026-12-12.md`: restauração isolada COMPROVADA (82 tabelas idênticas;
+políticas 74, RLS 73, grants 53, funções 134, gatilhos 58; 3/3 arquivos; 34 s) e cadeia 19→34→19→34 OK (856 = 856
+objetos; única diferença esperada `meta_data_deletion`). Tudo em bancos locais descartáveis com dados fictícios.
+**Não prova o backup da produção** — passos para você no próprio arquivo.
+
+### 12.7 Regressão (branch em `436baea` + documentação)
+| Verificação | Resultado |
+|---|---|
+| `tsc` web | OK |
+| `pnpm lint` | OK |
+| domínio / conectores | 153/153 · 79/79 |
+| CI `verify` em `436baea` | sucesso |
+| E2E homologação `f91b` | **25/25** |
+| Navegação `f0nav` / alcance `f0reach` | 61/61 · 18/18 |
+| Banco (241) e worker (153 + 5 pulados) | sem mudança de código desde a Fase 9 (não reexecutados) |
+
+### 12.8 Decisão da Fase 9.1
+**NO-GO comercial mantido**, agora por dependências de configuração e de autorização, não de código:
+correção do Preview (12.1), Stripe Sandbox/SMTP/Auth/Zernio (12.5), confirmação do backup de produção (12.6) e
+decisão sobre R1. Próximo marco: homologação comercial ponta a ponta na demo com Stripe de teste.
+
