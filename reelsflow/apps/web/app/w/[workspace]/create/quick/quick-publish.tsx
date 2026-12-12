@@ -4,15 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import {
+  AlertTriangle,
   CalendarCheck,
   CalendarDays,
   Check,
-  ChevronRight,
+  Clock3,
   Film,
-  ImagePlus,
+  ImageIcon,
   Loader2,
   Newspaper,
   RefreshCw,
+  Search,
+  Upload,
 } from "lucide-react";
 import {
   composeCaption,
@@ -24,10 +27,10 @@ import {
 } from "@reelsflow/domain";
 import { NetworkIcon } from "@/components/network-icon";
 import { PageHeader } from "@/components/page-header";
+import { ComposerFooter, ComposerModeSwitch, ComposerSection } from "@/components/composer/composer-ui";
 import { PostPreview } from "@/components/post-preview";
 import { CaptionField } from "@/components/caption-field";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +42,7 @@ import { quickScheduleAction, type QuickResult } from "./actions";
 export type QuickVideo = {
   id: string;
   name: string;
+  kind: "video" | "image";
   durationMs: number | null;
   caption: string | null;
   hashtags: string[];
@@ -53,13 +57,16 @@ export type QuickAccount = {
   avatarUrl: string | null;
   defaultCaption: string | null;
   defaultHashtags: string[];
+  /** Publicações paradas até a conta ser retomada (Contas conectadas). */
+  paused?: boolean;
+  /** A rede pediu nova autorização: nada é publicado até reconectar. */
+  needsReauth?: boolean;
 };
 
-const step = "grid gap-4 rounded-2xl border bg-card p-5 shadow-card sm:p-6";
-const stepTitle = "flex items-center gap-2 text-card-title";
 const TITLE = "Publicação rápida";
-const SUBTITLE =
-  "Escolha o vídeo, personalize a legenda, revise a prévia e agende. Nada é publicado antes do horário.";
+const SUBTITLE = "Um vídeo ou imagem, um ou mais perfis, um horário. Nada vai ao ar antes do horário.";
+const netLabel = (platform: string) =>
+  platform === "mock" ? "Simulada" : (SOCIAL_PLATFORM_LABELS[platform as SocialPlatform] ?? platform);
 
 /** Rótulo de conta sem ambiguidade: várias contas costumam ter o mesmo nome de exibição. */
 export function accountLabel(a: {
@@ -75,8 +82,8 @@ export function accountLabel(a: {
 }
 
 /**
- * Criar publicação (referências 02/03) em UMA tela: progresso Conteúdo · Redes · Personalização · Prévia e agendamento,
- * derivado do que já foi preenchido. Uma conta por publicação (regra atual do servidor, inalterada).
+ * Publicação rápida (redesign, Fase 4): seções numeradas Conteúdo · Onde publicar · Legenda · Quando, prévia fixa
+ * à direita por rede escolhida e barra de ações no rodapé. Cada perfil recebe a sua publicação (regra do servidor, inalterada).
  * A prévia do texto final usa as mesmas regras do worker (precedência + composição sem hashtag repetida).
  */
 
@@ -106,6 +113,7 @@ export function QuickPublish(props: {
   const router = useRouter();
   const [mediaId, setMediaId] = useState(props.defaults.media);
   const [q, setQ] = useState("");
+  const [kindFilter, setKindFilter] = useState<"all" | "video" | "image">("all");
   const [accountIds, setAccountIds] = useState<string[]>(props.edit?.accounts ?? (props.defaults.account ? [props.defaults.account] : []));
   const [tz, setTz] = useState(props.edit?.timezone ?? props.timezone);
   const [mode, setMode] = useState<"schedule" | "plan">("schedule");
@@ -116,7 +124,9 @@ export function QuickPublish(props: {
   const video = props.videos.find((v) => v.id === mediaId) ?? null;
   // a prévia usa o primeiro perfil escolhido (o texto padrão de cada conta pode variar)
   const chosen = useMemo(() => props.accounts.filter((a) => accountIds.includes(a.id)), [props.accounts, accountIds]);
-  const account = chosen[0] ?? null;
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  // a prévia (e o texto final mostrado) seguem o perfil escolhido na alternância; por padrão o primeiro marcado
+  const account = chosen.find((a) => a.id === previewId) ?? chosen[0] ?? null;
   const [caption, setCaption] = useState(props.edit ? props.edit.caption : (video?.caption ?? ""));
   const [extra, setExtra] = useState(props.edit ? props.edit.hashtags : (video?.hashtags ?? []).join(" "));
   const [result, setResult] = useState<QuickResult | null>(null);
@@ -132,17 +142,14 @@ export function QuickPublish(props: {
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const list = (
-      term
-        ? props.videos.filter((v) => v.name.toLowerCase().includes(term))
-        : props.videos
-    ).slice(0, 60);
-    // o vídeo escolhido fica sempre visível no topo (ex.: vindo do Card Editorial com ?media=)
+    const match = (v: QuickVideo) => (!term || v.name.toLowerCase().includes(term)) && (kindFilter === "all" || v.kind === kindFilter);
+    const list = props.videos.filter(match).slice(0, 60);
+    // o item escolhido fica sempre visível no topo (ex.: vindo do Card Editorial com ?media=)
     const sel = props.videos.find((v) => v.id === mediaId);
-    return sel && (!term || sel.name.toLowerCase().includes(term))
+    return sel && match(sel)
       ? [sel, ...list.filter((v) => v.id !== sel.id)]
       : list;
-  }, [q, props.videos, mediaId]);
+  }, [q, kindFilter, props.videos, mediaId]);
 
   // Texto final exatamente como o worker vai montar: esta publicação > vídeo > conta > workspace.
   const finalText = useMemo(() => {
@@ -195,31 +202,21 @@ export function QuickPublish(props: {
       router.refresh();
     });
 
-  const steps = [
-    { n: 1, label: "Conteúdo", href: "#qp-1", done: Boolean(video) },
-    { n: 2, label: "Redes", href: "#qp-3", done: Boolean(account) },
-    {
-      n: 3,
-      label: "Personalização",
-      href: "#qp-2",
-      done: Boolean(video && finalText),
-    },
-    { n: 4, label: "Prévia e agendamento", href: "#qp-4", done: false },
-  ];
-  const currentStep = steps.find((x) => !x.done)?.n ?? 4;
   const fmtDur = (ms: number | null) =>
     ms
-      ? `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`
+      ? `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`
       : null;
-  const [picking, setPicking] = useState(!props.defaults.media);
+  const [uploading, setUploading] = useState(false);
+  const blocked = chosen.filter((a) => a.paused || a.needsReauth);
+  const n = accountIds.length;
 
-  const scheduleBtn = (cls?: string) => (
-    <div className={cn("flex flex-wrap gap-2", cls)}>
+  const actions = (
+    <>
       <Button
         type="button"
         size="lg"
         variant="outline"
-        className="rounded-xl"
+        className="flex-1 rounded-xl sm:flex-none"
         disabled={!ready || pending}
         onClick={() => submit("plan")}
       >
@@ -227,32 +224,42 @@ export function QuickPublish(props: {
         {pending && mode === "plan" ? "Salvando…" : "Salvar como planejado"}
       </Button>
       {canSchedule && (
-      <Button
-        type="button"
-        size="lg"
-        className="flex-1 rounded-xl"
-        disabled={!ready || pending}
-        onClick={() => submit("schedule")}
-      >
-        {pending && mode === "schedule" ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
-        {pending && mode === "schedule"
-          ? "Agendando…"
-          : result && !result.ok && result.retry
-            ? "Tentar de novo"
-            : props.edit && !props.edit.planned
-              ? "Salvar e manter agendado"
-              : "Agendar"}
-      </Button>
+        <Button
+          type="button"
+          size="lg"
+          className="flex-1 rounded-xl sm:flex-none"
+          disabled={!ready || pending}
+          onClick={() => submit("schedule")}
+        >
+          {pending && mode === "schedule" ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
+          {pending && mode === "schedule"
+            ? "Agendando…"
+            : result && !result.ok && result.retry
+              ? "Tentar de novo"
+              : props.edit && !props.edit.planned
+                ? "Salvar e manter agendado"
+                : n > 1
+                  ? `Agendar ${n} publicações`
+                  : "Agendar"}
+        </Button>
       )}
-    </div>
+    </>
+  );
+
+  const header = (
+    <PageHeader
+      title={TITLE}
+      description={SUBTITLE}
+      actions={!props.edit && <ComposerModeSwitch slug={props.slug} current="quick" />}
+    />
   );
 
   if (result?.ok) {
     return (
       <>
-        <PageHeader title={TITLE} description={SUBTITLE} global={false} />
-        <section className={step} aria-live="polite">
-          <h2 className={stepTitle}>
+        {header}
+        <section className="grid max-w-2xl gap-4 rounded-2xl border bg-card p-5 shadow-card sm:p-6" aria-live="polite">
+          <h2 className="flex items-center gap-2 text-card-title">
             <CalendarCheck className="size-5 text-success" aria-hidden />{" "}
             {result.planned ? "Planejado" : "Agendado"}
           </h2>
@@ -273,13 +280,9 @@ export function QuickPublish(props: {
             </Button>
             <Button
               variant="outline"
-              onClick={() => (
-                setResult(null),
-                setMediaId(""),
-                setPicking(true)
-              )}
+              onClick={() => (setResult(null), setMediaId(""))}
             >
-              Agendar outro vídeo
+              Agendar outro conteúdo
             </Button>
           </div>
         </section>
@@ -289,12 +292,7 @@ export function QuickPublish(props: {
 
   return (
     <>
-      <PageHeader
-        title={TITLE}
-        description={SUBTITLE}
-        global={false}
-        actions={scheduleBtn("hidden xl:inline-flex")}
-      />
+      {header}
 
       {props.edit && (
         <Alert>
@@ -303,205 +301,200 @@ export function QuickPublish(props: {
       )}
       {!canSchedule && <Alert>Seu papel pode planejar conteúdo. Um administrador aprova e agenda no Calendário.</Alert>}
 
-      {/* Progresso (referência 03): derivado do preenchimento; cada etapa leva à seção correspondente. */}
-      <nav
-        aria-label="Etapas da publicação"
-        className="rounded-2xl border bg-card px-3 py-2 shadow-card"
-      >
-        <ol className="grid grid-cols-2 gap-1 sm:grid-cols-4">
-          {steps.map((st, i) => {
-            const active = st.n === currentStep;
-            return (
-              <li key={st.n} className="flex min-w-0 items-center">
-                <a
-                  href={st.href}
-                  aria-current={active ? "step" : undefined}
-                  className={cn(
-                    "flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "font-semibold text-primary-on-tint"
-                      : "text-foreground/80",
-                  )}
-                >
-                  <span
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_23.75rem]">
+        <div className="grid min-w-0 gap-4">
+          {/* 1. Conteúdo: grade da Biblioteca com busca, filtro por tipo e envio de arquivo */}
+          <ComposerSection
+            n={1}
+            id="qp-1"
+            title="Conteúdo"
+            done={Boolean(video)}
+            hint={
+              video ? (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{video.name}</span>
+                  <span>· {video.kind === "image" ? "Imagem" : `Vídeo${fmtDur(video.durationMs) ? ` ${fmtDur(video.durationMs)}` : ""}`}</span>
+                </span>
+              ) : (
+                "Escolha um item da Biblioteca"
+              )
+            }
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-0 flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input
+                  type="search"
+                  placeholder="Buscar na Biblioteca"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  aria-label="Buscar vídeo ou imagem na Biblioteca"
+                  className="pl-9"
+                />
+              </div>
+              <div className="inline-flex rounded-lg border bg-background p-0.5" role="group" aria-label="Tipo de mídia">
+                {(["all", "video", "image"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={kindFilter === k}
+                    onClick={() => setKindFilter(k)}
                     className={cn(
-                      "grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold",
-                      st.done
-                        ? "bg-success/12 text-success"
-                        : active
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-secondary text-muted-foreground",
+                      "h-8 rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      kindFilter === k ? "bg-primary-soft font-medium text-primary-on-tint" : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {st.done ? (
-                      <Check className="size-3.5" aria-hidden />
-                    ) : (
-                      st.n
-                    )}
-                  </span>
-                  <span className="truncate">{st.label}</span>
-                  <span className="sr-only">
-                    {st.done ? " (concluída)" : active ? " (etapa atual)" : ""}
-                  </span>
-                </a>
-                {i < steps.length - 1 && (
-                  <ChevronRight
-                    aria-hidden
-                    className="mx-1 hidden size-4 shrink-0 text-muted-foreground lg:block"
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
-        {/* Coluna 1: Mídia + Legenda */}
-        <div className="grid min-w-0 gap-5">
-          <section className={step} aria-labelledby="qp-1">
-            <h2 id="qp-1" className={stepTitle}>
-              Mídia
-            </h2>
-            <div className="flex flex-wrap gap-3">
-              {video && (
-                <div className="relative h-32 w-36 overflow-hidden rounded-xl bg-muted">
-                  {video.thumbUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- URL assinada temporária
-                    <img
-                      src={video.thumbUrl}
-                      alt=""
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <Film
-                      className="absolute inset-0 m-auto size-6 text-muted-foreground"
-                      aria-hidden
-                    />
-                  )}
-                  {fmtDur(video.durationMs) && (
-                    <span className="text-tech absolute bottom-2 right-2 rounded-md bg-black/65 px-1.5 py-0.5 text-xs font-medium text-white">
-                      {fmtDur(video.durationMs)}
-                    </span>
-                  )}
-                  <span className="sr-only">Vídeo escolhido: {video.name}</span>
-                </div>
-              )}
+                    {k === "all" ? "Todos" : k === "video" ? "Vídeos" : "Imagens"}
+                  </button>
+                ))}
+              </div>
+              <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">
+                {props.videos.length} {props.videos.length === 1 ? "item" : "itens"} · recentes primeiro
+              </span>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Itens da Biblioteca"
+              className="grid max-h-[26rem] grid-cols-3 gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
+            >
               <button
                 type="button"
-                onClick={() => setPicking((v) => !v)}
-                aria-expanded={picking}
-                aria-controls="qp-picker"
-                className="grid h-32 w-36 place-items-center content-center gap-1.5 rounded-xl border-2 border-dashed border-primary/35 bg-primary-soft/40 text-sm font-medium text-primary-on-tint transition-colors hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setUploading((v) => !v)}
+                aria-expanded={uploading}
+                aria-controls="qp-upload"
+                className="grid aspect-[4/5] place-items-center content-center gap-1 rounded-xl border-[1.5px] border-dashed border-border-strong bg-card p-2 text-center text-xs font-semibold text-primary-on-tint transition-colors hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <ImagePlus className="size-5" aria-hidden />
-                {video ? "Trocar vídeo" : "Escolher vídeo"}
+                <Upload className="size-5" aria-hidden />
+                Enviar arquivo
               </button>
-            </div>
-            {video && (
-              <p className="flex min-w-0 items-center gap-2 text-sm">
-                <span className="truncate font-medium">{video.name}</span>
-                {video.fromCard && (
-                  <Badge variant="outline">Card Editorial</Badge>
-                )}
-              </p>
-            )}
-            <div id="qp-picker" hidden={!picking} className="grid gap-3">
-              <Input
-                type="search"
-                placeholder="Buscar na Biblioteca…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                aria-label="Buscar vídeo na Biblioteca"
-              />
-              <div
-                role="radiogroup"
-                aria-label="Vídeos da Biblioteca"
-                className="grid max-h-64 gap-1 overflow-y-auto rounded-xl border p-1"
-              >
-                {shown.length === 0 && (
-                  <p className="p-3 text-sm text-muted-foreground">
-                    Nenhum vídeo pronto encontrado.
-                  </p>
-                )}
-                {shown.map((v) => (
+              {shown.map((v) => {
+                const sel = mediaId === v.id;
+                return (
                   <label
                     key={v.id}
-                    className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent has-[:checked]:bg-primary-soft"
+                    className={cn(
+                      "relative block aspect-[4/5] cursor-pointer overflow-hidden rounded-xl border-2 bg-muted transition-shadow has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                      sel ? "border-primary shadow-[0_0_0_3px_var(--primary-soft)]" : "border-transparent hover:border-border-strong",
+                    )}
                   >
                     <input
                       type="radio"
                       name="media"
                       value={v.id}
-                      checked={mediaId === v.id}
-                      onChange={() => (pickVideo(v.id), setPicking(false))}
-                      className="accent-[var(--primary)]"
+                      checked={sel}
+                      onChange={() => pickVideo(v.id)}
+                      className="sr-only"
+                      aria-label={`${v.name}${v.fromCard ? " (Card Editorial)" : ""}`}
                     />
-                    <span className="grid h-10 w-[1.375rem] shrink-0 place-items-center overflow-hidden rounded bg-muted">
-                      {v.thumbUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- URL assinada temporária
-                        <img
-                          src={v.thumbUrl}
-                          alt=""
-                          loading="lazy"
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        <Film
-                          className="size-3 text-muted-foreground"
-                          aria-hidden
-                        />
-                      )}
-                    </span>
-                    <span className="flex-1 truncate">{v.name}</span>
-                    {v.fromCard && (
-                      <Badge variant="outline">Card Editorial</Badge>
-                    )}
-                    {v.durationMs ? (
-                      <span className="text-tech text-xs text-muted-foreground">
-                        {Math.round(v.durationMs / 1000)} s
+                    {v.thumbUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- URL assinada temporária
+                      <img src={v.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
+                    ) : (
+                      <span className="grid size-full place-items-center text-muted-foreground">
+                        {v.kind === "image" ? <ImageIcon className="size-5" aria-hidden /> : <Film className="size-5" aria-hidden />}
                       </span>
-                    ) : null}
+                    )}
+                    <span className="text-tech absolute left-1.5 top-1.5 rounded-md bg-black/55 px-1.5 text-[0.625rem] leading-4 text-white">
+                      {v.kind === "image" ? "Imagem" : fmtDur(v.durationMs) ?? "Vídeo"}
+                    </span>
+                    {sel && (
+                      <span aria-hidden className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground">
+                        <Check className="size-3" />
+                      </span>
+                    )}
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/65 to-transparent px-1.5 pb-1 pt-3 text-[0.6875rem] text-white">
+                      {v.fromCard ? "Card · " : ""}
+                      {v.name}
+                    </span>
                   </label>
-                ))}
-              </div>
-              {props.truncated && (
-                <p className="text-xs text-muted-foreground">
-                  Mostrando os 1.000 vídeos prontos mais recentes. Para um vídeo
-                  mais antigo, use a Biblioteca.
-                </p>
-              )}
-              <details className="text-sm">
-                <summary className="cursor-pointer text-muted-foreground">
-                  Enviar um vídeo novo
-                </summary>
-                <div className="mt-3 grid gap-2">
-                  <Uploader
-                    workspaceId={props.workspaceId}
-                    slug={props.slug}
-                    maxBytes={props.maxBytes}
-                    embedded
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Depois do envio, o vídeo passa por uma análise rápida e
-                    aparece na lista acima.{" "}
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 underline"
-                      onClick={() => router.refresh()}
-                    >
-                      <RefreshCw className="size-3" /> Atualizar lista
-                    </button>
-                  </p>
-                </div>
-              </details>
+                );
+              })}
             </div>
-          </section>
+            {shown.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                Nenhum item pronto encontrado{q || kindFilter !== "all" ? " com esse filtro" : ""}. Envie um arquivo ou ajuste a busca.
+              </p>
+            )}
+            {props.truncated && (
+              <p className="text-xs text-muted-foreground">
+                Mostrando os 1.000 itens prontos mais recentes. Para um mais antigo, use a Biblioteca.
+              </p>
+            )}
+            <div id="qp-upload" hidden={!uploading} className="grid gap-2 rounded-xl border bg-background p-3">
+              <Uploader workspaceId={props.workspaceId} slug={props.slug} maxBytes={props.maxBytes} embedded />
+              <p className="text-xs text-muted-foreground">
+                Depois do envio, o arquivo passa por uma análise rápida e aparece na grade acima.{" "}
+                <button type="button" className="inline-flex items-center gap-1 underline" onClick={() => router.refresh()}>
+                  <RefreshCw className="size-3" aria-hidden /> Atualizar lista
+                </button>
+              </p>
+            </div>
+          </ComposerSection>
 
-          <section className={step} aria-labelledby="qp-2">
-            <h2 id="qp-2" className={stepTitle}>
-              Legenda
-            </h2>
+          {/* 2. Onde publicar */}
+          <ComposerSection
+            n={2}
+            id="qp-3"
+            title="Onde publicar"
+            done={n > 0}
+            hint={n ? `${n} ${n === 1 ? "perfil selecionado" : "perfis selecionados"}` : "Marque um ou mais perfis"}
+          >
+            <div role="group" aria-labelledby="qp-3" className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+              {props.accounts.map((a) => (
+                <label
+                  key={a.id}
+                  className={cn(
+                    "flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary-soft/50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                    a.platform === "mock" && "opacity-80",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    name="account"
+                    value={a.id}
+                    checked={accountIds.includes(a.id)}
+                    onChange={() => toggleAccount(a.id)}
+                    className="sr-only"
+                    aria-label={accountLabel(a)}
+                  />
+                  <NetworkIcon platform={a.platform} className="size-6 shrink-0" decorative />
+                  <span className="grid min-w-0 flex-1">
+                    <span className="truncate font-medium">{a.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {a.platform === "mock"
+                        ? "Simulada · não publica de verdade"
+                        : a.username
+                          ? `@${a.username}`
+                          : netLabel(a.platform)}
+                      {a.needsReauth ? " · reconectar" : a.paused ? " · pausada" : ""}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "grid size-[1.125rem] shrink-0 place-items-center rounded-[5px] border-[1.5px]",
+                      accountIds.includes(a.id) ? "border-primary bg-primary text-primary-foreground" : "border-border-strong",
+                    )}
+                  >
+                    {accountIds.includes(a.id) && <Check className="size-3" />}
+                  </span>
+                </label>
+              ))}
+            </div>
+            {blocked.length > 0 && (
+              <p className="flex flex-wrap items-center gap-1.5 text-sm text-warning">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                {blocked.length === 1 ? "1 perfil escolhido está" : `${blocked.length} perfis escolhidos estão`} pausado
+                {blocked.length === 1 ? "" : "s"} ou sem autorização. A publicação fica parada até a conta ser retomada.
+                <Link href={`/w/${props.slug}/accounts`} className="font-semibold text-primary-on-tint underline-offset-2 hover:underline">
+                  Ver contas
+                </Link>
+              </p>
+            )}
+          </ComposerSection>
+
+          {/* 3. Legenda */}
+          <ComposerSection n={3} id="qp-2" title="Legenda" done={Boolean(video && finalText)} hint="Hashtags no próprio texto">
             <CaptionField
               key={mediaId}
               caption={caption}
@@ -510,42 +503,83 @@ export function QuickPublish(props: {
               onChange={(c, x) => (setCaption(c), setExtra(x))}
             />
             {video && !video.fromCard && (
-              <form
-                action={createCardAction}
-                className="flex flex-wrap items-center gap-2 border-t pt-4 text-sm"
-              >
+              <form action={createCardAction} className="flex flex-wrap items-center gap-2 border-t pt-4 text-sm">
                 <input type="hidden" name="slug" value={props.slug} />
                 <input type="hidden" name="media" value={video.id} />
                 <Button type="submit" variant="outline" size="sm">
                   <Newspaper /> Aplicar Card Editorial (opcional)
                 </Button>
-                <span className="text-xs text-muted-foreground">
-                  Abre o editor com este vídeo; ao terminar, “Agendar” volta
-                  para cá.
-                </span>
+                <span className="text-xs text-muted-foreground">Abre o editor com este conteúdo; ao terminar, “Agendar” volta para cá.</span>
               </form>
             )}
-          </section>
+          </ComposerSection>
+
+          {/* 4. Quando */}
+          <ComposerSection n={4} id="qp-4" title="Quando" done={Boolean(date && time)} hint="Mínimo 10 minutos a partir de agora">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.3fr)]">
+              <div className="grid gap-1.5">
+                <Label htmlFor="qp-date" className="flex items-center gap-1.5">
+                  <CalendarDays className="size-4 text-muted-foreground" aria-hidden /> Data
+                </Label>
+                <Input id="qp-date" type="date" min={props.defaults.today} value={date} onChange={(e) => setDate(e.target.value)} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="qp-time" className="flex items-center gap-1.5">
+                  <Clock3 className="size-4 text-muted-foreground" aria-hidden /> Horário
+                </Label>
+                <Input id="qp-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="qp-tz">Fuso desta publicação</Label>
+                <select
+                  id="qp-tz"
+                  value={tz}
+                  onChange={(e) => setTz(e.target.value)}
+                  className="h-9 min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  {[...new Set([props.timezone, ...TIMEZONES])].map((z) => (
+                    <option key={z} value={z}>
+                      {z.replaceAll("_", " ")}
+                      {z === props.timezone ? " (padrão do workspace)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </ComposerSection>
         </div>
 
-        {/* Coluna 2: prévia na rede da conta escolhida */}
-        <section
-          id="previa"
-          aria-labelledby="qp-prev"
-          className={cn(step, "content-start")}
-        >
-          <div className="flex items-center gap-2 border-b pb-3">
-            <NetworkIcon
-              platform={account?.platform}
-              className="size-5"
-              decorative
-            />
-            <h2 id="qp-prev" className="text-sm font-semibold">
-              Prévia{" "}
-              {account
-                ? `· ${account.platform === "mock" ? "Conta simulada" : (SOCIAL_PLATFORM_LABELS[account.platform as SocialPlatform] ?? account.platform)}`
-                : ""}
+        {/* Prévia fixa ao rolar (desktop) */}
+        <aside id="previa" aria-labelledby="qp-prev" className="grid min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-card lg:sticky lg:top-[4.75rem]">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="qp-prev" className="text-[0.9375rem] font-semibold">
+              Prévia
             </h2>
+            {chosen.length > 1 ? (
+              <div className="ml-auto flex flex-wrap gap-1" role="group" aria-label="Prévia por perfil">
+                {chosen.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    aria-pressed={account?.id === a.id}
+                    onClick={() => setPreviewId(a.id)}
+                    title={accountLabel(a)}
+                    className={cn(
+                      "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      account?.id === a.id ? "border-primary bg-primary-soft font-medium text-primary-on-tint" : "text-muted-foreground hover:bg-accent",
+                    )}
+                  >
+                    <NetworkIcon platform={a.platform} className="size-3.5" decorative />
+                    {netLabel(a.platform)}
+                  </button>
+                ))}
+              </div>
+            ) : account ? (
+              <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <NetworkIcon platform={account.platform} className="size-3.5" decorative />
+                {netLabel(account.platform)}
+              </span>
+            ) : null}
           </div>
           <PostPreview
             account={account}
@@ -554,160 +588,36 @@ export function QuickPublish(props: {
             durationMs={video?.durationMs}
             className="mx-auto w-full max-w-[15rem]"
           />
-        </section>
-
-        {/* Coluna 3: configurações */}
-        <section className={cn(step, "content-start")} aria-labelledby="qp-4">
-          <h2 id="qp-4" className={stepTitle}>
-            Configurações
-          </h2>
-          <div className="grid gap-2">
-            <p className="flex items-center gap-1.5 text-sm font-medium">
-              <CalendarDays
-                className="size-4 text-muted-foreground"
-                aria-hidden
-              />{" "}
-              Data e hora
-            </p>
-            <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-2">
-              <div className="grid gap-1">
-                <Label htmlFor="qp-date" className="sr-only">
-                  Data
-                </Label>
-                <Input
-                  id="qp-date"
-                  type="date"
-                  min={props.defaults.today}
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </div>
-              <div className="grid gap-1">
-                <Label htmlFor="qp-time" className="sr-only">
-                  Horário
-                </Label>
-                <Input
-                  id="qp-time"
-                  type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="grid gap-1">
-              <Label htmlFor="qp-tz" className="text-xs text-muted-foreground">
-                Fuso desta publicação
-              </Label>
-              <select
-                id="qp-tz"
-                value={tz}
-                onChange={(e) => setTz(e.target.value)}
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-              >
-                {[...new Set([props.timezone, ...TIMEZONES])].map((z) => (
-                  <option key={z} value={z}>
-                    {z.replaceAll("_", " ")}
-                    {z === props.timezone ? " (padrão do workspace)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Pelo menos 10 minutos a partir de agora, no fuso escolhido.
-            </p>
-          </div>
-
-          <div className="border-t pt-4">
-            <fieldset id="qp-3" className="grid gap-2">
-              <legend className="mb-2 text-sm font-medium">
-                Perfis{accountIds.length > 1 ? ` (${accountIds.length})` : ""}
-              </legend>
-              <div
-                role="group"
-                aria-label="Perfis"
-                className="grid max-h-72 gap-1.5 overflow-y-auto"
-              >
-                {props.accounts.map((a) => (
-                  <label
-                    key={a.id}
-                    className="flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary-soft/60"
-                  >
-                    <input
-                      type="checkbox"
-                      name="account"
-                      value={a.id}
-                      checked={accountIds.includes(a.id)}
-                      onChange={() => toggleAccount(a.id)}
-                      className="sr-only"
-                      aria-label={accountLabel(a)}
-                    />
-                    <NetworkIcon
-                      platform={a.platform}
-                      className="size-6"
-                      decorative
-                    />
-                    <span className="grid min-w-0 flex-1">
-                      <span className="truncate font-medium">{a.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {a.username
-                          ? `@${a.username}`
-                          : a.platform === "mock"
-                            ? "Conta simulada (teste)"
-                            : (SOCIAL_PLATFORM_LABELS[
-                                a.platform as SocialPlatform
-                              ] ?? a.platform)}
-                      </span>
-                    </span>
-                    {accountIds.includes(a.id) && (
-                      <Check
-                        className="size-4 shrink-0 text-primary"
-                        aria-hidden
-                      />
-                    )}
-                  </label>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Marque um ou mais perfis: cada um recebe a sua publicação no
-                mesmo horário.
-              </p>
-            </fieldset>
-          </div>
-
-          <div className="grid gap-2 border-t pt-4">
-            <p className="text-sm font-medium">Resumo</p>
+          <p className="text-center text-xs text-muted-foreground">Prévia aproximada; cada rede pode cortar o texto e a imagem de outro jeito.</p>
+          <div className="grid gap-1.5 border-t pt-3">
+            <p className="text-sm font-medium">Texto que será publicado{chosen.length > 1 && account ? ` · ${netLabel(account.platform)}` : ""}</p>
             {ready ? (
-              <dl className="grid gap-1.5 text-sm">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-muted-foreground">Quando</dt>
-                  <dd className="text-right">{whenLabel}</dd>
-                </div>
-                <div className="grid gap-1">
-                  <dt className="text-muted-foreground">Texto publicado</dt>
-                  <dd>
-                    <p
-                      className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted p-2 text-xs"
-                      data-testid="final-text"
-                    >
-                      {finalText || "— (sem legenda)"}
-                    </p>
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Escolha o vídeo, os perfis, a data e o horário.
+              <p className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted p-2 text-xs" data-testid="final-text">
+                {finalText || "— (sem legenda)"}
               </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">Escolha o conteúdo, os perfis, a data e o horário.</p>
             )}
           </div>
-          {result && !result.ok && (
-            <Alert variant="destructive" role="alert">
-              {result.message}
-            </Alert>
-          )}
-          {scheduleBtn("w-full xl:hidden")}
-        </section>
+        </aside>
       </div>
+
+      {result && !result.ok && (
+        <Alert variant="destructive" role="alert">
+          {result.message}
+        </Alert>
+      )}
+
+      <ComposerFooter
+        checks={[
+          { label: "Conteúdo", ok: Boolean(video) },
+          { label: n > 1 ? `${n} perfis` : n === 1 ? "1 perfil" : "Perfis", ok: n > 0 },
+          { label: "Legenda", ok: Boolean(video && finalText) },
+          { label: date && time ? whenLabel : "Data e hora", ok: Boolean(date && time) },
+        ]}
+      >
+        {actions}
+      </ComposerFooter>
     </>
   );
 }

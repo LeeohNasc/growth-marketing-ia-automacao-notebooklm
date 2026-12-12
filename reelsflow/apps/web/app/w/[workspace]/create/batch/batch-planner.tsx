@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { AlertTriangle, Check, Film, ImageIcon, Loader2, Sparkles } from "lucide-react";
 import { BATCH_PERIODS, type BatchSpread } from "@reelsflow/domain";
 import { NetworkIcon } from "@/components/network-icon";
+import { ComposerSection } from "@/components/composer/composer-ui";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,12 +99,9 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
   const conflicts = (preview?.items ?? []).filter((i) => i.conflicts.length).length;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
-      <section className="grid content-start gap-3 rounded-xl border p-4" aria-labelledby="bp-media">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="bp-media" className="font-semibold">
-            1. Conteúdos <span className="text-sm font-normal text-muted-foreground">({selected.length} de {media.length} selecionados)</span>
-          </h2>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <ComposerSection n={1} id="bp-media" title="Conteúdos" done={selected.length > 0} hint={`${selected.length} de ${media.length} selecionados · a ordem do número é a da distribuição`} className="content-start">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1">
             {(["all", "video", "image"] as const).map((k) => (
               <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)} aria-pressed={kind === k}>
@@ -134,7 +132,7 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
           </div>
         </div>
         {truncated && <p className="text-xs text-muted-foreground">Mostrando os 500 mais recentes.</p>}
-        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6" aria-label="Biblioteca">
+        <ul className="grid max-h-[40rem] grid-cols-3 gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]" aria-label="Biblioteca">
           {visible.map((m) => {
             const pos = selected.indexOf(m.id);
             return (
@@ -144,7 +142,10 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
                   onClick={() => toggle(m.id)}
                   aria-pressed={pos >= 0}
                   aria-label={`${m.name}${pos >= 0 ? `, posição ${pos + 1}` : ""}`}
-                  className={cn("relative block aspect-[4/5] w-full overflow-hidden rounded-lg border bg-muted text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", pos >= 0 && "ring-2 ring-primary")}
+                  className={cn(
+                    "relative block aspect-[4/5] w-full overflow-hidden rounded-xl border-2 bg-muted text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring",
+                    pos >= 0 ? "border-primary shadow-[0_0_0_3px_var(--primary-soft)]" : "border-transparent hover:border-border-strong",
+                  )}
                 >
                   {m.thumbUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -152,26 +153,25 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
                   ) : (
                     <span className="grid h-full place-items-center text-muted-foreground">{m.kind === "image" ? <ImageIcon className="size-6" /> : <Film className="size-6" />}</span>
                   )}
-                  <span className="absolute left-1 top-1 rounded bg-black/60 px-1 text-[10px] text-white">{m.kind === "image" ? "Imagem" : "Reel"}</span>
-                  {pos >= 0 && <span className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{pos + 1}</span>}
-                  <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1 py-0.5 text-[11px] text-white">{m.name}</span>
+                  <span className="absolute left-1.5 top-1.5 rounded-md bg-black/55 px-1.5 text-[0.625rem] leading-4 text-white">{m.kind === "image" ? "Imagem" : "Vídeo"}</span>
+                  {pos >= 0 && <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{pos + 1}</span>}
+                  <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/65 to-transparent px-1.5 pb-1 pt-3 text-[0.6875rem] text-white">{m.name}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-      </section>
+        {visible.length === 0 && <p className="text-sm text-muted-foreground">Nenhum item desse tipo pronto na Biblioteca.</p>}
+      </ComposerSection>
 
-      <aside className="grid content-start gap-4">
-        <section className="grid gap-3 rounded-xl border p-4" aria-labelledby="bp-plan">
-          <h2 id="bp-plan" className="font-semibold">
-            2. Perfis e período
-          </h2>
+      <aside className="grid content-start gap-4 lg:sticky lg:top-[4.75rem]">
+        <ComposerSection n={2} id="bp-plan" title="Perfis e período" done={accountIds.length > 0 && weekdays.length > 0 && Boolean(times.trim())}>
           <fieldset className="grid gap-1.5">
             <legend className="mb-1 text-sm font-medium">Perfis</legend>
             {accounts.map((a) => (
-              <label key={a.id} className="flex items-center gap-2 text-sm">
+              <label key={a.id} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary-soft/50">
                 <input
+                  className="accent-[var(--primary)]"
                   type="checkbox"
                   checked={accountIds.includes(a.id)}
                   onChange={(e) => {
@@ -308,24 +308,25 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
           <Button onClick={runPreview} disabled={pending || !selected.length || !accountIds.length}>
             {pending && !preview ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />} Ver distribuição
           </Button>
-          {error && <Alert variant="destructive">{error.message}</Alert>}
-        </section>
+          {error && (
+            <Alert variant="destructive" role="alert">
+              {error.message}
+            </Alert>
+          )}
+        </ComposerSection>
       </aside>
 
       {preview && (
-        <section className="grid gap-3 rounded-xl border p-4 lg:col-span-2" aria-labelledby="bp-preview">
+        <ComposerSection n={3} id="bp-preview" title="Distribuição" done={Boolean(saved)} className="lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 id="bp-preview" className="font-semibold">
-                3. Distribuição
-              </h2>
               <p className="text-sm text-muted-foreground">
                 {preview.items.length} conteúdos · {preview.publications} publicações · {byDate.size} {byDate.size === 1 ? "dia" : "dias"} · até {fmtDate(preview.endDate)} · {preview.capacity} horários livres no período
               </p>
             </div>
             {saved ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-400">
+                <span className="flex items-center gap-1 text-sm text-success">
                   <Check className="size-4" /> {saved.resumed ? "Este lote já estava salvo — nada foi duplicado." : `Lote salvo como planejado (${saved.publications} publicações).`}
                 </span>
                 <Button asChild size="sm">
@@ -354,9 +355,9 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
               {preview.skipped.length > 5 ? "…" : ""}
             </Alert>
           )}
-          <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {[...byDate.entries()].map(([d, items]) => (
-              <li key={d} className="rounded-lg border p-2">
+              <li key={d} className="rounded-xl border bg-background p-2.5">
                 <p className="mb-1 text-xs font-semibold uppercase text-muted-foreground">{fmtDate(d)}</p>
                 <ul className="grid gap-1">
                   {items.map((it) => {
@@ -376,7 +377,7 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
                             {it.dstAdjusted ? " (ajustado pelo horário de verão)" : ""} · {it.accountIds.map((a) => accName.get(a)).join(", ")}
                           </span>
                         </span>
-                        {it.conflicts.length > 0 && <AlertTriangle className="size-4 shrink-0 text-amber-600" aria-label="Perto de outra publicação" />}
+                        {it.conflicts.length > 0 && <AlertTriangle className="size-4 shrink-0 text-warning" aria-label="Perto de outra publicação" />}
                       </li>
                     );
                   })}
@@ -384,7 +385,7 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
               </li>
             ))}
           </ol>
-        </section>
+        </ComposerSection>
       )}
     </div>
   );

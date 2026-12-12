@@ -5,6 +5,7 @@ import { can } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
+import { ComposerModeSwitch } from "@/components/composer/composer-ui";
 import { signThumbs } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -39,11 +40,11 @@ export default async function BatchPage({ params }: { params: Promise<{ workspac
   const today = Temporal.Now.zonedDateTimeISO(workspace.default_timezone).toPlainDate();
 
   return (
-    <div className="grid max-w-[85rem] gap-5">
+    <div className="grid max-w-page gap-5">
       <PageHeader
         title="Planejar em lote"
         description="Escolha vários conteúdos, os perfis e o período. O Zellon AI distribui os horários; tudo fica como planejado até ser aprovado e agendado."
-        global={false}
+        actions={<ComposerModeSwitch slug={slug} current="batch" />}
       />
       {!canEdit ? (
         <Alert>Seu papel neste workspace é somente leitura.</Alert>
@@ -55,8 +56,9 @@ export default async function BatchPage({ params }: { params: Promise<{ workspac
           </Link>
         </Alert>
       ) : !(media ?? []).length ? (
-        <div className="grid gap-3 rounded-xl border border-dashed p-6">
-          <p className="text-sm text-muted-foreground">A biblioteca ainda não tem vídeos ou imagens prontos.</p>
+        <div className="grid gap-3 rounded-2xl border border-dashed bg-card p-6">
+          <h2 className="font-semibold">Nada pronto na Biblioteca</h2>
+          <p className="text-sm text-muted-foreground">A biblioteca ainda não tem vídeos ou imagens prontos para planejar.</p>
           <Button asChild size="sm" className="w-fit">
             <Link href={`/w/${slug}/upload`}>Enviar arquivos</Link>
           </Button>

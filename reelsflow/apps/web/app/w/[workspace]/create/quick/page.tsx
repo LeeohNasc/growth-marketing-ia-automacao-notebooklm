@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { maxUploadBytes } from "@/lib/limits";
 import { signThumbs } from "@/lib/media";
 import { PageHeader } from "@/components/page-header";
+import { ComposerModeSwitch } from "@/components/composer/composer-ui";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { QuickPublish, type QuickAccount, type QuickVideo } from "./quick-publish";
@@ -28,14 +29,14 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   const [{ data: videos }, { data: accounts }, maxBytes] = await Promise.all([
     supabase
       .from("media_assets")
-      .select("id, name, duration_ms, default_caption, default_hashtags, source_card_id, created_at, thumbnail_path")
+      .select("id, name, kind, duration_ms, default_caption, default_hashtags, source_card_id, created_at, thumbnail_path")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
       .in("kind", ["video", "image"])
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(VIDEO_LIMIT + 1),
-    supabase.from("social_accounts").select("id, display_name, platform, status, settings, avatar_url").eq("workspace_id", workspace.id).neq("status", "disconnected").order("created_at"),
+    supabase.from("social_accounts").select("id, display_name, platform, status, paused, settings, avatar_url").eq("workspace_id", workspace.id).neq("status", "disconnected").order("created_at"),
     canEdit ? maxUploadBytes(workspace.id) : Promise.resolve(0),
   ]);
 
@@ -103,6 +104,8 @@ export default async function QuickPublishPage({ params, searchParams }: { param
       avatarUrl: a.avatar_url ?? null,
       defaultCaption: s.default_caption ?? null,
       defaultHashtags: s.default_hashtags ?? [],
+      paused: Boolean(a.paused),
+      needsReauth: a.status === "needs_reauth",
     };
   });
   // Conta padrão: a primeira conta real ativa (contas simuladas só se não houver outra).
@@ -113,8 +116,8 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   };
 
   return (
-    <div className="grid max-w-[85rem] gap-5">
-      {(!canEdit || accs.length === 0) && <PageHeader title="Publicação rápida" description="Escolha o vídeo, personalize a legenda, revise a prévia e agende." global={false} />}
+    <div className="grid max-w-page gap-5">
+      {(!canEdit || accs.length === 0) && <PageHeader title="Publicação rápida" description="Um vídeo ou imagem, um ou mais perfis, um horário. Nada vai ao ar antes do horário." actions={<ComposerModeSwitch slug={slug} current="quick" />} />}
       {!canEdit ? (
         <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para agendar.</Alert>
       ) : accs.length === 0 ? (
@@ -144,6 +147,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
             (v): QuickVideo => ({
               id: v.id,
               name: v.name,
+              kind: v.kind === "image" ? "image" : "video",
               durationMs: v.duration_ms,
               caption: v.default_caption,
               hashtags: v.default_hashtags ?? [],
