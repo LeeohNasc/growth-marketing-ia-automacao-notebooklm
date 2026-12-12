@@ -19,7 +19,7 @@ export default async function TemplatesPage({ params }: { params: Promise<{ work
   const canEdit = can(role, "editContent");
 
   return (
-    <div className="grid max-w-page gap-6">
+    <div className="grid max-w-list gap-6">
       <PageHeader
         title="Studio"
         description="Modelos de publicação: configure uma vez e reutilize em várias campanhas."
