@@ -1268,6 +1268,7 @@ var updateMediaSchema = z.object({
 var collectionNameSchema = z.string().trim().min(1, { message: "Informe um nome." }).max(80, { message: "M\xE1ximo de 80 caracteres." });
 
 // packages/domain/src/media.ts
+var MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 var DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 var TUS_CHUNK_SIZE = 6 * 1024 * 1024;
 function formatBytes(bytes) {
@@ -1677,6 +1678,9 @@ function reconcileDelaySeconds(attemptsDone) {
   return Math.min(3600, 30 * 2 ** Math.max(0, attemptsDone));
 }
 
+// packages/domain/src/scheduling/batch.ts
+import { Temporal as Temporal3 } from "npm:temporal-polyfill@1.0.8";
+
 // packages/domain/src/editorial/layout.ts
 var CARD_FORMATS = {
   feed: { width: 1080, height: 1350, label: "Feed 4:5 (1080\xD71350)" },
@@ -1859,6 +1863,17 @@ async function lowContentAlerts(db, now = /* @__PURE__ */ new Date()) {
   }
   return sent;
 }
+async function completeIfDone(db, id, now) {
+  try {
+    const { rows } = await db.query("select app.complete_campaign_if_done($1, $2::timestamptz) as s", [id, now.toISOString()]);
+    return rows[0]?.s ?? null;
+  } catch (e) {
+    if (e.code !== "42883") throw e;
+  }
+  const summary = (await db.query("select status::text, count(*)::int as n from public.publication_jobs where campaign_id = $1 group by status", [id])).rows.reduce((acc, r2) => ({ ...acc, [r2.status]: r2.n }), {});
+  const r = await db.query("update public.campaigns set status = 'completed', completed_at = now(), summary = $2 where id = $1 and status = 'active'", [id, JSON.stringify(summary)]);
+  return r.rowCount === 1 ? summary : null;
+}
 async function completeCampaigns(db, now = /* @__PURE__ */ new Date()) {
   const { rows } = await db.query(
     `select c.id, c.workspace_id, c.name, c.created_by from public.campaigns c
@@ -1871,9 +1886,8 @@ async function completeCampaigns(db, now = /* @__PURE__ */ new Date()) {
   let done2 = 0;
   for (const c of rows) {
     if (!(await getRule(db, c.workspace_id, "complete_campaign")).enabled) continue;
-    const summary = (await db.query("select status::text, count(*)::int as n from public.publication_jobs where campaign_id = $1 group by status", [c.id])).rows.reduce((acc, r2) => ({ ...acc, [r2.status]: r2.n }), {});
-    const r = await db.query("update public.campaigns set status = 'completed', completed_at = now(), summary = $2 where id = $1 and status = 'active'", [c.id, JSON.stringify(summary)]);
-    if (r.rowCount !== 1) continue;
+    const summary = await completeIfDone(db, c.id, now);
+    if (!summary) continue;
     await recordRun(db, { workspaceId: c.workspace_id, rule: "complete_campaign", subjectType: "campaign", subjectId: c.id, outcome: "completed", details: summary });
     await notify(db, c.workspace_id, [c.created_by], "campaign.completed", { campaign_id: c.id, campaign: c.name, summary });
     done2++;
