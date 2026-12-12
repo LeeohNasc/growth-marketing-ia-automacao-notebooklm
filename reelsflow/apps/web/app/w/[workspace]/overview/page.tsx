@@ -1,37 +1,35 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
 import { Temporal } from "temporal-polyfill";
 import {
   ArrowRight,
-  CalendarCheck2,
+  CalendarDays,
   CheckCircle2,
   Circle,
-  Eye,
-  Heart,
+  ClipboardCheck,
+  Clapperboard,
   HardDrive,
-  CalendarDays,
-  Users,
-  ImageOff,
   KeyRound,
+  Layers,
+  Newspaper,
   PauseCircle,
+  Plus,
+  Send,
   ServerCrash,
-  Share2,
-  Sparkles,
   TriangleAlert,
+  Users,
 } from "lucide-react";
-import { can, dailyGains, formatBytes, periodTotal, SOCIAL_PLATFORM_LABELS, type ContentMetric, type SocialPlatform } from "@reelsflow/domain";
+import { can, dailyGains, formatBytes, periodTotal, type ContentMetric } from "@reelsflow/domain";
 import { NetworkIcon } from "@/components/network-icon";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { loadContentAnalytics, resolvePeriod } from "@/lib/content-analytics";
-import { listJobs } from "@/lib/jobs";
-import { signPaths } from "@/lib/media";
-import { requireWorkspace } from "@/lib/session";
+import { STATUS_GROUPS, listJobs, type JobListItem } from "@/lib/jobs";
+import { getProfile, requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import { createCardAction, createStudioAction } from "../create/actions";
 import { PerfChart } from "./perf-chart";
 import { PeriodMenu } from "./period-menu";
 
@@ -54,16 +52,32 @@ function short(v: number): string {
   return v < 1_000 ? intFmt.format(v) : compactFmt.format(v);
 }
 
-/** Variação percentual só com base válida (anterior > 0 e ambos conhecidos). */
-function change(cur: number | null, prev: number | null): number | null {
-  if (cur === null || prev === null || prev <= 0) return null;
-  return ((cur - prev) / prev) * 100;
-}
-
 /** Soma de métricas no período; null quando nenhuma tem dado. */
 function sumTotals(...vals: (number | null)[]): number | null {
   const known = vals.filter((v): v is number => v !== null);
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
+}
+
+type OpAnalytics = { published: number; failed: number; by_day: { day: string; published: number; failed: number }[] };
+
+/** Diferença absoluta com sinal ("+5", "−1,2 mil"); null sem base de comparação. */
+function signed(cur: number | null, prev: number | null): string | null {
+  if (cur === null || prev === null) return null;
+  const d = cur - prev;
+  return `${d >= 0 ? "+" : "−"}${short(Math.abs(d))}`;
+}
+
+/** Minigráfico de linha (sem eixos) para os indicadores. Valores nulos contam como zero; só desenha com 2+ pontos e algum valor. */
+function Spark({ values, color, label }: { values: (number | null)[]; color: string; label: string }) {
+  const v = values.map((x) => x ?? 0);
+  const max = Math.max(...v);
+  if (v.length < 2 || max <= 0) return <div className="mt-2 h-8" aria-hidden />;
+  const pts = v.map((y, i) => `${((i / (v.length - 1)) * 120).toFixed(1)},${(32 - (y / max) * 28).toFixed(1)}`).join(" ");
+  return (
+    <svg viewBox="0 0 120 34" preserveAspectRatio="none" className="mt-2 h-8 w-full" role="img" aria-label={label}>
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 /** Instante (ms) daqui a `n` dias. */
@@ -79,14 +93,15 @@ function isStale(lastSeen: string | null): boolean {
 export default async function OverviewPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ dias?: string }> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
-  const { workspace, role } = await requireWorkspace(slug);
+  const { user, workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
   const tz = workspace.default_timezone;
   const ws = workspace.id;
   const head = { count: "exact" as const, head: true };
   const canCreate = can(role, "editContent");
+  const canApprove = can(role, "approveContent");
 
-  // Período do painel (padrão 7 dias, como na referência) e período anterior de mesmo tamanho para comparação.
+  // Período dos indicadores e do gráfico (padrão 7 dias) e período anterior de mesmo tamanho para comparação.
   const days = [7, 30, 90].includes(Number(sp.dias)) ? Number(sp.dias) : 7;
   const period = resolvePeriod(tz, { days: String(days) });
   const prevTo = Temporal.PlainDate.from(period.fromDay).subtract({ days: 1 });
@@ -94,14 +109,22 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const prev = resolvePeriod(tz, { from: prevFrom.toString(), to: prevTo.toString() });
   const both = resolvePeriod(tz, { from: prevFrom.toString(), to: period.toDay });
 
-  const [pubNow, pubPrev, problems, review, accounts, needsReauth, next, lastSeen, scheduledCount, realAccounts, anyMedia, anyJob, ent, content] = await Promise.all([
-    supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).eq("status", "published").gte("published_at", period.fromIso).lt("published_at", period.toIso),
-    supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).eq("status", "published").gte("published_at", prev.fromIso).lt("published_at", prev.toIso),
+  // Janela "Próximos 7 dias": de hoje 00:00 a hoje+7 00:00 no fuso do workspace.
+  const today = Temporal.Now.plainDateISO(tz);
+  const weekStart = today.toZonedDateTime({ timeZone: tz }).toInstant().toString();
+  const weekEnd = today.add({ days: 7 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
+  const tomorrowStart = today.add({ days: 1 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
+
+  const [opNow, opPrev, problems, review, planned, accounts, needsReauth, week, lastSeen, scheduledCount, realAccounts, anyMedia, anyJob, ent, content, profile] = await Promise.all([
+    supabase.rpc("publication_analytics", { p_workspace: ws, p_from: period.fromIso, p_to: period.toIso }),
+    supabase.rpc("publication_analytics", { p_workspace: ws, p_from: prev.fromIso, p_to: prev.toIso }),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).in("status", ["failed_permanent", "needs_review", "uncertain"]),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).eq("status", "needs_review"),
+    // Planejadas (rascunho de agendamento) ainda futuras: aguardam aprovação de quem pode agendar.
+    supabase.from("publication_jobs").select("id, campaigns!inner(editorial_status)", head).eq("workspace_id", ws).eq("status", "draft").eq("campaigns.editorial_status", "planned").gte("scheduled_at", new Date().toISOString()),
     supabase.from("social_accounts").select("id, display_name, platform, status, paused, token_expires_at").eq("workspace_id", ws).order("created_at"),
     supabase.from("social_accounts").select("display_name").eq("workspace_id", ws).eq("status", "needs_reauth"),
-    listJobs(ws, { statuses: ["scheduled", "queued"], from: new Date().toISOString(), limit: 3 }),
+    listJobs(ws, { statuses: STATUS_GROUPS.all!.statuses, from: weekStart, to: weekEnd, limit: 300 }),
     supabase.rpc("worker_last_seen"),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).in("status", ["scheduled", "queued"]),
     // Primeiros passos: só contas reais contam como "rede conectada" (simuladas são de teste).
@@ -110,34 +133,39 @@ export default async function OverviewPage({ params, searchParams }: { params: P
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).neq("status", "cancelled"),
     supabase.rpc("workspace_entitlements", { p_workspace: ws }),
     loadContentAnalytics(ws, both),
+    getProfile(user.id),
   ]);
 
-  // ——— Indicadores (referência 04: Publicações, Alcance, Engajamento, Contas conectadas) ———
+  // ——— Saudação e resumo do dia ———
+  const hour = Temporal.Now.zonedDateTimeISO(tz).hour;
+  const greet = hour < 5 ? "Boa noite" : hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+  const firstName = (profile?.display_name ?? "").trim().split(/\s+/)[0] ?? "";
+  const dateLine = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: tz }).format(new Date());
+  const weekItems = week.items;
+  const todayCount = weekItems.filter((j) => j.scheduled_at < tomorrowStart).length;
+  const scheduledWeek = weekItems.filter((j) => j.status === "scheduled" || j.status === "queued").length;
+  const plural = (n: number, one: string, many: string) => `${intFmt.format(n)} ${n === 1 ? one : many}`;
+  const summary = `${dateLine.charAt(0).toUpperCase()}${dateLine.slice(1)} · ${plural(todayCount, "publicação hoje", "publicações hoje")}, ${plural(scheduledWeek, "agendada", "agendadas")} nos próximos 7 dias.`;
+
+  // ——— Indicadores (somente dados reais; "—" quando não há métrica) ———
   const total = (m: ContentMetric, p: typeof period) => periodTotal(content.all, content.snapshots, m, p.fromDay, p.toDay).value;
-  const reachNow = total("reach", period);
-  const reachPrev = total("reach", prev);
+  const viewsNow = total("views", period);
+  const viewsPrev = total("views", prev);
   const engNow = sumTotals(...ENGAGEMENT.map((m) => total(m, period)));
   const engPrev = sumTotals(...ENGAGEMENT.map((m) => total(m, prev)));
+  const op = (opNow.data as OpAnalytics | null) ?? null;
+  const opP = (opPrev.data as OpAnalytics | null) ?? null;
+  const finished = (op?.published ?? 0) + (op?.failed ?? 0);
+  const successRate = finished ? (op!.published / finished) * 100 : null;
   const accountList = accounts.data ?? [];
   const connected = accountList.filter((a) => a.status !== "disconnected");
-  const platforms = [...new Set(connected.map((a) => a.platform))];
-  const platformNames = platforms.map((p) => (p === "mock" ? "Simulada" : (SOCIAL_PLATFORM_LABELS[p as SocialPlatform] ?? p)));
-  const periodLabel = "vs. período anterior";
 
-  type Kpi = { key: string; label: string; value: string; delta: number | null; note: string; icon: typeof Eye; tint: string; href: string };
-  const kpis: Kpi[] = [
-    { key: "pub", label: "Publicações", value: intFmt.format(pubNow.count ?? 0), delta: change(pubNow.count ?? 0, pubPrev.count ?? 0), note: `publicadas ${period.label}`, icon: CalendarCheck2, tint: "bg-tint-violet text-tint-violet-fg", href: "history?show=published" },
-    { key: "reach", label: "Alcance", value: reachNow === null ? "—" : short(reachNow), delta: change(reachNow, reachPrev), note: reachNow === null ? "sem métricas no período" : `pessoas alcançadas ${period.label}`, icon: Eye, tint: "bg-tint-blue text-tint-blue-fg", href: "analytics" },
-    { key: "eng", label: "Engajamento", value: engNow === null ? "—" : short(engNow), delta: change(engNow, engPrev), note: engNow === null ? "sem métricas no período" : "curtidas, comentários e compartilhamentos", icon: Heart, tint: "bg-tint-pink text-tint-pink-fg", href: "analytics" },
-    { key: "acc", label: "Contas conectadas", value: intFmt.format(connected.length), delta: null, note: platformNames.length ? platformNames.join(", ") : "nenhuma rede conectada", icon: Share2, tint: "bg-tint-violet text-tint-violet-fg", href: "accounts" },
-  ];
-
-  // ——— Gráfico: ganho diário no período ———
+  // ——— Gráfico e minigráficos: ganho diário no período ———
   const dayList = dailyGains(content.all, content.snapshots, ["reach"], period.fromDay, period.toDay).map((d) => d.day);
   const series = [
-    { key: "reach", label: "Alcance", color: "var(--chart-1)", values: dailyGains(content.all, content.snapshots, ["reach"], period.fromDay, period.toDay).map((d) => d.value) },
-    { key: "eng", label: "Engajamento", color: "var(--chart-2)", values: dailyGains(content.all, content.snapshots, ENGAGEMENT, period.fromDay, period.toDay).map((d) => d.value) },
-    { key: "views", label: "Visualizações", color: "var(--chart-3)", values: dailyGains(content.all, content.snapshots, ["views"], period.fromDay, period.toDay).map((d) => d.value) },
+    { key: "reach", label: "Alcance", color: "var(--chart-1)", values: dailyGains(content.all, content.snapshots, ["reach"], period.fromDay, period.toDay).map((d) => d.value) as (number | null)[] },
+    { key: "eng", label: "Engajamento", color: "var(--chart-2)", values: dailyGains(content.all, content.snapshots, ENGAGEMENT, period.fromDay, period.toDay).map((d) => d.value) as (number | null)[] },
+    { key: "views", label: "Visualizações", color: "var(--chart-3)", values: dailyGains(content.all, content.snapshots, ["views"], period.fromDay, period.toDay).map((d) => d.value) as (number | null)[] },
   ];
   // Dias depois da última coleta de métricas ainda não foram sincronizados: sem dado (null), nunca zero.
   const lastSnap = content.snapshots.reduce((m, x) => (x.day > m ? x.day : m), "");
@@ -145,29 +173,41 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const hasChartData = series.some((s) => s.values.some((v) => v !== null && v > 0));
   const dayShort = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
   const dayLong = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" });
-  // 7 dias: dia da semana ("Seg", "Ter"…), como na referência; períodos longos: dd/mm.
+  const weekdayFmt = new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" });
   const labels = dayList.map((d) => {
     const dt = new Date(`${d}T12:00:00Z`);
     if (days !== 7) return dayShort.format(dt);
-    const w = weekday.format(dt).replace(".", "");
+    const w = weekdayFmt.format(dt).replace(".", "");
     return w.charAt(0).toUpperCase() + w.slice(1);
   });
   const fullLabels = dayList.map((d) => dayLong.format(new Date(`${d}T12:00:00Z`)));
   const scopeMissing = content.sync.some((x) => x.status === "needs_analytics_scope");
+  const pubByDay = new Map((op?.by_day ?? []).map((d) => [d.day, d.published]));
+  const pubSeries = dayList.map((d) => pubByDay.get(d) ?? 0);
+  const valuesOf = (k: string) => series.find((s) => s.key === k)!.values;
 
-  // ——— Próximas publicações ———
-  const upcoming = next.items;
-  const thumbs = await signPaths(upcoming.map((j) => j.thumbnailPath).filter((p): p is string => !!p), 3600);
-  const todayZ = Temporal.Now.plainDateISO(tz);
+  type Kpi = { key: string; label: string; value: string; delta: string | null; note: string; href: string; spark?: { values: (number | null)[]; color: string }; bar?: number };
+  const kpis: Kpi[] = [
+    { key: "pub", label: `Publicadas · ${days} dias`, value: intFmt.format(op?.published ?? 0), delta: op && opP ? signed(op.published, opP.published) : null, note: opP ? `vs. ${days} dias anteriores (${intFmt.format(opP.published)})` : "", href: "history", spark: { values: pubSeries, color: "var(--chart-1)" } },
+    { key: "views", label: "Visualizações", value: viewsNow === null ? "—" : short(viewsNow), delta: signed(viewsNow, viewsPrev), note: viewsNow === null ? "sem métricas no período" : "vs. período anterior", href: "analytics", spark: { values: valuesOf("views"), color: "var(--chart-3)" } },
+    { key: "eng", label: "Engajamento", value: engNow === null ? "—" : short(engNow), delta: signed(engNow, engPrev), note: engNow === null ? "sem métricas no período" : "curtidas, comentários e compartilhamentos", href: "analytics", spark: { values: valuesOf("eng"), color: "var(--chart-2)" } },
+    { key: "rate", label: "Taxa de sucesso", value: successRate === null ? "—" : `${pctFmt.format(successRate)}%`, delta: null, note: successRate === null ? "nenhuma publicação finalizada no período" : `${intFmt.format(op!.published)} de ${intFmt.format(finished)} sem falha definitiva`, href: "analytics", bar: successRate ?? undefined },
+  ];
+
+  // ——— Próximos 7 dias ———
+  const dayKey = (iso: string) => Temporal.Instant.from(iso).toZonedDateTimeISO(tz).toPlainDate().toString();
   const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: tz });
-  const dayMonth = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: tz });
-  const when = (iso: string) => {
-    const d = Temporal.Instant.from(iso).toZonedDateTimeISO(tz).toPlainDate();
-    const diff = todayZ.until(d).days;
-    const prefix = diff === 0 ? "Hoje" : diff === 1 ? "Amanhã" : dayMonth.format(new Date(iso));
-    return `${prefix}, ${time.format(new Date(iso))}`;
-  };
+  const byDay = new Map<string, JobListItem[]>();
+  for (const j of weekItems) {
+    const k = dayKey(j.scheduled_at);
+    byDay.set(k, [...(byDay.get(k) ?? []), j]);
+  }
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = today.add({ days: i });
+    const w = weekdayFmt.format(new Date(`${d.toString()}T12:00:00Z`)).replace(".", "");
+    return { date: d.toString(), weekday: w, day: d.day, items: byDay.get(d.toString()) ?? [], isToday: i === 0 };
+  });
+  const PROBLEM = new Set(["failed_retryable", "failed_permanent", "uncertain", "needs_review"]);
 
   // ——— Uso do plano (somente o que o backend informa) ———
   const e = (ent.data as Entitlements | null) ?? null;
@@ -179,71 +219,89 @@ export default async function OverviewPage({ params, searchParams }: { params: P
       ].filter((u) => u.used !== null)
     : [];
 
-  // ——— Precisa de atenção (só sinais reais do banco) ———
+  // ——— Precisa da sua ação (só sinais reais do banco) ———
   const soon = inDays(7);
   const expiring = accountList.filter((a) => a.status === "active" && a.token_expires_at && Date.parse(a.token_expires_at) < soon);
   const pausedAccounts = accountList.filter((a) => a.paused && a.status !== "disconnected");
   const workerStale = (scheduledCount.count ?? 0) > 0 && isStale(lastSeen.data);
-  type Attention = { key: string; tone: "destructive" | "warning" | "info"; icon: typeof TriangleAlert; title: string; detail: string; href: string; cta: string };
+  const plannedCount = planned.count ?? 0;
+  type Attention = { key: string; tone: "destructive" | "warning" | "info" | "primary"; icon: typeof TriangleAlert; title: string; detail: string; href: string | null; cta: string | null };
   const attention: Attention[] = [];
   if (workerStale) attention.push({ key: "worker", tone: "destructive", icon: ServerCrash, title: "Processador de publicações sem sinal", detail: "Há mais de 5 minutos. O que está agendado não sai até ele voltar; o que passar da tolerância vai para revisão.", href: "queue?group=upcoming", cta: "Ver fila" });
-  if ((problems.count ?? 0) > 0) attention.push({ key: "problems", tone: "destructive", icon: TriangleAlert, title: `${problems.count} ${problems.count === 1 ? "publicação com problema" : "publicações com problema"}`, detail: (review.count ?? 0) > 0 ? `${review.count} aguardando sua revisão.` : "Falharam ou têm resultado incerto.", href: "queue?group=problems", cta: "Resolver" });
+  if ((problems.count ?? 0) > 0) attention.push({ key: "problems", tone: "destructive", icon: TriangleAlert, title: `${problems.count} ${problems.count === 1 ? "publicação com problema" : "publicações com problema"}`, detail: (review.count ?? 0) > 0 ? `${review.count} aguardando sua revisão. Nada foi publicado nelas.` : "Falharam ou têm resultado incerto.", href: "queue?group=problems", cta: "Revisar" });
+  if (plannedCount > 0) attention.push({ key: "planned", tone: "primary", icon: ClipboardCheck, title: `${plannedCount} ${plannedCount === 1 ? "item planejado aguarda" : "itens planejados aguardam"} aprovação`, detail: canApprove ? "Planejado não é publicado até ser aprovado e agendado." : "Um administrador precisa aprovar para que sejam agendados.", href: canApprove ? "calendar?view=list&status=planned" : null, cta: canApprove ? "Ver e aprovar" : null });
   if ((needsReauth.data?.length ?? 0) > 0) attention.push({ key: "reauth", tone: "warning", icon: KeyRound, title: "Reconectar " + needsReauth.data!.map((a) => a.display_name).join(", "), detail: "A autorização expirou. As publicações dessas contas estão aguardando.", href: "accounts", cta: "Reconectar" });
   if (expiring.length > 0) attention.push({ key: "expiring", tone: "warning", icon: KeyRound, title: `Autorização vence em até 7 dias: ${expiring.map((a) => a.display_name).join(", ")}`, detail: "Reconecte antes do vencimento para não interromper publicações.", href: "accounts", cta: "Ver contas" });
   if (workspace.queue_paused) attention.push({ key: "queue", tone: "warning", icon: PauseCircle, title: "Fila de publicação pausada", detail: "Nada é publicado enquanto a fila estiver pausada.", href: "settings#automacoes", cta: "Configurações" });
-  if (pausedAccounts.length > 0) attention.push({ key: "paused", tone: "info", icon: PauseCircle, title: `${pausedAccounts.length} ${pausedAccounts.length === 1 ? "conta pausada" : "contas pausadas"}`, detail: pausedAccounts.map((a) => a.display_name).join(", "), href: "accounts", cta: "Ver contas" });
-  const toneCls = { destructive: "text-destructive bg-destructive/10", warning: "text-warning bg-warning/12", info: "text-info bg-info/10" };
+  if (pausedAccounts.length > 0) attention.push({ key: "paused", tone: "warning", icon: PauseCircle, title: `${pausedAccounts.length} ${pausedAccounts.length === 1 ? "conta pausada" : "contas pausadas"}`, detail: `${pausedAccounts.map((a) => a.display_name).join(", ")}. Publicações nelas ficam paradas.`, href: "accounts", cta: "Ver contas" });
+  const toneCls = { destructive: "text-destructive bg-destructive/10", warning: "text-warning bg-warning/12", info: "text-info bg-info/10", primary: "text-primary-on-tint bg-primary-soft" };
 
   // ——— Primeiros passos (workspace novo) ———
   const steps = [
     { done: true, title: "Criar o workspace", hint: `${workspace.name} está pronto.`, href: null, cta: null },
     { done: (realAccounts.count ?? 0) > 0, title: "Conectar uma rede social", hint: "Instagram, Facebook, TikTok ou YouTube. Se nenhuma opção de conexão estiver disponível para você, a conexão é feita pela equipe do Zellon AI; enquanto isso, você pode enviar vídeos e montar rascunhos.", href: "accounts", cta: "Ver contas" },
     { done: (anyMedia.count ?? 0) > 0, title: "Enviar um vídeo", hint: "Arraste um ou vários arquivos para a biblioteca.", href: "library?enviar=1", cta: "Enviar vídeos" },
-    { done: (anyJob.count ?? 0) > 0, title: "Agendar a primeira publicação", hint: "Sem conta conectada, ela fica salva como rascunho.", href: "create/quick", cta: "Criar publicação" },
+    { done: (anyJob.count ?? 0) > 0, title: "Agendar a primeira publicação", hint: "Sem conta conectada, ela fica salva como rascunho.", href: "create/quick", cta: "Publicação rápida" },
   ];
   const doneCount = steps.filter((x) => x.done).length;
   const brandNew = (anyMedia.count ?? 0) === 0 && (anyJob.count ?? 0) === 0 && accountList.length === 0;
   const nextStep = steps.find((x) => !x.done);
   const showSteps = doneCount < steps.length;
 
+  const accStatus = (a: (typeof accountList)[number]) =>
+    a.status === "needs_reauth" ? { label: "Reconectar", cls: "bg-warning/12 text-warning" } : a.paused ? { label: "Pausada", cls: "bg-warning/12 text-warning" } : a.status === "active" ? { label: "Ativa", cls: "bg-success/10 text-success" } : { label: "Inativa", cls: "bg-muted text-muted-foreground" };
+
   return (
     <div className="grid max-w-page gap-6">
-      <PageHeader title="Início" description="Gerencie suas publicações, resultados e o desempenho das suas redes sociais." tabs={false} />
+      <PageHeader
+        title="Início"
+        description={`${greet}${firstName ? `, ${firstName}` : ""}. ${summary}`}
+        tabs={false}
+        actions={
+          canCreate && (
+            <>
+              <Button asChild variant="outline">
+                <Link href={`/w/${slug}/create/batch`}>
+                  <Layers aria-hidden /> Planejar em lote
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link href={`/w/${slug}/create/quick`}>
+                  <Plus aria-hidden /> Nova publicação
+                </Link>
+              </Button>
+            </>
+          )
+        }
+      />
 
       {attention.length > 0 && (
-        <details className="group rounded-xl border border-destructive/25 bg-card shadow-xs open:shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
-            <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${toneCls[attention[0]!.tone]}`}>
-              <TriangleAlert className="size-4" aria-hidden />
-            </span>
-            <span className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{`${attention.length} ${attention.length === 1 ? "item precisa" : "itens precisam"} de atenção`}</span>
-              <span className="text-muted-foreground">{`: ${attention.map((a) => a.title).join(" · ")}`}</span>
-            </span>
-            <span className="shrink-0 font-medium text-primary-on-tint">
-              <span className="group-open:hidden">Ver detalhes</span>
-              <span className="hidden group-open:inline">Ocultar</span>
-            </span>
-          </summary>
-          <ul className="divide-y border-t">
+        <section aria-labelledby="att-title" className="grid gap-3 rounded-2xl border bg-card p-4 shadow-card sm:p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="att-title" className="text-card-title">Precisa da sua ação</h2>
+            <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">{plural(attention.length, "item", "itens")}</span>
+          </div>
+          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {attention.map((a) => (
-              <li key={a.key} className="grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-3 px-4 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] sm:items-center">
-                <span className={`grid size-8 place-items-center rounded-lg ${toneCls[a.tone]}`}>
-                  <a.icon className="size-4" aria-hidden />
+              <li key={a.key} className="flex min-w-0 gap-3 rounded-xl border p-3.5">
+                <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg", toneCls[a.tone])}>
+                  <a.icon className="size-[1.125rem]" aria-hidden />
                 </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{a.title}</p>
+                <div className="grid min-w-0 content-start gap-1">
+                  <p className="text-sm font-semibold">{a.title}</p>
                   <p className="text-sm text-muted-foreground">{a.detail}</p>
+                  {a.href && a.cta && (
+                    <Button asChild size="sm" variant="outline" className="mt-1 w-fit">
+                      <Link href={`/w/${slug}/${a.href}`}>
+                        {a.cta} <ArrowRight aria-hidden />
+                      </Link>
+                    </Button>
+                  )}
                 </div>
-                <Button asChild size="sm" variant={a.tone === "destructive" ? "default" : "outline"} className="col-start-2 w-fit sm:col-start-auto">
-                  <Link href={`/w/${slug}/${a.href}`}>
-                    {a.cta} <ArrowRight aria-hidden />
-                  </Link>
-                </Button>
               </li>
             ))}
           </ul>
-        </details>
+        </section>
       )}
 
       {showSteps && (
@@ -284,35 +342,78 @@ export default async function OverviewPage({ params, searchParams }: { params: P
 
       {!brandNew && (
         <>
-          {/* Linha 1: indicadores */}
-          <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 xl:gap-5">
+          <section aria-labelledby="week-title" className="grid gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 id="week-title" className="text-[0.9375rem] font-semibold">Próximos 7 dias</h2>
+              <span className="text-xs text-muted-foreground">Planejado (tracejado) · Agendado (sólido)</span>
+              <Link href={`/w/${slug}/calendar?view=week`} className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary-on-tint hover:underline">
+                Abrir calendário <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            </div>
+            <ol className="scrollbar-rf grid auto-cols-[minmax(8.75rem,1fr)] grid-flow-col gap-2 overflow-x-auto pb-1">
+              {weekDays.map((d) => {
+                const shown = d.items.slice(0, 3);
+                const more = d.items.length - shown.length;
+                return (
+                  <li key={d.date} className={cn("flex min-h-32 min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-2.5", d.isToday && "border-primary ring-2 ring-primary/15")}>
+                    <Link href={`/w/${slug}/calendar?view=day&date=${d.date}`} className="flex items-baseline justify-between rounded text-xs font-semibold capitalize text-muted-foreground hover:text-foreground">
+                      <span>{d.isToday ? "Hoje" : d.weekday}</span>
+                      <span className="text-base text-foreground">{d.day}</span>
+                    </Link>
+                    {shown.map((j) => (
+                      <Link
+                        key={j.id}
+                        href={`/w/${slug}/calendar?view=day&date=${d.date}`}
+                        className={cn(
+                          "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-accent",
+                          j.status === "draft" ? "border border-dashed border-border-strong text-muted-foreground" : "bg-muted",
+                          PROBLEM.has(j.status) && "bg-destructive/10 text-destructive",
+                        )}
+                        title={`${j.media ?? "Mídia removida"} · ${j.account ?? ""}`}
+                      >
+                        <NetworkIcon platform={j.platform} className="size-3.5 shrink-0" />
+                        <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">{time.format(new Date(j.scheduled_at))}</span>
+                        <span className="truncate">{j.media ?? "Mídia removida"}</span>
+                      </Link>
+                    ))}
+                    {more > 0 && (
+                      <Link href={`/w/${slug}/calendar?view=day&date=${d.date}`} className="text-xs font-medium text-primary-on-tint hover:underline">
+                        +{more} mais
+                      </Link>
+                    )}
+                    {d.items.length === 0 && <span className="mt-auto text-xs text-muted-foreground/70">Livre</span>}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+
+          <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {kpis.map((k) => (
               <Link
                 key={k.key}
                 href={`/w/${slug}/${k.href}`}
-                className="group relative grid min-w-0 gap-1 rounded-2xl border bg-card px-5 pb-4 pt-4 shadow-card transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid min-w-0 content-start gap-1 rounded-2xl border bg-card px-5 pb-3 pt-4 shadow-card transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="pr-12 text-sm font-medium text-foreground/85">{k.label}</span>
+                <span className="text-sm font-medium text-foreground/85">{k.label}</span>
                 <span className="text-metric leading-tight text-foreground">{k.value}</span>
-                {k.delta !== null ? (
-                  <span className="mt-1 truncate text-xs text-muted-foreground">
-                    <span className={cn("font-semibold", k.delta >= 0 ? "text-success" : "text-destructive")}>{`${k.delta >= 0 ? "+" : "−"}${pctFmt.format(Math.abs(k.delta))}%`}</span> {periodLabel}
-                  </span>
-                ) : (
-                  <span className="mt-1 truncate text-xs text-muted-foreground">{k.note}</span>
-                )}
-                <span className={cn("absolute right-4 top-4 grid size-10 place-items-center rounded-xl", k.tint)}>
-                  <k.icon className="size-5" strokeWidth={1.75} aria-hidden />
+                <span className="truncate text-xs text-muted-foreground">
+                  {k.delta && <span className={cn("font-semibold", k.delta.startsWith("−") ? "text-destructive" : "text-success")}>{k.delta}</span>} {k.note}
                 </span>
+                {k.spark && <Spark values={k.spark.values} color={k.spark.color} label={`Evolução diária de ${k.label.toLowerCase()}`} />}
+                {k.bar !== undefined && (
+                  <div className="mb-2 mt-5 h-1.5 overflow-hidden rounded-full bg-track" aria-hidden>
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${k.bar}%` }} />
+                  </div>
+                )}
               </Link>
             ))}
           </section>
 
-          {/* Linha 2: desempenho + próximas publicações */}
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.48fr)_minmax(0,1fr)]">
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <Card className="min-w-0 rounded-2xl p-5 shadow-card sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-card-title">Desempenho das publicações</h2>
+                <h2 className="text-card-title">Desempenho</h2>
                 <PeriodMenu base={`/w/${slug}/overview`} days={days} />
               </div>
               {hasChartData ? (
@@ -320,118 +421,107 @@ export default async function OverviewPage({ params, searchParams }: { params: P
               ) : (
                 <div className="grid min-h-60 place-items-center rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
                   <p className="max-w-sm">
-                    {scopeMissing
-                      ? "Métricas indisponíveis: a conexão da conta na Zernio ainda não inclui a permissão de métricas."
-                      : `Ainda não há métricas sincronizadas ${period.label}. Nenhum número é estimado.`}
+                    {scopeMissing ? "Métricas indisponíveis: a conexão da conta na Zernio ainda não inclui a permissão de métricas." : `Ainda não há métricas sincronizadas ${period.label}. Nenhum número é estimado.`}
                   </p>
                 </div>
               )}
+              <Link href={`/w/${slug}/analytics`} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary-on-tint hover:underline">
+                Ver resultados completos <ArrowRight className="size-4" aria-hidden />
+              </Link>
             </Card>
 
-            <Card className="flex min-w-0 flex-col rounded-2xl p-5 shadow-card sm:p-6">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-card-title">Próximas publicações</h2>
-                <Link href={`/w/${slug}/calendar`} className="inline-flex items-center gap-1 text-sm font-medium text-primary-on-tint hover:underline">
-                  Ver calendário <ArrowRight className="size-4" aria-hidden />
-                </Link>
-              </div>
-              {upcoming.length > 0 ? (
-                <ol className="mt-4 grid divide-y">
-                  {upcoming.map((j) => {
-                    const thumb = j.thumbnailPath ? thumbs.get(j.thumbnailPath) : undefined;
-                    return (
-                      <li key={j.id} className="flex min-w-0 items-center gap-3 py-3 first:pt-0">
-                        <span className="relative size-12 shrink-0 overflow-hidden rounded-lg bg-muted">
-                          {thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element -- URL assinada do storage
-                            <img src={thumb} alt="" className="size-full object-cover" />
-                          ) : (
-                            <ImageOff className="absolute inset-0 m-auto size-5 text-muted-foreground" aria-hidden />
-                          )}
-                        </span>
-                        <NetworkIcon platform={j.platform} className="size-6" />
-                        <span className="grid min-w-0 flex-1">
-                          <span className="truncate text-[0.9375rem] font-semibold">{j.media ?? "Mídia removida"}</span>
-                          <time dateTime={j.scheduled_at} className="flex items-center gap-1.5 truncate text-sm text-muted-foreground">
-                            <CalendarDays className="size-3.5 shrink-0" aria-hidden />
-                            {when(j.scheduled_at)}
-                          </time>
-                        </span>
-                        <Badge variant="secondary" className="hidden shrink-0 border-0 bg-primary-soft text-primary-on-tint sm:inline-flex">
-                          Agendada
-                        </Badge>
-                      </li>
-                    );
-                  })}
-                </ol>
-              ) : (
-                <div className="mt-4 grid flex-1 content-center gap-3 text-sm text-muted-foreground">
-                  <p>Nenhuma publicação agendada.</p>
-                  {canCreate && (
-                    <Button asChild size="sm" className="w-fit">
-                      <Link href={`/w/${slug}/create/quick`}>Agendar publicação</Link>
-                    </Button>
-                  )}
-                </div>
+            <div className="grid min-w-0 content-start gap-5">
+              {canCreate && (
+                <Card className="rounded-2xl p-5 shadow-card">
+                  <h2 className="text-card-title">Atalhos</h2>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <Link href={`/w/${slug}/create/quick`} className="flex min-w-0 items-center gap-2.5 rounded-xl border p-3 text-sm font-medium transition-colors hover:bg-accent">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint"><Send className="size-4" aria-hidden /></span>
+                      <span className="min-w-0">Publicação rápida</span>
+                    </Link>
+                    <Link href={`/w/${slug}/create/batch`} className="flex min-w-0 items-center gap-2.5 rounded-xl border p-3 text-sm font-medium transition-colors hover:bg-accent">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint"><Layers className="size-4" aria-hidden /></span>
+                      <span className="min-w-0">Planejar em lote</span>
+                    </Link>
+                    <form action={createStudioAction} className="contents">
+                      <input type="hidden" name="slug" value={slug} />
+                      <button type="submit" className="flex min-w-0 items-center gap-2.5 rounded-xl border p-3 text-left text-sm font-medium transition-colors hover:bg-accent">
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint"><Clapperboard className="size-4" aria-hidden /></span>
+                        <span className="min-w-0">Editar vídeo</span>
+                      </button>
+                    </form>
+                    <form action={createCardAction} className="contents">
+                      <input type="hidden" name="slug" value={slug} />
+                      <button type="submit" className="flex min-w-0 items-center gap-2.5 rounded-xl border p-3 text-left text-sm font-medium transition-colors hover:bg-accent">
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint"><Newspaper className="size-4" aria-hidden /></span>
+                        <span className="min-w-0">Card Editorial</span>
+                      </button>
+                    </form>
+                  </div>
+                </Card>
               )}
-            </Card>
+
+              <Card className="rounded-2xl p-5 shadow-card">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-card-title">Contas conectadas</h2>
+                  <Link href={`/w/${slug}/accounts`} className="text-sm font-medium text-primary-on-tint hover:underline">Gerenciar</Link>
+                </div>
+                {connected.length === 0 ? (
+                  <p className="mt-3 text-sm text-muted-foreground">Nenhuma rede conectada.</p>
+                ) : (
+                  <ul className="mt-3 grid gap-2">
+                    {connected.slice(0, 5).map((a) => {
+                      const st = accStatus(a);
+                      return (
+                        <li key={a.id} className="flex min-w-0 items-center gap-2.5 text-sm">
+                          <NetworkIcon platform={a.platform} className="size-5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{a.display_name}</span>
+                          <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", st.cls)}>{st.label}</span>
+                        </li>
+                      );
+                    })}
+                    {connected.length > 5 && <li className="text-xs text-muted-foreground">e mais {connected.length - 5}</li>}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="rounded-2xl p-5 shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-card-title">{e?.plan_name ? `Plano ${e.plan_name}` : "Uso do plano"}</h2>
+                  <Link href={`/w/${slug}/billing`} className="text-sm font-medium text-primary-on-tint hover:underline">Gerenciar</Link>
+                </div>
+                {usage.length === 0 ? (
+                  <p className="mt-3 text-sm text-muted-foreground">Não foi possível carregar o uso do plano agora.</p>
+                ) : (
+                  <ul className="mt-3 grid gap-3">
+                    {usage.map((u) => {
+                      const pct = u.limit ? Math.min(100, (u.used! / u.limit) * 100) : null;
+                      const over = u.limit !== null && u.used! > u.limit;
+                      return (
+                        <li key={u.key} className="grid gap-1.5">
+                          <p className="flex items-baseline justify-between gap-3 text-sm">
+                            <span>{u.label}</span>
+                            <span className={cn("tabular-nums", over ? "font-semibold text-warning" : "text-muted-foreground")}>
+                              {u.fmt(u.used!)}
+                              {u.limit !== null ? ` de ${u.fmt(u.limit)}` : " · sem limite"}
+                              {over && " · acima do limite"}
+                            </span>
+                          </p>
+                          {pct !== null && (
+                            <div className="h-1.5 overflow-hidden rounded-full bg-track" role="progressbar" aria-label={u.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+                              <div className={cn("h-full rounded-full", pct >= 90 ? "bg-warning" : "bg-primary")} style={{ width: `${pct}%` }} />
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+            </div>
           </div>
         </>
       )}
-
-      {/* Linha 3: Studio + uso do plano */}
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.48fr)_minmax(0,1fr)]">
-        <section aria-labelledby="studio-title" className="relative isolate flex min-h-52 overflow-hidden rounded-2xl bg-gradient-to-r from-banner-from via-banner-via to-banner-to p-6 shadow-card sm:p-7">
-          <div className="relative z-10 grid content-center gap-2 sm:max-w-[52%]">
-            <h2 id="studio-title" className="flex items-center gap-2 text-[1.5rem] font-bold leading-tight tracking-tight">
-              Zellon AI Studio <Sparkles className="size-5 text-primary" aria-hidden />
-            </h2>
-            <p className="text-[0.9375rem] text-foreground/80">Edite seus vídeos com a Tela Dividida e o Card Editorial e salve o resultado pronto na Biblioteca.</p>
-            <Button asChild size="lg" className="mt-2 w-fit rounded-xl">
-              <Link href={`/w/${slug}/create`}>Abrir editor</Link>
-            </Button>
-          </div>
-          <div aria-hidden className="pointer-events-none absolute -bottom-6 right-5 hidden w-[40%] max-w-[22rem] rotate-[-4deg] overflow-hidden rounded-xl border-4 border-white/80 shadow-lg sm:block dark:border-white/10">
-            <Image src="/landing/estudio.webp" alt="" width={1440} height={900} className="h-auto w-full" sizes="22rem" />
-          </div>
-        </section>
-
-        <Card className="min-w-0 rounded-2xl p-5 shadow-card sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-card-title">Uso do plano</h2>
-            {e?.plan_name && <Badge className="border-0 bg-primary-soft text-primary-on-tint">{e.plan_name}</Badge>}
-          </div>
-          {usage.length === 0 ? (
-            <p className="mt-4 text-sm text-muted-foreground">Não foi possível carregar o uso do plano agora.</p>
-          ) : (
-            <ul className="mt-4 grid gap-4">
-              {usage.map((u) => {
-                const pct = u.limit ? Math.min(100, (u.used! / u.limit) * 100) : null;
-                return (
-                  <li key={u.key} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5">
-                    <u.icon className="row-span-2 mt-0.5 size-5 text-muted-foreground" strokeWidth={1.75} aria-hidden />
-                    <p className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="font-medium">{u.label}</span>
-                      <span className="font-medium tabular-nums">
-                        {u.fmt(u.used!)}
-                        {u.limit !== null ? <span className="text-muted-foreground">{` de ${u.fmt(u.limit)}`}</span> : <span className="text-muted-foreground"> · sem limite</span>}
-                      </span>
-                    </p>
-                    {pct !== null && (
-                      <div className="h-2 overflow-hidden rounded-full bg-track" role="progressbar" aria-label={u.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
-                        <div className={cn("h-full rounded-full", pct >= 90 ? "bg-warning" : "bg-primary")} style={{ width: `${pct}%` }} />
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <Link href={`/w/${slug}/billing`} className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary-on-tint hover:underline">
-            Ver plano <ArrowRight className="size-4" aria-hidden />
-          </Link>
-        </Card>
-      </div>
     </div>
   );
 }

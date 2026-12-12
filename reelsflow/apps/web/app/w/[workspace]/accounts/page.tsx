@@ -65,7 +65,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const totalLimit = plan?.limits?.social_accounts;
 
   return (
-    <div className="grid max-w-page gap-8">
+    <div className="grid max-w-list gap-8">
       <PageHeader title="Contas conectadas" description="Conecte e gerencie suas redes sociais em um só lugar." global={false} tabs={false} actions={canManage && <Button asChild><a href="#redes-sociais"><Plus aria-hidden="true" /> Conectar conta</a></Button>} />
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}

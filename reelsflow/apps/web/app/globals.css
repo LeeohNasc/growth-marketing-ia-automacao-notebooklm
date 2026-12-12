@@ -177,6 +177,7 @@
   /* Larguras de página (redesign): listas e painéis ocupam a tela; formulários mantêm linha legível. */
   --container-page: 105rem; /* 1680 px */
   --container-form: 64rem; /* 1024 px */
+  --container-list: 80rem; /* 1280 px: listas de uma coluna (Contas conectadas, projetos do Studio, modelos) */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
