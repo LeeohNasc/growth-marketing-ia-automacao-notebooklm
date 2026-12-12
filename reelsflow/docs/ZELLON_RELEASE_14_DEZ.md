@@ -318,7 +318,7 @@ decisão sobre R1. Próximo marco: homologação comercial ponta a ponta na demo
 | B — Stripe | Sem credencial de teste em ambiente autorizado (a do Preview de produção não pode ser copiada). Cobrança ponta a ponta LOCAL com Stripe simulada e webhooks assinados: 21/22 → falha era o teste (título); corrigido | `scratchpad/billing92/flow.log` |
 | C — Zernio/publicação | R1: tentativa cancelada/com erro apaga só o perfil vazio que criou (Zernio: perfis são gratuitos e ilimitados nos planos atuais, então o risco era baixo). R2: migration 35 bloqueia retentativa de `needs_review` com checkpoint externo. R4: auditoria de pausa/retomada. R5: métricas ignoram contas pausadas | Deno 2/2; banco 243/243 |
 | C — segurança | R3: Content-Security-Policy (connect-src só site + Supabase do ambiente); zod sem JIT → **0 violações** em 10 telas | `cspcheck` na homologação |
-| D — testes/release | `scripts/release/apply-pending.sh` (uma transação por migration, histórico, trava de projeto, idempotente) testado local; `docs/release/IMPLANTACAO_14_DEZ.md`; `docs/release/ACOES_DO_RESPONSAVEL.md` | aplicação 17/17 e reexecução = 0 |
+| D — testes/release | `scripts/release/apply-pending.sh` (uma transação por migration, histórico, trava de projeto, idempotente) testado local; `docs/release/PRODUCTION_CHECKLIST.md`; `docs/release/ACOES_DO_RESPONSAVEL.md` | aplicação 17/17 e reexecução = 0 |
 
 Homologação (`ba7a968`→`f29875a`): migration 35 aplicada; `worker-tick` v8 (heartbeat ok); app com CSP.
 Regressão: web/worker `tsc`, lint, domínio 153, conectores 79, banco 243, worker 153 (+5 pulados), retry-reopen 11,

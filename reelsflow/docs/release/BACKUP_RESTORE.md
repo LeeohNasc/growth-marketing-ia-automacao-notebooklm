@@ -1,4 +1,14 @@
-# CriaFlow — Backup, restauração verificada e recuperação
+# Zellon AI — Backup, restauração verificada e recuperação
+
+> **Situação em 12/12/2026 (sprint final).**
+> - O procedimento foi comprovado de novo em pilha local descartável: 82 tabelas idênticas, banco e arquivos íntegros. Evidência: `evidencias/BACKUP_ROLLBACK_2026-12-12.md` §2.
+> - O rollback 35→19→35 resultou em catálogo idêntico (mesma evidência, §1). `scripts/release/apply-pending.sh` aplicou as 17 migrations, recusou o projeto errado (código 2) e, rodado de novo, aplicou 0 (`TEST_RESULTS.md` §3).
+> - **Backup da PRODUÇÃO: NÃO executado.** Exige a senha do banco e a chave service_role da produção, que só você tem. Comando: `bash scripts/backup/run-production-backup.sh` na sua máquina, e me enviar só o `.evidencia.txt`.
+> - Produção no plano **Free** do Supabase. A existência de backup automático diário não foi confirmada: confira em *Database → Backups*.
+> - Inventário da produção (leitura, 12/12): 19 MB de banco, 172 MB em 57 objetos de Storage, 3 usuários e 2 workspaces. O backup completo leva poucos minutos.
+>
+> **Critério do GO:** `.evidencia.txt` da produção com "restauração isolada COMPROVADA (banco + arquivos)". Sem isso, NO-GO.
+
 
 Data: 06/12/2026 · Scripts: `scripts/backup/backup-restore-verify.sh` + `scripts/backup/storage-files.mjs`
 
