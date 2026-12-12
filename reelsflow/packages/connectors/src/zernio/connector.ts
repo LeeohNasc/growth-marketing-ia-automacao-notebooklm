@@ -2,7 +2,7 @@ import { ConnectorError, type CheckpointIO, type PublishConnector, type PublishI
 import { ZernioApiError, zernioId, type ZernioClient, type ZernioPlatform, type ZernioPost, type ZernioPostTarget } from "./client";
 
 /**
- * Publicação pela Zernio (POST /v1/posts com publishNow). O ReelsFlow continua dono do calendário:
+ * Publicação pela Zernio (POST /v1/posts com publishNow). O Zellon AI continua dono do calendário:
  * no horário, o worker pede a publicação imediata; a Zernio publica na rede e devolve o resultado.
  *
  * Garantias contra duplicação:
@@ -227,9 +227,9 @@ export function classifyZernioError(e: unknown, sideEffect: boolean): ConnectorE
   if (e.status === 409 && e.code === "duplicate_content") {
     return new ConnectorError("permanent", "Este vídeo com a mesma legenda já foi enviado a esta conta nas últimas 24 h. Nada foi publicado de novo.", opts);
   }
-  // Chave da Zernio inválida/revogada: problema de configuração do ReelsFlow, NÃO da conta do usuário.
+  // Chave da Zernio inválida/revogada: problema de configuração do Zellon AI, NÃO da conta do usuário.
   if (e.status === 401) return new ConnectorError("transient", "Chave da Zernio inválida ou ausente no servidor.", { ...opts, code: "zernio_api_key", retryAfterSeconds: 900 });
-  // Plano/pagamento da Zernio: problema da conta do ReelsFlow na Zernio, não da publicação (espera sem gastar tentativa).
+  // Plano/pagamento da Zernio: problema da conta do Zellon AI na Zernio, não da publicação (espera sem gastar tentativa).
   if (e.status === 402) return new ConnectorError("transient", "A Zernio exige pagamento para esta operação (limite do plano).", { ...opts, code: "zernio_payment_required", retryAfterSeconds: 3600 });
   if (e.status === 403 && /DISCONNECTED|disconnected/.test(`${e.code} ${e.message}`)) return new ConnectorError("auth", "Conta desconectada na Zernio. Reconecte a conta.", opts);
   if (e.status === 404) return new ConnectorError("auth", "Conta ou post não encontrado na Zernio.", opts);

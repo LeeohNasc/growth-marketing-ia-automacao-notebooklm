@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
 import { authTimeoutFetch, isAuthUnavailable } from "@/lib/supabase/auth-timeout";
+import { authCookieOptions } from "@/lib/supabase/cookie-options";
 
 const PROTECTED_PREFIXES = ["/w", "/onboarding", "/account", "/reset-password"];
 const GUEST_ONLY = ["/login", "/signup", "/forgot-password"];
@@ -22,6 +23,7 @@ export async function updateSession(request: NextRequest) {
 
   const supabase = createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
     global: { fetch: authTimeoutFetch() },
+    cookieOptions: authCookieOptions(env.NEXT_PUBLIC_SITE_URL),
     cookies: {
       getAll() {
         return request.cookies.getAll();

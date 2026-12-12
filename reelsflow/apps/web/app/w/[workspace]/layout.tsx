@@ -1,13 +1,21 @@
-import { AppNav } from "@/components/app-nav";
-import { AreaTabs } from "@/components/area-tabs";
+import { cookies } from "next/headers";
+import { can } from "@reelsflow/domain";
+import { AppSidebar, SIDEBAR_COOKIE } from "@/components/app-sidebar";
+import { CommandPalette } from "@/components/command-palette";
+import { GlobalActions } from "@/components/global-actions";
 import { Logo } from "@/components/logo";
 import { MobileNav } from "@/components/mobile-nav";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { MobileTabBar } from "@/components/mobile-tab-bar";
+import { ShellProvider } from "@/components/shell-context";
+import { TopBar } from "@/components/top-bar";
 import { Badge } from "@/components/ui/badge";
-import { UserMenu } from "@/components/user-menu";
-import { WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { getProfile, listMyWorkspaces, requireWorkspace } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
 
+/**
+ * Casca do redesign: barra lateral azul-marinho + barra superior fina (trilha, busca, avisos) + conteúdo claro.
+ * Abaixo de 1024 px, uma barra fina com menu, logo e ações, e a barra inferior (Início, Calendário, Criar, Biblioteca, Mais).
+ */
 export default async function WorkspaceLayout({
   children,
   params,
@@ -17,44 +25,52 @@ export default async function WorkspaceLayout({
 }) {
   const { workspace: slug } = await params;
   const { user, workspace, role } = await requireWorkspace(slug);
-  const [workspaces, profile] = await Promise.all([listMyWorkspaces(user.id), getProfile(user.id)]);
+  const supabase = await createClient();
+  const [workspaces, profile, jar, ent, unread, problems, accounts] = await Promise.all([
+    listMyWorkspaces(user.id),
+    getProfile(user.id),
+    cookies(),
+    supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
+    supabase.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).eq("user_id", user.id).is("read_at", null),
+    // Mesmos critérios do bloco "Precisa de atenção" do Início.
+    supabase.from("publication_jobs").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).in("status", ["failed_permanent", "needs_review", "uncertain"]),
+    supabase.from("social_accounts").select("status, paused").eq("workspace_id", workspace.id),
+  ]);
+  const accountsAttention = (accounts.data ?? []).filter((a) => a.status === "needs_reauth" || (a.paused && a.status !== "disconnected")).length;
   const current = { id: workspace.id, name: workspace.name, slug: workspace.slug, role };
+  const collapsed = jar.get(SIDEBAR_COOKIE)?.value === "collapsed";
+  const planName = ((ent.data as { plan_name?: string | null } | null)?.plan_name ?? null) || null;
+  const canCreate = can(role, "editContent");
+  const sidebar = { slug, current, workspaces, planName, canCreate, user: { name: profile?.display_name ?? "", email: user.email ?? "" } };
 
   return (
-    <div className="flex min-h-dvh">
-      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
-        Pular para o conteúdo
-      </a>
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex">
-        <div className="flex h-14 items-center px-6">
-          <Logo href={`/w/${slug}/overview`} />
-        </div>
-        <div className="px-3 pb-3">
-          <WorkspaceSwitcher current={current} workspaces={workspaces} />
-        </div>
-        <div className="flex-1 overflow-y-auto pb-6">
-          <AppNav slug={slug} />
-        </div>
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur sm:px-6">
-          <MobileNav slug={slug} />
-          <span className="truncate text-sm font-medium lg:hidden">{workspace.name}</span>
+    <ShellProvider value={{ slug, canCreate, unread: unread.count ?? 0, problems: problems.count ?? 0, accountsAttention }}>
+      <div className="flex min-h-dvh">
+        <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
+          Pular para o conteúdo
+        </a>
+        <AppSidebar {...sidebar} initialCollapsed={collapsed} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar workspaceName={workspace.name} className="hidden lg:flex" />
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:hidden">
+            <MobileNav {...sidebar} />
+            <Logo href={`/w/${slug}/overview`} className="text-base" />
+            <GlobalActions compact className="ml-auto gap-2" />
+          </header>
           {workspace.is_demo && (
-            <Badge variant="warning" title="Os dados deste workspace são demonstrativos">
-              Ambiente demonstrativo
-            </Badge>
+            <div className="px-4 pt-3 sm:px-6 lg:pl-7 lg:pr-4">
+              <Badge variant="warning" dot title="Os dados deste workspace são demonstrativos">
+                Demonstrativo
+              </Badge>
+            </div>
           )}
-          <div className="ml-auto flex items-center gap-1">
-            <ThemeToggle />
-            <UserMenu name={profile?.display_name ?? ""} email={user.email ?? ""} />
-          </div>
-        </header>
-        <main id="conteudo" className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <AreaTabs slug={slug} />
-          {children}
-        </main>
+          <main id="conteudo" className="flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pb-12 lg:pl-7 lg:pr-4 lg:pt-5">
+            {children}
+          </main>
+          <MobileTabBar {...sidebar} />
+          <CommandPalette slug={slug} />
+        </div>
       </div>
-    </div>
+    </ShellProvider>
   );
 }

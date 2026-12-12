@@ -27,7 +27,7 @@ export default async function AccountPage() {
         </div>
       </header>
       <main className="mx-auto grid w-full max-w-2xl gap-6 px-4 pb-16 pt-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Minha conta</h1>
+        <h1 className="text-page-title">Minha conta</h1>
         <Card>
           <CardHeader>
             <CardTitle>Perfil</CardTitle>
@@ -49,6 +49,15 @@ export default async function AccountPage() {
           </CardContent>
         </Card>
         <Card>
+          <CardHeader>
+            <CardTitle>Preferências</CardTitle>
+            <CardDescription>Tema da interface: claro, escuro ou o mesmo do sistema. A escolha fica salva neste navegador.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center gap-3 text-sm">
+            <ThemeToggle /> <span className="text-muted-foreground">Escolher tema</span>
+          </CardContent>
+        </Card>
+        <Card id="privacidade" className="scroll-mt-6">
           <CardHeader>
             <CardTitle>Exportar meus dados</CardTitle>
             <CardDescription>

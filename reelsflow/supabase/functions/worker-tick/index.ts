@@ -1,4 +1,4 @@
-// ReelsFlow · worker como Edge Function. Disparado a cada minuto pelo pg_cron (pg_net).
+// Zellon AI · worker como Edge Function. Disparado a cada minuto pelo pg_cron (pg_net).
 // Proteção: verify_jwt desligado + segredo compartilhado no cabeçalho x-worker-secret.
 // O segredo é gerado DENTRO do banco (Vault, nome "worker_tick_secret") e nunca sai dele:
 // o cron o lê de vault.decrypted_secrets e a função o lê pela própria conexão ao banco.

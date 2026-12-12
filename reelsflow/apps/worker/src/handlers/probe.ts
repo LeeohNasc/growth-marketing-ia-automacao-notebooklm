@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { ProbeError, evaluateCompatibility, evaluateImageCompatibility, parseFfprobe, thumbnailPathFor } from "@reelsflow/domain";
+import { ProbeError, evaluateAudioCompatibility, evaluateCompatibility, evaluateImageCompatibility, parseFfprobe, thumbnailPathFor } from "@reelsflow/domain";
+import { probeAudio } from "../media/audio";
 import { ffprobeJson, makeThumbnail } from "../ffmpeg";
 import { bufferReader, httpRangeReader, probeMp4 } from "../media/mp4";
 import { ImageProbeError, probeJpeg } from "../media/image";
@@ -45,6 +46,7 @@ export const handleProbe: Handler = async (job, deps, ctx) => {
 
   const remote = deps.probeMode === "remote";
   if (media.mime_type.startsWith("image/")) return probeImage(deps, media, remote, ctx, job.id);
+  if (media.mime_type.startsWith("audio/")) return probeAudioFile(deps, media, remote, ctx, job.id);
   const dir = remote ? null : await mkdtemp(path.join(deps.tmpDir, "rf-probe-"));
   try {
     const ext = path.extname(media.storage_path).slice(1);
@@ -150,6 +152,50 @@ async function probeImage(deps: Parameters<Handler>[1], media: MediaRow, remote:
     );
     await notifyBatchCompleted(deps, media);
     log.info("probe done (image)", { job_id: jobId, media_id: media.id, width: img.width, height: img.height });
+  } catch (err) {
+    if (ctx.isFinalAttempt) await markFailed(deps, media, "processing_error");
+    throw err;
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Áudio (MP3/M4A, música do Editor de vídeo): confere o tipo real e lê a duração, nos dois modos, com o
+ * mesmo leitor em JavaScript (a Edge Function não tem ffmpeg). Sem miniatura; nunca publicável.
+ */
+async function probeAudioFile(deps: Parameters<Handler>[1], media: MediaRow, remote: boolean, ctx: { isFinalAttempt: boolean }, jobId: string) {
+  const { db, storage, log } = deps;
+  let dir: string | null = null;
+  try {
+    let a;
+    try {
+      if (remote) {
+        const url = await storage.signedUrl(media.storage_path, 600);
+        if (!url) throw new Error("URL temporária do áudio indisponível");
+        a = await probeAudio(await httpRangeReader(url, deps.fetchImpl), media.mime_type);
+      } else {
+        dir = await mkdtemp(path.join(deps.tmpDir, "rf-probe-"));
+        const local = path.join(dir, "original" + path.extname(media.storage_path));
+        await storage.download(media.storage_path, local);
+        a = await probeAudio(bufferReader(new Uint8Array(await readFile(local))), media.mime_type);
+      }
+    } catch (err) {
+      if (!(err instanceof ProbeError)) throw err;
+      await markFailed(deps, media, "invalid_audio");
+      log.warn("probe invalid audio", { job_id: jobId, media_id: media.id });
+      return;
+    }
+    await db.query(
+      `update public.media_assets
+          set status = 'ready', failure_reason = null, duration_ms = $2, width = null, height = null, rotation = 0, fps = null,
+              video_codec = null, audio_codec = $3, has_audio = true, bitrate = $4, container = $5,
+              thumbnail_path = null, compatibility = $6, probed_at = now()
+        where id = $1 and status = 'processing'`,
+      [media.id, a.durationMs, a.audioCodec, a.bitrate, a.container, JSON.stringify(evaluateAudioCompatibility())],
+    );
+    await notifyBatchCompleted(deps, media);
+    log.info("probe done (audio)", { job_id: jobId, media_id: media.id, duration_ms: a.durationMs });
   } catch (err) {
     if (ctx.isFinalAttempt) await markFailed(deps, media, "processing_error");
     throw err;

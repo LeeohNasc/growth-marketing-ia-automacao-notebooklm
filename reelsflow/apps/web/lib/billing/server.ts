@@ -43,7 +43,7 @@ export function stripeClient(): Stripe {
   const secret = process.env.STRIPE_SECRET_KEY ?? "";
   if (!billingConfig().configured) throw new Error("Stripe não configurada.");
   client ??= new Stripe(secret, {
-    appInfo: { name: "CriaFlow" },
+    appInfo: { name: "Zellon AI" },
     maxNetworkRetries: 2,
     // Teste local ponta a ponta: Stripe simulada em localhost (só com chave de teste e host local).
     ...localStripeHost(secret),

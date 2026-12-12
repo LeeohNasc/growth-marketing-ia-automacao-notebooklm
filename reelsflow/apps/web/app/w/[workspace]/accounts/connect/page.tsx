@@ -19,8 +19,8 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
 
   if (error || !pending || pending.workspace_id !== workspace.id) {
     return (
-      <div className="mx-auto grid max-w-2xl gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Escolher contas</h1>
+      <div className="grid max-w-3xl gap-4">
+        <h1 className="text-page-title">Escolher contas</h1>
         <Alert variant="destructive">A sessão de conexão expirou ou é inválida. Inicie a conexão novamente.</Alert>
         <Link href={`/w/${slug}/accounts`} className="text-sm text-primary hover:underline">
           ← Contas Conectadas
@@ -30,9 +30,9 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   }
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
+    <div className="grid max-w-3xl gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Escolher contas</h1>
+        <h1 className="text-page-title">Escolher contas</h1>
         <p className="text-sm text-muted-foreground">
           Autorizado por {pending.user_name}. Selecione as Páginas do Facebook e contas profissionais do Instagram que este workspace poderá usar.
         </p>

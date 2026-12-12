@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { formatBytes } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -31,17 +32,17 @@ type Entitlements = {
 
 function Meter({ label, used, limit, format = (n: number) => n.toLocaleString("pt-BR") }: { label: string; used: number; limit: number; format?: (n: number) => string }) {
   const ratio = limit > 0 ? Math.min(1, used / limit) : 1;
-  const tone = ratio >= 1 ? "bg-destructive" : ratio >= 0.8 ? "bg-warning" : "bg-primary";
+  const tone = used > limit ? "bg-destructive" : ratio >= 0.8 ? "bg-warning" : "bg-chart-1";
   return (
     <div className="grid gap-1.5">
       <div className="flex flex-wrap justify-between gap-x-2 text-sm">
         <span>{label}</span>
         <span className="tabular-nums text-muted-foreground">
           {format(used)} de {format(limit)}
-          {used > limit ? <span className="ml-1 font-medium text-destructive">· acima do limite</span> : ratio >= 1 && <span className="ml-1 font-medium text-destructive">· limite atingido</span>}
+          {used > limit ? <span className="ml-1 font-medium text-destructive">· acima do limite</span> : ratio >= 1 && <span className="ml-1 font-medium text-warning">· limite atingido</span>}
         </span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-primary/15" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used}>
         <div className={cn("h-full rounded-full", tone)} style={{ width: `${ratio * 100}%` }} />
       </div>
     </div>
@@ -106,8 +107,8 @@ export default async function BillingPage({
   const included = e ? Object.entries(e.features).filter(([, on]) => on).map(([k]) => FEATURE_LABELS[k] ?? k) : [];
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Plano e faturamento</h1>
+    <div className="grid max-w-form gap-6">
+      <PageHeader title="Configurações" description="Plano, limites e faturamento deste workspace." />
 
       {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}
       {sp.checkout === "canceled" && <Alert>Pagamento cancelado. Nenhuma cobrança foi feita e o plano não mudou. Você pode tentar de novo quando quiser.</Alert>}

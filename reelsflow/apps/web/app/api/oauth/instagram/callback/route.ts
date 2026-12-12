@@ -12,7 +12,7 @@ import { SESSION_ENDED_PATH } from "@/lib/session";
 
 /**
  * Retorno do Instagram Login:
- * 1. sessão do ReelsFlow + state válido (no banco) ANTES de usar o code;
+ * 1. sessão do Zellon AI + state válido (no banco) ANTES de usar o code;
  * 2. code → token curto → token longo (60 dias), no servidor (App Secret nunca sai daqui);
  * 3. GET /me: ID da conta profissional, @, nome, foto; confere que o ID bate com o da troca;
  * 4. token cifrado (AES-256-GCM, contexto "instagram:<id>") e gravado com a conta.

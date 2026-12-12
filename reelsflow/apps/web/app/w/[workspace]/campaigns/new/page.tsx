@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { Temporal } from "temporal-polyfill";
 import { signPaths } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
@@ -20,6 +21,7 @@ export default async function NewCampaignPage({ params, searchParams }: { params
       .select("id, name, duration_ms, compatibility, thumbnail_path, created_at")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
+      .neq("kind", "audio") // áudio (MP3/M4A) é só música do Editor de vídeo; não se publica
       .is("deleted_at", null)
       .order("created_at", { ascending: true })
       .limit(1000),
@@ -32,11 +34,8 @@ export default async function NewCampaignPage({ params, searchParams }: { params
   const today = Temporal.Now.plainDateISO(workspace.default_timezone).toString();
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Nova campanha</h1>
-        <p className="text-sm text-muted-foreground">Mídias prontas (vídeos e cards) → contas e modelo → calendário gerado automaticamente → revisar → ativar.</p>
-      </div>
+    <div className="grid max-w-form gap-6">
+      <PageHeader title="Nova campanha" description="Nova campanha: mídias prontas → contas e modelo → calendário gerado automaticamente → revisar → ativar." />
       <CampaignWizard
         slug={slug}
         preselectedMedia={preselect && /^[0-9a-f-]{36}$/.test(preselect) ? [preselect] : []}

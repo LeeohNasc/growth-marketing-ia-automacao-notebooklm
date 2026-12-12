@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardRenderError } from "./export";
 
 /**
- * Envia o ARQUIVO FINAL renderizado pelo mesmo caminho de qualquer mídia do ReelsFlow:
+ * Envia o ARQUIVO FINAL renderizado pelo mesmo caminho de qualquer mídia do Zellon AI:
  * SHA-256 → begin_media_upload → upload → (miniatura do vídeo) → complete_media_upload
  * → attach_card_render. O card só fica "pronto" quando o worker analisar o arquivo
  * (tipo real, dimensões, codec, duração) — e só então pode ser agendado.

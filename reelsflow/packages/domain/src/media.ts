@@ -9,9 +9,14 @@ export const ACCEPTED_VIDEO_TYPES = {
   "video/quicktime": "mov",
 } as const;
 
-export type AcceptedMime = keyof typeof ACCEPTED_VIDEO_TYPES;
+/** Pôsteres e imagens: JPEG (o formato aceito pelo Instagram; a análise no servidor lê o cabeçalho). */
+export const ACCEPTED_IMAGE_TYPES = { "image/jpeg": "jpg" } as const;
+/** Limite do Instagram para imagens no feed. */
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-const EXT_TO_MIME: Record<string, AcceptedMime> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime" };
+export type AcceptedMime = keyof typeof ACCEPTED_VIDEO_TYPES | keyof typeof ACCEPTED_IMAGE_TYPES;
+
+const EXT_TO_MIME: Record<string, AcceptedMime> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
 /** Limite padrão por arquivo: 50 MB (limite por arquivo do plano Free do Supabase). */
 export const DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -25,11 +30,18 @@ export type FileCheck = { ok: true; mime: AcceptedMime } | { ok: false; reason: 
  * Validação prévia no navegador. Não substitui o ffprobe: um arquivo com
  * extensão correta pode não ser um vídeo válido (o worker detecta).
  */
-export function checkUploadFile(file: { name: string; size: number; type: string }, maxBytes = DEFAULT_MAX_UPLOAD_BYTES): FileCheck {
+export function checkUploadFile(
+  file: { name: string; size: number; type: string },
+  maxBytes = DEFAULT_MAX_UPLOAD_BYTES,
+  opts: { allowImages?: boolean } = {},
+): FileCheck {
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  const mime = (file.type in ACCEPTED_VIDEO_TYPES ? file.type : EXT_TO_MIME[ext]) as AcceptedMime | undefined;
-  if (!mime) return { ok: false, reason: "Formato não suportado. Use MP4 ou MOV." };
+  const known = file.type in ACCEPTED_VIDEO_TYPES || file.type in ACCEPTED_IMAGE_TYPES;
+  let mime = (known ? file.type : EXT_TO_MIME[ext]) as AcceptedMime | undefined;
+  if (mime === "image/jpeg" && !opts.allowImages) mime = undefined;
+  if (!mime) return { ok: false, reason: opts.allowImages ? "Formato não suportado. Use MP4, MOV ou JPEG." : "Formato não suportado. Use MP4 ou MOV." };
   if (file.size <= 0) return { ok: false, reason: "Arquivo vazio." };
+  if (mime === "image/jpeg" && file.size > Math.min(maxBytes, MAX_IMAGE_BYTES)) return { ok: false, reason: `Imagem maior que ${formatBytes(Math.min(maxBytes, MAX_IMAGE_BYTES))} (limite do Instagram).` };
   if (file.size > maxBytes) return { ok: false, reason: `Arquivo maior que o limite de ${formatBytes(maxBytes)}.` };
   if (file.name.length > 255) return { ok: false, reason: "Nome de arquivo muito longo." };
   return { ok: true, mime };
@@ -231,14 +243,29 @@ const SPECS: Record<Platform, Spec> = {
 
 export type CompatIssue = { level: "error" | "warning"; code: string; message: string };
 export type PlatformCompat = { status: "ok" | "warning" | "error"; verified?: boolean; issues: CompatIssue[] };
-export type Compatibility = { rulesVersion: string; kind?: "video" | "image"; platforms: Record<Platform, PlatformCompat> };
+export type Compatibility = { rulesVersion: string; kind?: "video" | "image" | "audio"; platforms: Record<Platform, PlatformCompat> };
+
+/** Áudio (MP3/M4A): serve só como música no Editor de vídeo; não é publicável em nenhuma rede. */
+export const AUDIO_RULES_VERSION = "2026-12-04-audio-v1";
+export function evaluateAudioCompatibility(): Compatibility {
+  const no = (label: string): PlatformCompat => ({
+    status: "error",
+    verified: true,
+    issues: [{ level: "error", code: "audio_only", message: `Arquivo só de áudio: não é publicado no ${label}. Use como música no Editor de vídeo.` }],
+  });
+  return {
+    rulesVersion: AUDIO_RULES_VERSION,
+    kind: "audio",
+    platforms: { instagram_reels: no("Instagram"), facebook_reels: no("Facebook"), tiktok: no("TikTok"), youtube_shorts: no("YouTube") },
+  };
+}
 
 /**
  * Imagem (ex.: Card Editorial renderizado). Mesmas chaves por rede da compatibilidade de vídeo
  * para a interface e o agendamento funcionarem sem casos especiais:
  *  - instagram_reels → publicação no FEED do Instagram (via Zernio): JPEG, proporção 4:5 a 1,91:1;
  *  - facebook_reels  → foto na Página (via Zernio);
- *  - tiktok / youtube_shorts → o ReelsFlow não publica imagens nessas redes.
+ *  - tiktok / youtube_shorts → o Zellon AI não publica imagens nessas redes.
  */
 export const IMAGE_RULES_VERSION = "2026-11-21-image-v1";
 export function evaluateImageCompatibility(img: { width: number; height: number; format: string }, sizeBytes?: number): Compatibility {
@@ -251,7 +278,7 @@ export function evaluateImageCompatibility(img: { width: number; height: number;
   if (sizeBytes && sizeBytes > 8 * MB_) ig.push({ level: "error", code: "too_large", message: "Imagem acima de 8 MB." });
   ig.push({ level: "warning", code: "feed_post", message: "Imagem: publicada no feed (não como Reel), somente por contas conectadas via Zernio." });
   const fb: CompatIssue[] = [{ level: "warning", code: "feed_post", message: "Imagem: publicada como foto na Página, somente via Zernio." }];
-  const no = (label: string): PlatformCompat => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O ReelsFlow não publica imagens no ${label}.` }] });
+  const no = (label: string): PlatformCompat => ({ status: "error", verified: true, issues: [{ level: "error", code: "image_unsupported", message: `O Zellon AI não publica imagens no ${label}.` }] });
   const st = (issues: CompatIssue[]): PlatformCompat["status"] => (issues.some((i) => i.level === "error") ? "error" : issues.length ? "warning" : "ok");
   return {
     rulesVersion: IMAGE_RULES_VERSION,

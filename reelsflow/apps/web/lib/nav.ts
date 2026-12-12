@@ -1,74 +1,132 @@
-import { CalendarDays, ChartColumn, House, Settings, SquarePen, type LucideIcon } from "lucide-react";
+import {
+  CalendarDays,
+  ChartNoAxesColumn,
+  Clapperboard,
+  FolderClosed,
+  House,
+  ListChecks,
+  Megaphone,
+  Rocket,
+  Settings,
+  Share2,
+  type LucideIcon,
+} from "lucide-react";
 
 /** Uma tela existente dentro de uma área. `path` é relativo a /w/<slug>/ (ex.: "campaigns/new"). */
 export type NavSection = { path: string; label: string };
 
-/** Uma das cinco áreas do menu principal. A primeira seção é para onde o item do menu leva. */
+/** Uma área do menu principal. A primeira seção é para onde o item do menu leva. */
 export type NavItem = {
   key: string;
   label: string;
   icon: LucideIcon;
   description: string;
   sections: NavSection[];
+  /**
+   * "main" = as 6 áreas de trabalho; "workspace" = administração (fim da barra lateral);
+   * "create" = telas de criação, abertas pelo botão Criar (não aparecem como item do menu, mas têm abas e título).
+   */
+  group: "main" | "workspace" | "create";
+  /** Atalho sempre visível logo abaixo do item (ex.: Campanhas dentro de Calendário), para não esconder telas usadas com frequência. */
+  shortcut?: { path: string; label: string; icon: LucideIcon };
 };
 
 /**
- * Menu principal: 5 áreas. Todas as telas antigas continuam existindo nos mesmos endereços e aparecem
- * como abas dentro da área em que se encaixam (links salvos continuam funcionando).
+ * Redesign aprovado (docs/design/REDESIGN.md): 6 áreas de trabalho + 2 de workspace + botão Criar. Todas as telas
+ * continuam nos mesmos endereços (links salvos funcionam); telas relacionadas aparecem como abas dentro da área.
  */
 export const NAV_ITEMS: NavItem[] = [
   {
     key: "overview",
     label: "Início",
     icon: House,
-    description: "Próximas publicações, o que já saiu e o que precisa da sua atenção.",
+    description: "O que precisa da sua ação, próximas publicações e resultados.",
+    group: "main",
     sections: [
       { path: "overview", label: "Resumo" },
       { path: "notifications", label: "Avisos" },
     ],
   },
   {
-    key: "create",
-    label: "Criar",
-    icon: SquarePen,
-    description: "Vídeos, Card Editorial e novas campanhas.",
-    sections: [
-      { path: "create/quick", label: "Publicação rápida" },
-      { path: "create", label: "Card Editorial" },
-      { path: "library", label: "Biblioteca" },
-      { path: "campaigns/new", label: "Campanha" },
-    ],
-  },
-  {
     key: "calendar",
     label: "Calendário",
     icon: CalendarDays,
-    description: "Tudo o que está agendado, saindo agora ou já publicado.",
+    description: "Planeje, aprove e acompanhe tudo o que vai ao ar.",
+    group: "main",
     sections: [
       { path: "calendar", label: "Calendário" },
-      { path: "queue", label: "Lista" },
+      { path: "calendar/feed", label: "Prévia do feed" },
+      { path: "campaigns", label: "Campanhas e lotes" },
+    ],
+    shortcut: { path: "campaigns", label: "Campanhas", icon: Megaphone },
+  },
+  {
+    key: "queue",
+    label: "Publicações",
+    icon: ListChecks,
+    description: "Tudo o que foi, está indo ou vai ao ar: pendentes, em andamento, publicadas e com falha.",
+    group: "main",
+    sections: [
+      { path: "queue", label: "Fila" },
       { path: "history", label: "Publicadas" },
-      { path: "campaigns", label: "Campanhas" },
+    ],
+  },
+  {
+    key: "library",
+    label: "Biblioteca",
+    icon: FolderClosed,
+    description: "Seus vídeos, imagens e áudios, coleções e envios.",
+    group: "main",
+    sections: [{ path: "library", label: "Biblioteca" }],
+  },
+  {
+    key: "studio",
+    label: "Studio",
+    icon: Clapperboard,
+    description: "Editor de vídeo, Card Editorial, Tela Dividida e modelos de publicação.",
+    group: "main",
+    sections: [
+      { path: "create", label: "Projetos" },
+      { path: "templates", label: "Modelos de publicação" },
     ],
   },
   {
     key: "analytics",
     label: "Resultados",
-    icon: ChartColumn,
-    description: "Como as publicações estão indo.",
+    icon: ChartNoAxesColumn,
+    description: "Resultados reais das publicações e dos conteúdos nas redes.",
+    group: "main",
     sections: [{ path: "analytics", label: "Resultados" }],
+  },
+  {
+    key: "accounts",
+    label: "Contas conectadas",
+    icon: Share2,
+    description: "Redes sociais conectadas ao workspace.",
+    group: "workspace",
+    sections: [{ path: "accounts", label: "Contas" }],
   },
   {
     key: "settings",
     label: "Configurações",
     icon: Settings,
-    description: "Contas, padrões de publicação, automações, equipe e assinatura.",
+    description: "Workspace, equipe, automações, plano e privacidade.",
+    group: "workspace",
     sections: [
       { path: "settings", label: "Geral" },
-      { path: "accounts", label: "Contas" },
-      { path: "templates", label: "Padrões de publicação" },
       { path: "automations", label: "Automações" },
       { path: "billing", label: "Plano e faturamento" },
+    ],
+  },
+  {
+    key: "create",
+    label: "Criar",
+    icon: Rocket,
+    description: "Publicação rápida ou planejamento em lote.",
+    group: "create",
+    sections: [
+      { path: "create/quick", label: "Publicação rápida" },
+      { path: "create/batch", label: "Planejar em lote" },
     ],
   },
 ];

@@ -7,6 +7,10 @@ import { layoutFor } from "../lib/editorial/draw";
 import { loadImageDrawable, renderCardImage, renderCardVideo, CardRenderError, type CardRenderInput } from "../lib/editorial/export";
 import { ensureCardFonts } from "../lib/editorial/fonts";
 import { renderPreview } from "../lib/editorial/preview";
+import { normalizeSplit } from "@reelsflow/domain";
+import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
+import { normalizeStudio } from "@reelsflow/domain";
+import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -39,6 +43,63 @@ async function pixels(data: string, type: string) {
 const errInfo = (e: unknown) => (e instanceof CardRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) });
 
 const api = {
+  /** Tela Dividida: renderiza com o renderizador REAL e devolve o MP4 (base64) + resumo. */
+  async split(raw: unknown, topUrl: string, bottomUrl: string) {
+    try {
+      const [top, bottom] = await Promise.all([fetchBlob(topUrl), fetchBlob(bottomUrl)]);
+      const t0 = performance.now();
+      const r = await renderSplitVideo(normalizeSplit(raw), { top, bottom });
+      return { data: await b64(r.blob), thumb: r.thumbnail ? await b64(r.thumbnail) : null, durationS: r.durationS, hasAudio: r.hasAudio, audioPath: r.audioPath, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+  async splitProbe(url: string) {
+    try {
+      return await probeSplitSource(await fetchBlob(url));
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+  canMixAudio: () => canMixAudio(),
+  /** Studio (vários clipes + música): `urls` mapeia mediaId → fixture. */
+  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> = {}) {
+    try {
+      const blobs: Record<string, Blob> = {};
+      for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      const t0 = performance.now();
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, opts);
+      return { data: await b64(r.blob), durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+
+  /**
+   * Homologação (vídeos longos): renderiza, mede o pico de heap JS (performance.memory, com
+   * --enable-precise-memory-info) e envia o MP4 ao servidor de teste (PUT), sem passar o arquivo
+   * inteiro em base64 pelo protocolo do Playwright.
+   */
+  async studioToServer(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality">, name: string) {
+    const mem = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
+    let peak = mem();
+    const timer = setInterval(() => (peak = Math.max(peak, mem())), 250);
+    try {
+      const blobs: Record<string, Blob> = {};
+      for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      const t0 = performance.now();
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, opts);
+      const ms = Math.round(performance.now() - t0);
+      peak = Math.max(peak, mem());
+      await fetch(`/upload/${name}`, { method: "PUT", body: r.blob });
+      return { ms, bytes: r.blob.size, durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, peakHeap: peak };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    } finally {
+      clearInterval(timer);
+    }
+  },
+
   async layout(cfg: Cfg) {
     await ensureCardFonts();
     const ctx = new OffscreenCanvas(10, 10).getContext("2d")!;

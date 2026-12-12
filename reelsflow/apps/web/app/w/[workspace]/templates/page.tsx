@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { FileStack, Plus } from "lucide-react";
 import { MODE_LABELS, ORDER_LABELS, WEEKDAY_LABELS, can, type OrderStrategy } from "@reelsflow/domain";
@@ -8,7 +9,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { DeleteTemplateButton } from "./delete-button";
 
-export const metadata: Metadata = { title: "Padrões de publicação" };
+export const metadata: Metadata = { title: "Modelos de publicação" };
 
 export default async function TemplatesPage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace: slug } = await params;
@@ -18,20 +19,20 @@ export default async function TemplatesPage({ params }: { params: Promise<{ work
   const canEdit = can(role, "editContent");
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Padrões de publicação</h1>
-          <p className="text-sm text-muted-foreground">Configure uma vez e reutilize em várias campanhas.</p>
-        </div>
-        {canEdit && (
-          <Button asChild>
-            <Link href={`/w/${slug}/templates/new`}>
-              <Plus /> Novo modelo
-            </Link>
-          </Button>
-        )}
-      </div>
+    <div className="grid max-w-list gap-6">
+      <PageHeader
+        title="Studio"
+        description="Modelos de publicação: configure uma vez e reutilize em várias campanhas."
+        actions={
+          canEdit && (
+            <Button asChild size="lg" variant="outline" className="rounded-xl">
+              <Link href={`/w/${slug}/templates/new`}>
+                <Plus /> Novo modelo
+              </Link>
+            </Button>
+          )
+        }
+      />
       {(templates?.length ?? 0) === 0 ? (
         <div className="grid place-items-center gap-2 rounded-xl border border-dashed py-14 text-center">
           <FileStack className="size-8 text-muted-foreground" aria-hidden />

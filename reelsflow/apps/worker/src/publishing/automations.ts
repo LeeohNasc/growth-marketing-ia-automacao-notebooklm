@@ -148,6 +148,25 @@ export async function lowContentAlerts(db: Db, now = new Date()): Promise<number
 }
 
 /**
+ * Conclui a campanha se ainda não houver pendências e devolve o resumo (ou null). Usa app.complete_campaign_if_done
+ * (migration 34), que trava a campanha antes de conferir: sem ela, uma retentativa entre a escolha e a conclusão
+ * deixava a publicação presa em "Agendada". Se a migration ainda não foi aplicada, volta ao caminho anterior.
+ */
+async function completeIfDone(db: Db, id: string, now: Date): Promise<Record<string, number> | null> {
+  try {
+    const { rows } = await db.query<{ s: Record<string, number> | null }>("select app.complete_campaign_if_done($1, $2::timestamptz) as s", [id, now.toISOString()]);
+    return rows[0]?.s ?? null;
+  } catch (e) {
+    if ((e as { code?: string }).code !== "42883") throw e;
+  }
+  const summary = (
+    await db.query<{ status: string; n: number }>("select status::text, count(*)::int as n from public.publication_jobs where campaign_id = $1 group by status", [id])
+  ).rows.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: r.n }), {});
+  const r = await db.query("update public.campaigns set status = 'completed', completed_at = now(), summary = $2 where id = $1 and status = 'active'", [id, JSON.stringify(summary)]);
+  return r.rowCount === 1 ? summary : null;
+}
+
+/**
  * Regra 4 — conclui campanhas sem publicações pendentes e gera resumo.
  * Campanhas alimentadas por coleção sem data final continuam ativas (aguardam vídeos).
  */
@@ -163,11 +182,8 @@ export async function completeCampaigns(db: Db, now = new Date()): Promise<numbe
   let done = 0;
   for (const c of rows) {
     if (!(await getRule(db, c.workspace_id, "complete_campaign")).enabled) continue;
-    const summary = (
-      await db.query<{ status: string; n: number }>("select status::text, count(*)::int as n from public.publication_jobs where campaign_id = $1 group by status", [c.id])
-    ).rows.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: r.n }), {});
-    const r = await db.query("update public.campaigns set status = 'completed', completed_at = now(), summary = $2 where id = $1 and status = 'active'", [c.id, JSON.stringify(summary)]);
-    if (r.rowCount !== 1) continue;
+    const summary = await completeIfDone(db, c.id, now);
+    if (!summary) continue;
     await recordRun(db, { workspaceId: c.workspace_id, rule: "complete_campaign", subjectType: "campaign", subjectId: c.id, outcome: "completed", details: summary });
     await notify(db, c.workspace_id, [c.created_by], "campaign.completed", { campaign_id: c.id, campaign: c.name, summary });
     done++;

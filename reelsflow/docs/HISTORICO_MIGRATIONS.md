@@ -61,3 +61,9 @@ select json_agg(json_build_object('version', version, 'name', name, 'digest', md
 ## Trava de regressão
 `scripts/migration-history.test.mjs` (roda em `pnpm test`): falha se alguém editar no repositório uma migration já
 aplicada em produção (testado: uma linha acrescentada à 10 → falha).
+
+## Atualização 12/12/2026 (fonte única da contagem)
+Produção (leitura `list_migrations`): as mesmas 13 da tabela acima (1–11, 15, 17). **Pendentes: 19–35 = 17 migrations** (a 35 entrou em 12/12, sprint final).
+Não existe migration 18 nesta linha do repositório. Rollback de cada uma em `docs/rollback/` e prova da cadeia em
+`scripts/release/rollback-chain.sh` (ver `docs/ZELLON_RELEASE_14_DEZ.md` §11.4). Documentos anteriores que falam em
+"18–34 (17)" estão errados; os que falam em "19–27" ou "19–33" eram retratos de datas anteriores.

@@ -161,7 +161,7 @@ describe("ZernioConnector — erros HTTP e duplicação", () => {
     expect(err).toMatchObject({ errorClass: "transient", retryAfterSeconds: 5 });
   });
 
-  it("401 (chave do ReelsFlow inválida) espera sem culpar a conta; 429 respeita Retry-After; 400 é definitivo", async () => {
+  it("401 (chave do Zellon AI inválida) espera sem culpar a conta; 429 respeita Retry-After; 400 é definitivo", async () => {
     expect(await conn(withCreate({ status: 401, body: { error: "bad key", type: "authentication_error" } }).client).publish(input(), sink().io).catch((e) => e)).toMatchObject({
       errorClass: "transient",
       code: "zernio_api_key",

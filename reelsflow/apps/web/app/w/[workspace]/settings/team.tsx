@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { changeRoleAction, inviteAction, removeMemberAction, revokeInvitationAction } from "./team-actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Member = { userId: string; name: string; role: WorkspaceRole; isMe: boolean };
 type Invite = { id: string; email: string; role: WorkspaceRole; expiresAt: string };
@@ -15,6 +16,7 @@ type Invite = { id: string; email: string; role: WorkspaceRole; expiresAt: strin
 export function Team({ slug, myRole, members, invites, seats }: { slug: string; myRole: WorkspaceRole; members: Member[]; invites: Invite[]; seats: { used: number; limit: number } }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const ask = useConfirm();
   const [msg, setMsg] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkspaceRole>("editor");
@@ -50,7 +52,7 @@ export function Team({ slug, myRole, members, invites, seats }: { slug: string; 
                     </option>
                   ))}
                 </NativeSelect>
-                <Button size="sm" variant="ghost" className="text-destructive" disabled={pending} onClick={() => window.confirm(`Remover ${m.name || "este membro"} do workspace?`) && run(() => removeMemberAction(slug, m.userId))}>
+                <Button size="sm" variant="ghost" className="text-destructive" disabled={pending} onClick={async () => (await ask({ title: `Remover ${m.name || "este membro"} do workspace?`, description: "A pessoa perde o acesso imediatamente.", confirmLabel: "Remover", destructive: true })) && run(() => removeMemberAction(slug, m.userId))}>
                   Remover
                 </Button>
               </>

@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// CSP sem 'unsafe-eval': o zod v4 testa `new Function` (JIT) e o navegador registra uma violação por página.
+// Sem JIT a validação é a mesma, só não compilada.
+z.config({ jitless: true });
+
 /**
  * Variáveis públicas. Cada `process.env.NEXT_PUBLIC_*` precisa ser referenciada
  * literalmente para que o Next.js as embuta no bundle do cliente.

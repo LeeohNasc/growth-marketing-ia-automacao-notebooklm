@@ -56,7 +56,7 @@ function meter(p) {
     await p.goto(`${SITE}/w/${B.slug}/overview`); await p.locator("main h1", { hasText: "Início" }).waitFor();
     m.screens.clear(); m.t0 = Date.now();
     const date = inDays(3), time = "10:17";
-    await act(() => p.getByRole("link", { name: "Criar publicação" }).click()); await p.locator("main h1", { hasText: "Publicação rápida" }).waitFor();
+    await act(() => p.locator("aside").getByRole("button", { name: /Criar/ }).click().then(() => p.getByRole("menuitem", { name: "Publicação rápida" }).click())); await p.locator("main h1", { hasText: "Publicação rápida" }).waitFor();
     await act(() => p.getByLabel("Buscar vídeo na Biblioteca").fill(`sintetico ${V1}`));
     await act(() => p.getByRole("radio", { name: new RegExp(`Video sintetico ${V1}`) }).check());
     await act(() => p.getByLabel("Legenda", { exact: true }).fill("Teste rápido #memes #Humor"));
@@ -116,8 +116,8 @@ function meter(p) {
     await p.goto(`${SITE}/w/${B.slug}/overview`); await p.locator("main h1", { hasText: "Início" }).waitFor();
     m.screens.clear(); m.t0 = Date.now();
     const date = inDays(5), time = "12:41";
-    await act(() => p.locator("aside").getByRole("link", { name: "Criar", exact: true }).click());
-    await act(() => p.locator("main nav").getByRole("link", { name: "Campanha", exact: true }).click()); await p.locator("main h1", { hasText: "Nova campanha" }).waitFor();
+    await act(() => p.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Campanhas", exact: true }).click());
+    await act(() => p.locator("main nav").getByRole("link", { name: "Nova campanha", exact: true }).click()); await p.locator("main h1", { hasText: "Nova campanha" }).waitFor();
     await act(() => p.getByPlaceholder("Buscar vídeos prontos").fill(`sintetico ${V4}`));
     await act(() => p.locator("label", { hasText: `Video sintetico ${V4}` }).locator('input[type="checkbox"]').check());
     await act(() => p.getByLabel("Nome da campanha").fill("Campanha de 1 vídeo"));

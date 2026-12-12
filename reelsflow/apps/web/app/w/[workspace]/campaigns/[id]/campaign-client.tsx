@@ -19,6 +19,7 @@ import {
   updateCampaignSettingsAction,
   updateTargetAction,
 } from "../actions";
+import { useConfirm } from "@/components/ui/confirm";
 
 type Res = { ok: boolean; message?: string };
 
@@ -44,13 +45,14 @@ function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
   );
 }
 
-export function CampaignActions({ slug, id, status, canEdit }: { slug: string; id: string; status: CampaignRow["status"]; canEdit: boolean }) {
+export function CampaignActions({ slug, id, status, canEdit, canSchedule = true }: { slug: string; id: string; status: CampaignRow["status"]; canEdit: boolean; canSchedule?: boolean }) {
   const { pending, msg, run } = useAction();
+  const ask = useConfirm();
   if (!canEdit) return null;
   return (
     <div className="grid justify-items-end gap-2">
       <div className="flex flex-wrap gap-2">
-        {status === "draft" && (
+        {status === "draft" && canSchedule && (
           <Button disabled={pending} onClick={() => run(() => campaignStatusAction(slug, id, "activate"), "Campanha ativada. As publicações seguirão o calendário.")}>
             <Play /> Ativar automação
           </Button>
@@ -60,12 +62,12 @@ export function CampaignActions({ slug, id, status, canEdit }: { slug: string; i
             <Pause /> Pausar
           </Button>
         )}
-        {status === "paused" && (
+        {status === "paused" && canSchedule && (
           <Button disabled={pending} onClick={() => run(() => campaignStatusAction(slug, id, "resume"), "Campanha retomada. Publicações vencidas durante a pausa vão para revisão.")}>
             <Play /> Retomar
           </Button>
         )}
-        {["draft", "active", "paused"].includes(status) && (
+        {(status === "draft" || (canSchedule && ["active", "paused"].includes(status))) && (
           <Button variant="outline" disabled={pending} onClick={() => run(() => replanAction(slug, id))}>
             <RefreshCw /> Recalcular calendário
           </Button>
@@ -74,8 +76,8 @@ export function CampaignActions({ slug, id, status, canEdit }: { slug: string; i
           <Button
             variant="ghost"
             disabled={pending}
-            onClick={() =>
-              window.confirm("Arquivar a campanha? Publicações futuras serão canceladas; o histórico é mantido.") &&
+            onClick={async () =>
+              (await ask({ title: "Arquivar a campanha?", description: "Publicações futuras serão canceladas; o histórico é mantido.", confirmLabel: "Arquivar", destructive: true })) &&
               run(() => campaignStatusAction(slug, id, "archive"), "Campanha arquivada.")
             }
           >
@@ -83,6 +85,9 @@ export function CampaignActions({ slug, id, status, canEdit }: { slug: string; i
           </Button>
         )}
       </div>
+      {!canSchedule && (status === "draft" || status === "paused") && (
+        <p className="text-sm text-muted-foreground">Seu papel planeja; um administrador aprova e agenda.</p>
+      )}
       <Msg msg={msg} />
     </div>
   );
@@ -215,6 +220,7 @@ type Item = { cmId: string; name: string; thumbUrl: string | null; status: strin
 
 export function ItemsList({ slug, campaignId, items, manual, canEdit }: { slug: string; campaignId: string; items: Item[]; manual: boolean; canEdit: boolean }) {
   const { pending, msg, run } = useAction();
+  const ask = useConfirm();
   return (
     <div className="grid gap-2">
       <Msg msg={msg} />
@@ -250,7 +256,7 @@ export function ItemsList({ slug, campaignId, items, manual, canEdit }: { slug: 
                   className="size-7"
                   aria-label={`Remover ${it.name} da campanha`}
                   disabled={pending}
-                  onClick={() => window.confirm(`Remover "${it.name}" da campanha? Publicações futuras dele serão canceladas.`) && run(() => removeCampaignMediaAction(slug, campaignId, [it.cmId]))}
+                  onClick={async () => (await ask({ title: `Remover “${it.name}” da campanha?`, description: "Publicações futuras dele serão canceladas.", confirmLabel: "Remover", destructive: true })) && run(() => removeCampaignMediaAction(slug, campaignId, [it.cmId]))}
                 >
                   <Trash2 />
                 </Button>

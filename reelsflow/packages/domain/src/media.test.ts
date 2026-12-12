@@ -18,6 +18,14 @@ import {
 const MB = 1024 * 1024;
 
 describe("checkUploadFile", () => {
+  it("JPEG só quando permitido, até 8 MB (limite do Instagram)", () => {
+    expect(checkUploadFile({ name: "p.jpg", size: MB, type: "image/jpeg" }).ok).toBe(false);
+    expect(checkUploadFile({ name: "p.jpg", size: MB, type: "image/jpeg" }, undefined, { allowImages: true })).toEqual({ ok: true, mime: "image/jpeg" });
+    expect(checkUploadFile({ name: "P.JPEG", size: MB, type: "" }, undefined, { allowImages: true })).toEqual({ ok: true, mime: "image/jpeg" });
+    expect(checkUploadFile({ name: "p.jpg", size: 9 * MB, type: "image/jpeg" }, undefined, { allowImages: true }).ok).toBe(false);
+    expect(checkUploadFile({ name: "p.png", size: MB, type: "image/png" }, undefined, { allowImages: true }).ok).toBe(false);
+  });
+
   it("aceita MP4/MOV pelo MIME ou pela extensão; WebM não", () => {
     expect(checkUploadFile({ name: "a.mp4", size: MB, type: "video/mp4" })).toEqual({ ok: true, mime: "video/mp4" });
     expect(checkUploadFile({ name: "a.MOV", size: MB, type: "" })).toEqual({ ok: true, mime: "video/quicktime" });

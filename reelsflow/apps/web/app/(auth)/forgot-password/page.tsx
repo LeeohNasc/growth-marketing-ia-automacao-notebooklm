@@ -8,7 +8,7 @@ export default function ForgotPasswordPage() {
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Recuperar senha</h1>
+        <h1 className="text-page-title">Recuperar senha</h1>
         <p className="text-sm text-muted-foreground">Enviaremos um link para você definir uma nova senha.</p>
       </div>
       <ForgotForm />
