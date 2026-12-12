@@ -121,6 +121,18 @@ type ReadOnly<R> = { Row: R; Insert: never; Update: never; Relationships: [] };
 export type Database = {
   public: {
     Tables: {
+      // migration 36 (IA)
+      ai_workspace_settings: {
+        Row: { workspace_id: string; enabled: boolean; default_language: "pt-BR" | "en" | "es"; brand_voice: string | null; daily_requests_cap: number | null; monthly_requests_cap: number | null; updated_at: string };
+        Insert: { workspace_id: string; enabled?: boolean; default_language?: "pt-BR" | "en" | "es"; brand_voice?: string | null };
+        Update: { enabled?: boolean; default_language?: "pt-BR" | "en" | "es"; brand_voice?: string | null };
+        Relationships: [];
+      };
+      ai_requests: ReadOnly<{
+        id: string; workspace_id: string; user_id: string; feature: string; tier: "fast" | "smart"; model: string | null;
+        status: "running" | "ok" | "error" | "timeout"; input_tokens: number | null; output_tokens: number | null;
+        est_cost_micros: number; cost_micros: number; latency_ms: number | null; error_code: string | null; created_at: string; finished_at: string | null;
+      }>;
       profiles: {
         Row: { id: string; display_name: string; locale: string; default_timezone: string; updated_at: string } & Timestamps;
         Insert: never;
@@ -326,6 +338,17 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      // migration 36 (IA)
+      ai_begin: { Args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number }; Returns: Json };
+      ai_finish: {
+        Args: { p_id: string; p_token: string; p_status: "ok" | "error" | "timeout"; p_model: string; p_input_tokens: number; p_output_tokens: number; p_cost_micros: number; p_latency_ms: number; p_error_code: string | null };
+        Returns: string;
+      };
+      ai_usage_summary: { Args: { p_workspace: string }; Returns: Json };
+      ai_posting_stats: {
+        Args: { p_workspace: string; p_timezone?: string };
+        Returns: { platform: string; weekday: number; hour: number; posts: number; avg_engagement_rate: number | null }[];
+      };
       set_card_render_state: { Args: { p_card: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
       attach_card_render: { Args: { p_card: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_editorial_card: { Args: { p_card: string }; Returns: string };

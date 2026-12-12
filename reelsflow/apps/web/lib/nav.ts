@@ -9,6 +9,7 @@ import {
   Rocket,
   Settings,
   Share2,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,7 +24,7 @@ export type NavItem = {
   description: string;
   sections: NavSection[];
   /**
-   * "main" = as 6 áreas de trabalho; "workspace" = administração (fim da barra lateral);
+   * "main" = as 7 áreas de trabalho (inclui IA); "workspace" = administração (fim da barra lateral);
    * "create" = telas de criação, abertas pelo botão Criar (não aparecem como item do menu, mas têm abas e título).
    */
   group: "main" | "workspace" | "create";
@@ -32,7 +33,7 @@ export type NavItem = {
 };
 
 /**
- * Redesign aprovado (docs/design/REDESIGN.md): 6 áreas de trabalho + 2 de workspace + botão Criar. Todas as telas
+ * Redesign aprovado (docs/design/REDESIGN.md): 7 áreas de trabalho (IA desde 13/12) + 2 de workspace + botão Criar. Todas as telas
  * continuam nos mesmos endereços (links salvos funcionam); telas relacionadas aparecem como abas dentro da área.
  */
 export const NAV_ITEMS: NavItem[] = [
@@ -97,6 +98,18 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Resultados reais das publicações e dos conteúdos nas redes.",
     group: "main",
     sections: [{ path: "analytics", label: "Resultados" }],
+  },
+  {
+    key: "ai",
+    label: "IA",
+    icon: Sparkles,
+    description: "Assistente de conteúdo, calendário editorial e melhores horários (Beta).",
+    group: "main",
+    sections: [
+      { path: "ai", label: "Assistente" },
+      { path: "ai/plan", label: "Calendário editorial" },
+      { path: "ai/times", label: "Melhores horários" },
+    ],
   },
   {
     key: "accounts",

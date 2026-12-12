@@ -140,6 +140,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
         <QuickPublish
           slug={slug}
           workspaceId={workspace.id}
+          canUseAi={canEdit}
           maxBytes={maxBytes}
           timezone={tz}
           truncated={(videos ?? []).length > VIDEO_LIMIT}

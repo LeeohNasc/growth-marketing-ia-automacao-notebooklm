@@ -2,7 +2,7 @@
 import { TIMEZONES } from "@/lib/timezones";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   AlertTriangle,
   CalendarCheck,
@@ -29,6 +29,9 @@ import { NetworkIcon } from "@/components/network-icon";
 import { PageHeader } from "@/components/page-header";
 import { ComposerFooter, ComposerModeSwitch, ComposerSection } from "@/components/composer/composer-ui";
 import { PostPreview } from "@/components/post-preview";
+import { AiComposerPanel } from "@/components/ai/ai-composer-panel";
+import { takeAiDraft } from "@/components/ai/draft";
+import type { AiNetwork } from "@reelsflow/domain";
 import { CaptionField } from "@/components/caption-field";
 import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
@@ -106,6 +109,8 @@ export function QuickPublish(props: {
   truncated?: boolean;
   /** Agendar direto exige quem aprova conteúdo; os demais só planejam (política V4.1). */
   canSchedule?: boolean;
+  /** Mostra o assistente de IA (editor ou acima). */
+  canUseAi?: boolean;
   /** Edição de uma publicação existente (Calendário/Prévia do feed → Composer). */
   edit?: { jobId: string; caption: string; hashtags: string; timezone: string; accounts: string[]; planned: boolean };
 }) {
@@ -131,6 +136,21 @@ export function QuickPublish(props: {
   const [extra, setExtra] = useState(props.edit ? props.edit.hashtags : (video?.hashtags ?? []).join(" "));
   const [result, setResult] = useState<QuickResult | null>(null);
   const [pending, start] = useTransition();
+  // Texto vindo da IA (painel ou "Usar no Composer" do planejamento): remonta o campo com o novo valor.
+  const [captionNonce, setCaptionNonce] = useState(0);
+  const applyAiText = (text: string) => {
+    setCaption(text);
+    setExtra("");
+    setCaptionNonce((n) => n + 1);
+  };
+  useEffect(() => {
+    // sessionStorage só existe no navegador; aplicado depois da hidratação.
+    void Promise.resolve().then(() => {
+      const d = takeAiDraft();
+      if (d) applyAiText(d);
+    });
+  }, []);
+  const aiNetwork = (["instagram", "facebook", "tiktok", "youtube"] as const).find((n) => n === account?.platform) as AiNetwork | undefined;
 
   const pickVideo = (id: string) => {
     const v = props.videos.find((x) => x.id === id);
@@ -496,8 +516,12 @@ export function QuickPublish(props: {
 
           {/* 3. Legenda */}
           <ComposerSection n={3} id="qp-2" title="Legenda" done={Boolean(video && finalText)} hint="Hashtags no próprio texto">
+            {props.canUseAi && <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Sem ideia? Gere, melhore, adapte ou analise o texto com IA.</span>
+              <AiComposerPanel workspaceId={props.workspaceId} caption={caption} network={aiNetwork} onApply={applyAiText} />
+            </div>}
             <CaptionField
-              key={mediaId}
+              key={`${mediaId}-${captionNonce}`}
               caption={caption}
               hashtags={normalizeHashtags(extra)}
               label="Texto da publicação"
