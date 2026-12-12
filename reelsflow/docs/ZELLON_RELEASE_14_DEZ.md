@@ -215,3 +215,30 @@ Limite: origem local, não a produção. Backup de produção **não executado**
 | 6 | Destino dos alertas por e-mail (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`) | Supabase → Edge Functions → Secrets |
 | 7 | Executar o backup de produção e enviar só o arquivo de evidência | máquina do responsável ou workflow `reelsflow-backup` |
 | 8 | Autorizar a janela de migrations 19–34 + worker | — |
+
+### 11.7 Regressão final (12/12, branch em `9fd0652`)
+| Verificação | Resultado |
+|---|---|
+| `tsc` web/worker, `pnpm lint` | ok |
+| domínio / conectores | 153/153 · 79/79 |
+| banco (RLS + migrations 1–34) / worker (pg) | 241/241 · 153 ok + 5 pulados |
+| corrida B1/D1 com postgres.js | 11/11 |
+| CI `verify` | sucesso em `c29ea3a` |
+| E2E homologação `f9c` | **24/25** (única falha: D7, cookie sem `Secure`) |
+| Varredura de segredos no diff inteiro do PR (main…HEAD) | só `postgres:postgres` do Supabase local de testes |
+| Faturamento sem Stripe (homologação) | tela de plano abre com limites reais, 0 erros JS; checkout 403; webhook 503 "Cobrança não configurada"; reconciliação sem token 401 |
+
+Notas da rodada: a 1ª execução (`f9a`) falhou no cenário "incompatível" porque a Biblioteca ganhou 2 vídeos do
+Studio no topo e o script escolheu vídeo em vez de imagem; o app agiu certo (agendou um conteúdo compatível). A campanha
+criada por engano (perfil simulado + YouTube fictício, 16/12) foi arquivada e seus jobs cancelados. A 2ª (`f9b`) só
+esperava 6 s pelo aviso; o aviso aparece (≈ 8–10 s na primeira chamada do servidor). Script corrigido; `f9c` verde.
+Observação de UX (P2, comportamento anterior ao redesign): a incompatibilidade imagem × YouTube só é avisada depois de
+"Agendar"; a prévia mostra a imagem como "YouTube · Shorts" antes disso.
+
+### 11.8 Decisão da Fase 9
+**NO-GO para lançamento comercial com as configurações atuais.** O código está pronto para homologação final
+(sem P0/P1 abertos, rollback e backup comprovados localmente, worker corrigido verificado), mas faltam evidências
+que só existem com ação do responsável: cobrança nunca rodou contra a Stripe (sandbox) — e hoje a produção não tem
+nem as variáveis para isso —, Zernio nunca rodou contra a API, SMTP/Site URL sem contraprova, backup de produção não
+executado e migrations 19–34 não aplicadas. Passa a GO quando os itens 1–8 da seção 11.6 estiverem feitos e a fumaça
+da seção 11.5 (passo 7) estiver verde.
