@@ -99,7 +99,10 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
   const conflicts = (preview?.items ?? []).filter((i) => i.conflicts.length).length;
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div className="grid gap-5">
+      {/* Conteúdos + opções num bloco próprio: o painel fixo (sticky) fica preso a este bloco e não desliza sobre a
+          Distribuição — antes cobria o botão "Salvar como planejado" em 1366×900. */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <ComposerSection n={1} id="bp-media" title="Conteúdos" done={selected.length > 0} hint={`${selected.length} de ${media.length} selecionados · a ordem do número é a da distribuição`} className="content-start">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1">
@@ -315,9 +318,10 @@ export function BatchPlanner({ slug, timezone, today, media, accounts, truncated
           )}
         </ComposerSection>
       </aside>
+      </div>
 
       {preview && (
-        <ComposerSection n={3} id="bp-preview" title="Distribuição" done={Boolean(saved)} className="lg:col-span-2">
+        <ComposerSection n={3} id="bp-preview" title="Distribuição" done={Boolean(saved)}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm text-muted-foreground">
