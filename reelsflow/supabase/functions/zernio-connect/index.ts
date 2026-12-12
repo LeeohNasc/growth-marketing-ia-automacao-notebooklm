@@ -33,6 +33,27 @@ function identity(a: Account): string | null {
   return typeof id === "string" && id.length <= 256 && id.trim() === id && id.length > 0 ? id : null;
 }
 type Sql = ReturnType<typeof postgres>;
+
+/**
+ * Limpeza segura do perfil criado por UMA tentativa (R1): só apaga se o perfil foi criado para esta tentativa
+ * (externalId = id da tentativa) e continua sem nenhuma conta. Falha na limpeza nunca quebra o fluxo.
+ */
+export async function discardAttemptProfile(
+  zernio: { listProfiles: (f: { externalId: string }) => Promise<Array<{ _id: string; externalId?: string | null }>>;
+    listAccounts: (profileId: string) => Promise<unknown[]>; deleteProfile: (id: string, key: string) => Promise<void> },
+  attempt: string, profileId: string | null | undefined,
+): Promise<boolean> {
+  try {
+    if (!profileId || !externalId.test(profileId)) return false;
+    const own = (await zernio.listProfiles({ externalId: attempt })).some(p => p._id === profileId && p.externalId === attempt);
+    if (!own || (await zernio.listAccounts(profileId)).length !== 0) return false;
+    await zernio.deleteProfile(profileId, `zellon-discard-${attempt}`);
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ level: "warn", msg: "zernio profile cleanup skipped", status: (e as { status?: number }).status }));
+    return false;
+  }
+}
 export type Deps = {
   env: Env;
   sql: () => Sql;
@@ -95,12 +116,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           ${platform}::public.social_platform, ${reconnectId}) as id`;
       const attempt = reservation?.id;
       if (!attempt) return json(409, { error: "connection_in_progress" });
+      let createdProfile: string | null = null;
       try {
         // A unique, empty profile prevents an authorization from replacing an existing account at the provider.
-        const { profile } = await zernio.ensureProfile({
+        const { profile, created } = await zernio.ensureProfile({
           externalId: attempt, name: `${member.name.slice(0, 78)} · ${attempt.slice(0, 8)}`,
           description: "Conexão Zellon AI",
         });
+        if (created) createdProfile = profile._id;
         if (!externalId.test(profile._id) || (profile.externalId && profile.externalId !== attempt) ||
             (await zernio.listAccounts(profile._id)).length !== 0) {
           throw new Error("invalid_reserved_profile");
@@ -114,6 +137,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         return json(200, { authUrl });
       } catch (error) {
         await sql`delete from app.zernio_oauth_reservations where id = ${attempt}`;
+        await discardAttemptProfile(zernio, attempt, createdProfile);
         throw error;
       }
     }
@@ -121,8 +145,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const attempt = typeof body.attempt === "string" && uuid.test(body.attempt) ? body.attempt : null;
     if (!attempt) return json(409, { error: "invalid_attempt" });
     if (body.canceled === true) {
-      await sql`delete from app.zernio_oauth_reservations where id = ${attempt}
-        and workspace_id = ${workspaceId} and user_id = ${userId} and session_id = ${session}`;
+      const gone = await sql<{ profile_id: string | null }[]>`delete from app.zernio_oauth_reservations where id = ${attempt}
+        and workspace_id = ${workspaceId} and user_id = ${userId} and session_id = ${session} returning profile_id`;
+      if (gone[0]) await discardAttemptProfile(zernio, attempt, gone[0].profile_id);
       return json(200, { linked: [] });
     }
     const accountId = body.account_id;

@@ -35,7 +35,7 @@ export async function syncContentMetrics(db: Db, deps: { zernio: ZernioClient; l
     `select a.id, a.workspace_id, a.external_account_id, a.platform::text as platform
        from public.social_accounts a
        left join public.metrics_sync_state s on s.social_account_id = a.id
-      where a.provider = 'zernio' and a.status <> 'disconnected' and a.platform <> 'mock'
+      where a.provider = 'zernio' and a.status <> 'disconnected' and not a.paused and a.platform <> 'mock'
         and coalesce(s.next_run_at, 'epoch') <= $1
       order by coalesce(s.next_run_at, 'epoch') limit 1`,
     [now.toISOString()],

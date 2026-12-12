@@ -657,6 +657,13 @@ var ZernioClient = class _ZernioClient {
     return r.profile;
   }
   /**
+   * Remove um perfil. A Zernio recusa (400/409) perfil com conta ativa, então nunca apaga uma conexão viva.
+   * Uso: só limpar o perfil VAZIO criado por uma tentativa de conexão abandonada.
+   */
+  async deleteProfile(profileId, idempotencyKey) {
+    await this.request("DELETE", `profiles/${encodeURIComponent(profileId)}`, { idempotencyKey });
+  }
+  /**
    * Perfil idempotente por `externalId` (id do tenant no Zellon AI): procura, senão cria.
    * Corrida entre duas criações: a API responde 409 com details.existingProfileId — reaproveita.
    */
@@ -2350,7 +2357,7 @@ async function syncContentMetrics(db, deps) {
     `select a.id, a.workspace_id, a.external_account_id, a.platform::text as platform
        from public.social_accounts a
        left join public.metrics_sync_state s on s.social_account_id = a.id
-      where a.provider = 'zernio' and a.status <> 'disconnected' and a.platform <> 'mock'
+      where a.provider = 'zernio' and a.status <> 'disconnected' and not a.paused and a.platform <> 'mock'
         and coalesce(s.next_run_at, 'epoch') <= $1
       order by coalesce(s.next_run_at, 'epoch') limit 1`,
     [now.toISOString()]

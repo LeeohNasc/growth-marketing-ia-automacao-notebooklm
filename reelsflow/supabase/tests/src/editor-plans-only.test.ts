@@ -141,6 +141,40 @@ describe("Editor só planeja — banco", () => {
     expect((await pool.query("select status from public.publication_jobs where id = $1", [a!.id])).rows[0].status).toBe("scheduled");
   });
 
+  it("migration 35: revisão com checkpoint externo não é reenviada (nem por admin); sem checkpoint, é", async () => {
+    const c = await campaign(admin);
+    await status(admin, c.id, "activate");
+    const [a] = await jobs(c.id);
+    await pool.query(
+      `update public.publication_jobs set status = 'needs_review', review_reason = 'uncertain_unresolved',
+         external_checkpoint = '{"provider":"zernio","zernio_post_id":"p1"}'::jsonb where id = $1`,
+      [a!.id],
+    );
+    for (const u of [editor, owner]) {
+      await expectPgError(asUser(u, (db) => db.query("select public.reschedule_job($1, $2)", [a!.id, inHours(5)])), ["P0001"]);
+    }
+    expect((await pool.query("select status from public.publication_jobs where id = $1", [a!.id])).rows[0].status).toBe("needs_review");
+    // resolução manual continua possível
+    await asUser(editor, (db) => db.query("select public.confirm_job_published($1, 'https://exemplo/p/9')", [a!.id]), { commit: true });
+    expect((await pool.query("select status from public.publication_jobs where id = $1", [a!.id])).rows[0].status).toBe("published");
+
+    const c2 = await campaign(admin);
+    await status(admin, c2.id, "activate");
+    const [b] = await jobs(c2.id);
+    await pool.query("update public.publication_jobs set status = 'needs_review', review_reason = 'late', external_checkpoint = null where id = $1", [b!.id]);
+    await asUser(editor, (db) => db.query("select public.reschedule_job($1, $2)", [b!.id, inHours(5)]), { commit: true });
+    expect((await pool.query("select status from public.publication_jobs where id = $1", [b!.id])).rows[0].status).toBe("scheduled");
+  });
+
+  it("migration 35: pausar e retomar conta ficam na auditoria com o autor", async () => {
+    for (const paused of [true, false]) {
+      await asUser(owner, (db) => db.query("update public.social_accounts set paused = $2 where id = $1", [account, paused]), { commit: true });
+    }
+    const log = await pool.query("select action, actor_id from public.audit_logs where entity_id = $1 and action like 'account.%' order by created_at", [account]);
+    expect(log.rows.map((r) => r.action)).toEqual(expect.arrayContaining(["account.paused", "account.resumed"]));
+    expect(log.rows.every((r) => r.actor_id === owner)).toBe(true);
+  });
+
   it("planejar em lote continua liberado ao editor (nasce planejado)", async () => {
     const media = [await newMedia(), await newMedia()];
     const r = await asUser(

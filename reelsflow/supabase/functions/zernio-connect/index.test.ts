@@ -39,6 +39,7 @@ Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !D
   const profiles = new Map<string, { _id: string; name: string; externalId: string }>();
   const accounts = new Map<string, Array<Record<string, unknown>>>();
   const callbacks = new Map<string, URL>();
+  const deleted: string[] = [];
   const hex = (id: number) => id.toString(16).padStart(24, "0");
   const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, async req => {
     const u = new URL(req.url);
@@ -52,6 +53,13 @@ Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !D
       const profile = { _id: hex(profiles.size + 100), name: input.name, externalId: input.externalId };
       profiles.set(profile._id, profile);
       return Response.json({ profile });
+    }
+    const del = u.pathname.match(/^\/api\/v1\/profiles\/([0-9a-f]{24})$/);
+    if (del && req.method === "DELETE") {
+      if ((accounts.get(del[1]) ?? []).length) return Response.json({ error: "active accounts" }, { status: 400 });
+      deleted.push(del[1]);
+      profiles.delete(del[1]);
+      return Response.json({ ok: true });
     }
     const id = u.searchParams.get("profileId") ?? "";
     if (u.pathname.startsWith("/api/v1/connect/")) {
@@ -88,6 +96,12 @@ Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !D
 
   try {
     assert((await start(editorToken)).status === 403, "editor sem acesso");
+    // R1: tentativa cancelada apaga o perfil VAZIO que ela mesma criou na Zernio.
+    const abandoned = await (await start()).json();
+    const abandonedProfile = new URL(abandoned.authUrl).searchParams.get("p")!;
+    const abandonedAttempt = callbacks.get(abandonedProfile)!.searchParams.get("attempt")!;
+    assert((await call(primary, wsA, { action: "finalize", attempt: abandonedAttempt, canceled: true })).ok, "cancelamento");
+    assert(deleted.includes(abandonedProfile) && !profiles.has(abandonedProfile), "perfil vazio da tentativa cancelada removido");
     const starts = await Promise.all([start(), start()]);
     const ok = starts.find(r => r.status === 200);
     assert(ok && starts.some(r => r.status === 409) && profiles.size === 1, "uma reserva concorrente");
@@ -106,6 +120,7 @@ Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !D
     const duplicate = await complete(await start(), 4, 2);
     assert((await call(primary, wsA, duplicate)).status === 409, "identidade externa duplicada em outro perfil");
     await call(primary, wsA, { ...duplicate, canceled: true });
+    assert(deleted.length === 1, "perfil com conta nunca é apagado no cancelamento");
 
     const wrong = await complete(await start(primary, wsA, firstId), 5, 99);
     assert((await call(primary, wsA, wrong)).status === 409, "reconexão não pode substituir identidade");
