@@ -142,7 +142,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const firstName = (profile?.display_name ?? "").trim().split(/\s+/)[0] ?? "";
   const dateLine = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: tz }).format(new Date());
   const weekItems = week.items;
-  const todayCount = weekItems.filter((j) => j.scheduled_at < tomorrowStart).length;
+  // Planejado (draft) não vai ao ar sozinho: não entra em "publicações hoje".
+  const todayCount = weekItems.filter((j) => j.scheduled_at < tomorrowStart && j.status !== "draft").length;
   const scheduledWeek = weekItems.filter((j) => j.status === "scheduled" || j.status === "queued").length;
   const plural = (n: number, one: string, many: string) => `${intFmt.format(n)} ${n === 1 ? one : many}`;
   const summary = `${dateLine.charAt(0).toUpperCase()}${dateLine.slice(1)} · ${plural(todayCount, "publicação hoje", "publicações hoje")}, ${plural(scheduledWeek, "agendada", "agendadas")} nos próximos 7 dias.`;

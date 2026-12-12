@@ -4,10 +4,12 @@ import { createClient } from "@/lib/supabase/server";
 
 export const STATUS_GROUPS: Record<string, { label: string; statuses: JobStatusDb[] }> = {
   all: { label: "Todas (exceto canceladas)", statuses: ["draft", "scheduled", "queued", "preparing", "uploading", "processing_remote", "publishing", "published", "failed_retryable", "failed_permanent", "uncertain", "needs_review"] },
-  upcoming: { label: "Agendadas", statuses: ["draft", "scheduled", "queued"] },
+  // Agendadas = vão ao ar sozinhas. Planejado (draft) tem grupo próprio e não entra aqui.
+  upcoming: { label: "Agendadas", statuses: ["scheduled", "queued"] },
   planned: { label: "Planejadas (não agendadas)", statuses: ["draft"] },
-  active: { label: "Em andamento", statuses: ["preparing", "uploading", "processing_remote", "publishing"] },
-  problems: { label: "Com problema", statuses: ["failed_retryable", "failed_permanent", "uncertain", "needs_review"] },
+  // failed_retryable terá nova tentativa automática: está em andamento, não exige ação (mesmo critério do Início e do menu).
+  active: { label: "Em andamento", statuses: ["preparing", "uploading", "processing_remote", "publishing", "failed_retryable"] },
+  problems: { label: "Com problema", statuses: ["failed_permanent", "uncertain", "needs_review"] },
   published: { label: "Publicadas", statuses: ["published"] },
   cancelled: { label: "Canceladas", statuses: ["cancelled"] },
 };
