@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import pg from "pg";
@@ -232,5 +232,76 @@ describe("B1 — retentativa em campanha concluída", () => {
     expect((await camp(c.camp)).status).toBe("active");
     const audit = await q("select diff from public.audit_logs where entity_id = $1 and action = 'job.rescheduled' order by id", [c.jobs[1]]);
     expect(audit.at(-1)?.diff).toMatchObject({ campaign_reopened: false });
+  });
+});
+
+/**
+ * Corrida (auditoria de 12/12): o worker escolhe as campanhas sem pendências e, num comando separado, as conclui.
+ * Uma retentativa no meio disso deixava a publicação "Agendada" numa campanha concluída — que o worker não promove.
+ */
+describe("corrida: retentativa × conclusão da campanha pelo worker", () => {
+  /** Campanha ativa com todas as publicações terminadas (uma publicada, uma com falha definitiva). */
+  async function allTerminal() {
+    const ok = await account("success");
+    const bad = await account("permanent");
+    const c = await multiProfileCampaign([ok, bad]);
+    await run();
+    expect((await job(c.jobs[1]!)).status).toBe("failed_permanent");
+    expect((await camp(c.camp)).status).toBe("active");
+    await q("update public.social_accounts set settings = settings || '{\"mock_behavior\":\"success\"}' where id = $1", [bad]);
+    return { ...c, ok, bad };
+  }
+
+  it("retentativa confirmada entre a escolha e a conclusão: a campanha continua ativa e a publicação sai", async () => {
+    const c = await allTerminal();
+    let n = 0;
+    // Depois da 1ª consulta do worker (a escolha das campanhas), a pessoa clica em "Tentar novamente".
+    const racing: typeof db = { query: async (t: string, v?: unknown[]) => { const r = await db.query(t, v); if (++n === 1) await retryAs(editor, c.jobs[1]!); return r; } } as never;
+    await completeCampaigns(racing);
+    expect((await job(c.jobs[1]!)).status).toBe("scheduled");
+    expect((await camp(c.camp)).status).toBe("active");
+    await arrive(c.jobs[1]!);
+    await run();
+    expect((await job(c.jobs[1]!)).status).toBe("published");
+    expect(await posts(c.bad)).toBe(1);
+    expect(await posts(c.ok)).toBe(1);
+  });
+
+  it("retentativa em andamento (transação aberta) enquanto o worker conclui: a campanha não é concluída", async () => {
+    const c = await allTerminal();
+    const cl = await pool.connect();
+    try {
+      await cl.query("begin");
+      await cl.query("select set_config('request.jwt.claim.sub', $1, true)", [editor]);
+      await cl.query("select public.reschedule_job($1, now() + interval '3 minutes')", [c.jobs[1]]);
+      const worker = completeCampaigns(db);
+      await new Promise((r) => setTimeout(r, 400)); // o worker fica esperando a trava da campanha
+      await cl.query("commit");
+      await worker;
+    } finally {
+      cl.release();
+    }
+    expect((await job(c.jobs[1]!)).status).toBe("scheduled");
+    expect((await camp(c.camp)).status).toBe("active");
+  });
+
+  it("sem corrida: campanha com tudo terminado continua sendo concluída, com resumo", async () => {
+    const c = await allTerminal();
+    expect(await completeCampaigns(db)).toBeGreaterThanOrEqual(1);
+    const k = await camp(c.camp);
+    expect(k.status).toBe("completed");
+    expect(k.summary).toMatchObject({ published: 1, failed_permanent: 1 });
+  });
+
+  it("rollback da migration 34 (função removida): o worker volta ao caminho anterior sem quebrar", async () => {
+    const sql = readFileSync(path.join(__dirname, "../../../supabase/migrations/20261212000034_complete_campaign_atomic.sql"), "utf8");
+    const c = await allTerminal();
+    await q(readFileSync(path.join(__dirname, "../../../docs/rollback/20261212000034_down.sql"), "utf8"));
+    try {
+      expect(await completeCampaigns(db)).toBeGreaterThanOrEqual(1);
+      expect((await camp(c.camp)).status).toBe("completed");
+    } finally {
+      await q(sql);
+    }
   });
 });
