@@ -4,8 +4,8 @@ Documento de acompanhamento da branch `claude/zellon-redesign` (base `bbadbaf`, 
 Homologação: https://criaflow-demo.vercel.app (Supabase `criaflow-demo`, dados fictícios, contas simuladas).
 Produção **não foi alterada**: nenhum deploy, nenhuma migration, nenhuma cobrança, nenhuma publicação real.
 
-> Status geral em 12/12 13:35 UTC: **Fases 1–8 integradas e na homologação; auditoria funcional em andamento.
-> Decisão de lançamento: NO-GO até fechar os bloqueios da seção 6** (nenhum deles é de código do redesign).
+> Status geral em 12/12 15:25 UTC (Fase 9): **Fases 1–8 integradas; worker corrigido na homologação; backup/restore e
+> rollback das migrations comprovados localmente. Decisão: NO-GO até fechar os itens da seção 11.6** (nenhum é de código).
 
 ## 1. Fases do redesign
 
@@ -78,9 +78,12 @@ Pendentes conhecidos (não bloqueiam): textos de erro citam "Instagram" para tod
 
 ## 5. Migrations
 
-Produção (`reelsflow-dev`, leitura) tem **1–17**. Pendentes para produção: **18–34 (17 migrations)**, incluindo billing, Studio, Split, reservas OAuth do Zernio e 30–34. Homologação tem 1–34.
+Produção (`reelsflow-dev`, leitura em 12/12) tem 13 migrations: 1–11, 15 e 17 (os números 12, 13, 14, 16 e 18 não
+existem nesta branch). Pendentes para produção: **19–34 = 16 migrations** (a versão anterior deste documento dizia
+"18–34 (17)": errado, corrigido na Fase 9). Homologação tem todas.
 Observação: na homologação a 34 ficou registrada como `20261212003932` (versão gerada pelo aplicador); o conteúdo é o do arquivo `20261212000034`.
-Rollback por migration: `docs/rollback/*_down.sql` (34: só remove a função; o worker volta sozinho ao caminho anterior).
+Rollback por migration: `docs/rollback/*_down.sql`, agora para **todas** as 19–34 (25, 26 e 29 foram escritas na Fase 9;
+19 é correção de defeito e o arquivo só documenta como reaplicar a versão anterior). Prova: seção 11.4.
 
 ## 6. Prontidão comercial e bloqueios
 
@@ -100,8 +103,8 @@ Rollback por migration: `docs/rollback/*_down.sql` (34: só remove a função; o
 
 ## 7. Plano de rollback
 1. **App (Vercel):** promover de volta o deployment de produção anterior (telas não dependem das migrations novas para abrir).
-2. **Worker (`worker-tick`):** reimplantar a versão anterior; a migration 34 é inócua sem ele e pode ser removida com `docs/rollback/20261212000034_down.sql`.
-3. **Banco:** cada migration 18–34 tem `docs/rollback/<versão>_down.sql`; se houver perda de dado, restaurar o backup feito imediatamente antes (por isso o backup comprovado é pré-requisito).
+2. **Worker (`worker-tick`):** reimplantar a versão anterior, salva em `docs/rollback/worker-tick-prod-v7/` (cópia lida da produção em 12/12); a migration 34 é inócua sem o worker novo e pode ser removida com `docs/rollback/20261212000034_down.sql`.
+3. **Banco:** cada migration 19–34 tem `docs/rollback/<versão>_down.sql`, aplicados em ordem reversa (34 → 19); cadeia provada em Postgres local (seção 11.4). Rollbacks de 21–27 apagam dados criados depois da implantação (planos, projetos do Studio/Split, métricas): se houver perda de dado relevante, restaurar o backup feito imediatamente antes (por isso o backup comprovado é pré-requisito).
 4. Critério para acionar: login quebrado, publicação duplicada/indevida, erro de cobrança ou alerta crítico do worker por mais de 10 min.
 
 ## 8. Checklist de lançamento
@@ -110,6 +113,8 @@ Rollback por migration: `docs/rollback/*_down.sql` (34: só remove a função; o
 - [x] E2E de sessão, papéis, Composer, lote, calendário, feed, Studio, worker, falha e retentativa
 - [x] Corrida retentativa × conclusão corrigida e testada (migration 34)
 - [x] PR em rascunho (#35), sem merge
+- [x] Worker com a migration 34 implantado e verificado na homologação (11.1)
+- [x] Backup/restore e cadeia de rollback 19–34 comprovados localmente (11.3, 11.4)
 - [ ] Backup de produção + restauração verificada (dono)
 - [ ] SMTP + Site URL/Redirect URLs de produção; cadastro e recuperação com e-mail real (dono)
 - [ ] Stripe sandbox real: checkout, webhook, upgrade/downgrade, cancelamento, expiração (dono fornece conta de teste)
@@ -124,5 +129,89 @@ Faltam itens que dependem de ação externa: backup de produção comprovado, SM
 janela de migrations. Com eles concluídos e verdes, a recomendação passa a GO.
 
 ## 10. CI e PR
-- CI `verify`: **sucesso** em `3ac749f`.
+- CI `verify`: **sucesso** em `3ac749f`, `d996d95` e `c29ea3a`.
 - PR em rascunho: https://github.com/LeeohNasc/growth-marketing-ia-automacao-notebooklm/pull/35 (não fazer merge).
+
+## 11. Fase 9 — prontidão comercial (12/12)
+
+Nenhuma alteração em produção, nenhum merge, nenhuma cobrança, nenhuma publicação real. Leituras em produção:
+`list_migrations`, `list_edge_functions`, `get_edge_function worker-tick` e `/auth/v1/settings` (público).
+
+### 11.1 Homologação: correção do worker implantada só lá
+- Antes do deploy: ticks da homologação registram `zernio_configured:false` e `email_configured:false`; o Vault tem
+  só `worker_tick_secret`; as 3 contas Zernio da demo são fictícias e seus jobs estão parados desde 07/12 (o worker
+  não as processa sem chave). As únicas contas que publicam são as 2 simuladas (`platform = mock`), sem rede externa.
+- Bundle do worker regenerado (`c29ea3a`): agora contém `app.complete_campaign_if_done` (antes: 0 ocorrências).
+- `worker-tick` da homologação: versão 6 → **7** (fixada em `c29ea3a`, `verify_jwt` desligado como antes).
+  Produção continua na versão 7 própria, de 01/12 (não tocada).
+- Ciclo real após o deploy (campanha `25d8e46c`, 2 perfis simulados, um em falha definitiva):
+  1. 15:12:00 perfil de teste → `published` (1 tentativa); perfil "falha" → `failed_permanent`; 15:13:01 campanha → `completed`
+     (`{published:1, failed_permanent:1}`). Único erro nos logs desde o deploy: essa falha forçada.
+  2. Perfil "falha" volta a sucesso; duas retentativas **simultâneas** (`reschedule_job`) → 204/204; `campaign_reopened` = true, false.
+  3. Ticks de 15:15 a 15:18 **não** concluíram a campanha com a publicação agendada (o cenário do D1).
+  4. 15:19:01 perfil "falha" → `published` (1 tentativa); 15:20:00 campanha → `completed` (`{published:2}`).
+  - Limite da evidência: o Postgres da homologação não conta chamadas de função (`track_functions = none`); que o worker
+    usou `complete_campaign_if_done` é inferido (função existe → caminho novo; o antigo só roda com erro 42883, ausente nos logs).
+
+### 11.2 Auditoria de configuração (somente nomes e presença; nenhum valor lido ou impresso)
+
+**Vercel `reelsflow` (produção, `reelsflow-xi.vercel.app`)**
+
+| Variável | Production | Preview | Observação |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` / `..._PUBLISHABLE_KEY` / `NEXT_PUBLIC_SITE_URL` | sim | sim | **Preview aponta para o banco de PRODUÇÃO** |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (sensíveis) | **não** | sim | não dá para saber se é `sk_test_` sem ler o valor; o código recusa `sk_live_` sem `BILLING_ALLOW_LIVE=true` |
+| `STRIPE_PRICE_*` (3), `STRIPE_PORTAL_CONFIGURATION` | **não** | sim | o código atual lê preços do banco (`billing_prices`), não dessas variáveis |
+| `SUPABASE_SERVICE_ROLE_KEY` | **não** | **não** | sem ela `billingConfig().configured = false`: **checkout desligado em qualquer ambiente** |
+| `AUTH_RATE_SECRET` | **não** | **não** | sem ela o limite de tentativas só-por-e-mail fica DESLIGADO (por segurança); continua o limite por IP |
+| `BILLING_RECONCILE_TOKEN` | não | não | rota `/api/billing/reconcile` responde 401 |
+| `ZERNIO_SELF_CONNECT` | não | não | sem ela a conexão de contas pela própria tela fica oculta |
+
+**Vercel `criaflow-demo` (homologação)**: só `NEXT_PUBLIC_*` (Supabase da demo), `NEXT_PUBLIC_SITE_URL` da demo,
+`ENABLE_SIMULATED_ACCOUNTS=true` e `AUTH_RATE_SECRET`. Sem Stripe, sem service role, sem Zernio — por desenho.
+
+**Supabase Auth** (`/auth/v1/settings`, demo e produção iguais): cadastro aberto, confirmação de e-mail obrigatória
+(`mailer_autoconfirm=false`), só provedor e-mail. **SMTP e Site URL não são legíveis por API pública** sem o token de
+gestão; o achado anterior (link de confirmação da demo apontando para `localhost`) continua sem contraprova.
+
+**Edge Functions**: produção tem `worker-tick` (v7), `delete-account`, `meta-data-deletion`; **não tem `zernio-connect`**
+(necessária para conectar contas Zernio pela tela). Homologação tem `worker-tick` e `demo-setup`. Nomes de secrets de
+Edge Functions não são listáveis pelas ferramentas desta sessão.
+
+### 11.3 Backup e restauração
+`selftest-source.sh` (Supabase local descartável com as migrations 1–34 e dados fictícios) → `backup-restore-verify.sh`:
+**COMPROVADA** em 37 s — 82 tabelas idênticas por hash, 74 políticas, 73 RLS, 53 grants, 134 funções (corpo),
+58 gatilhos, 16 papéis, 8 extensões; arquivos do Storage 3/3 íntegros (sha256 lido do destino). Exit 0.
+Limite: origem local, não a produção. Backup de produção **não executado** (exige senha do banco e service_role).
+
+### 11.4 Migrations 19–34: revisão e prova de rollback
+- Revisão de operações destrutivas: só `media_assets.kind` (28) é recriada (coluna gerada; mesmos valores para vídeo e
+  imagem; reescreve a tabela — em produção são poucos registros). Os demais `delete` estão dentro de funções.
+- Rollbacks que faltavam escritos: 25 (Split), 26 (métricas), 29 (reservas Zernio) e 19 (documental: não reverter).
+- `scripts/release/rollback-chain.sh` (Postgres efêmero local): aplica 1–34 → reverte 34→19 → catálogo
+  (colunas, funções com hash do corpo, políticas, gatilhos, constraints, índices, buckets, enums) **igual ao de 1–17**
+  (856 = 856 objetos; única diferença: `meta_data_deletion`, intencional) → reaplica 19–34 → **igual ao de 1–34**.
+- Achado durante a prova: os rollbacks 31–33 apagam a linha em `supabase_migrations.schema_migrations`; num banco sem
+  essa tabela (fora do Supabase) eles falham inteiros — no Supabase real a tabela existe. Sem mudança.
+
+### 11.5 Plano de implantação (para quando houver autorização; nada disto foi executado)
+1. Congelar: pausar a fila (`workspaces.queue_paused`) só se houver publicações nos 30 min da janela.
+2. Backup de produção com `backup-restore-verify.sh` (ou workflow `reelsflow-backup`, modo backup) e guardar a evidência.
+3. Ler produção (somente leitura): publicações `scheduled` em campanhas `completed` (resíduo do defeito B1, como D9 na homologação).
+4. Aplicar 19 → 34 em ordem, uma por transação, parando no primeiro erro (rollback: `docs/rollback/` em ordem reversa).
+5. Implantar `worker-tick` de `c29ea3a` (ou do commit final); conferir heartbeat e `tick done` sem erro por 5 min.
+6. Configurar Vercel/Auth (seção 11.6) e promover o deploy do app.
+7. Fumaça: login, cadastro com e-mail real, Composer com conta de teste, checkout em modo teste.
+8. Critérios de rollback: seção 7.
+
+### 11.6 O que depende só do responsável (onde configurar, sem enviar nada pelo chat)
+| # | Ação | Onde |
+|---|---|---|
+| 1 | Decidir se Preview do projeto `reelsflow` pode continuar ligado ao banco de produção (recomendo trocar para o Supabase da homologação) | Vercel → reelsflow → Settings → Environment Variables (Preview) |
+| 2 | `SUPABASE_SERVICE_ROLE_KEY` e `AUTH_RATE_SECRET` (≥ 32 caracteres aleatórios) no ambiente que terá cobrança | Vercel → Environment Variables (Sensitive) |
+| 3 | Stripe em modo teste: `STRIPE_SECRET_KEY` (`sk_test_…`), webhook apontando para `/api/billing/webhook` do ambiente de teste e `STRIPE_WEBHOOK_SECRET`; preços de teste cadastrados em `billing_prices` | Stripe Dashboard (Test mode) → Developers; Vercel |
+| 4 | SMTP próprio + Site URL + Redirect URLs (produção e homologação) | Supabase → Authentication → Emails/SMTP e URL Configuration |
+| 5 | Zernio: `ZERNIO_API_KEY` de teste + deploy de `zernio-connect` + `ZERNIO_SELF_CONNECT=true` | Supabase → Edge Functions → Secrets; Vercel |
+| 6 | Destino dos alertas por e-mail (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`) | Supabase → Edge Functions → Secrets |
+| 7 | Executar o backup de produção e enviar só o arquivo de evidência | máquina do responsável ou workflow `reelsflow-backup` |
+| 8 | Autorizar a janela de migrations 19–34 + worker | — |
