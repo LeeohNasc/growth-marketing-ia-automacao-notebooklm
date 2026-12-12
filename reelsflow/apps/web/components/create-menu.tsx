@@ -14,9 +14,22 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
  * Botão "Criar" da barra lateral (redesign): um só lugar para começar qualquer conteúdo. Só leva a telas e ações que
  * já existiam (Publicação rápida, Planejar em lote, Nova campanha e os 3 editores do Studio). Atalho: tecla C.
  */
-export function CreateMenu({ slug, collapsed = false, onNavigate }: { slug: string; collapsed?: boolean; onNavigate?: () => void }) {
+export function CreateMenu({
+  slug,
+  collapsed = false,
+  onNavigate,
+  variant = "sidebar",
+}: {
+  slug: string;
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  /** "fab" = botão central da barra inferior do celular (sem atalho de teclado, para não abrir dois menus). */
+  variant?: "sidebar" | "fab";
+}) {
   const [open, setOpen] = useState(false);
+  const fab = variant === "fab";
   useEffect(() => {
+    if (fab) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "c" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || typing(e.target)) return;
       if (document.querySelector("[role=dialog],[role=menu]")) return;
@@ -25,12 +38,19 @@ export function CreateMenu({ slug, collapsed = false, onNavigate }: { slug: stri
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [fab]);
   const go = () => {
     setOpen(false);
     onNavigate?.();
   };
-  const trigger = (
+  const trigger = fab ? (
+    <DropdownMenuTrigger
+      aria-label="Criar"
+      className="-mt-1.5 grid size-12 place-items-center justify-self-center rounded-2xl bg-primary text-primary-foreground shadow-[0_8px_18px_-6px_rgb(84_25_216/0.6)] transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    >
+      <Plus className="size-[1.375rem]" aria-hidden />
+    </DropdownMenuTrigger>
+  ) : (
     <DropdownMenuTrigger
       aria-label="Criar"
       className={cn(
@@ -69,7 +89,7 @@ export function CreateMenu({ slug, collapsed = false, onNavigate }: { slug: stri
       ) : (
         trigger
       )}
-      <DropdownMenuContent side={collapsed ? "right" : "bottom"} align="start" className="w-64">
+      <DropdownMenuContent side={fab ? "top" : collapsed ? "right" : "bottom"} align={fab ? "center" : "start"} sideOffset={fab ? 10 : undefined} className="w-64">
         <DropdownMenuLabel>Publicar</DropdownMenuLabel>
         <DropdownMenuItem asChild>
           <Link href={`/w/${slug}/create/quick`} onClick={go} className={item}>

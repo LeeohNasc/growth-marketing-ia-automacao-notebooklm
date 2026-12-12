@@ -5,6 +5,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { GlobalActions } from "@/components/global-actions";
 import { Logo } from "@/components/logo";
 import { MobileNav } from "@/components/mobile-nav";
+import { MobileTabBar } from "@/components/mobile-tab-bar";
 import { ShellProvider } from "@/components/shell-context";
 import { TopBar } from "@/components/top-bar";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 
 /**
  * Casca do redesign: barra lateral azul-marinho + barra superior fina (trilha, busca, avisos) + conteúdo claro.
- * Abaixo de 1024 px, uma barra fina com menu, logo e ações (a barra inferior do celular vem na fase Mobile).
+ * Abaixo de 1024 px, uma barra fina com menu, logo e ações, e a barra inferior (Início, Calendário, Criar, Biblioteca, Mais).
  */
 export default async function WorkspaceLayout({
   children,
@@ -63,9 +64,10 @@ export default async function WorkspaceLayout({
               </Badge>
             </div>
           )}
-          <main id="conteudo" className="flex-1 px-4 pb-10 pt-6 sm:px-6 lg:pb-12 lg:pl-7 lg:pr-4 lg:pt-5">
+          <main id="conteudo" className="flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pb-12 lg:pl-7 lg:pr-4 lg:pt-5">
             {children}
           </main>
+          <MobileTabBar {...sidebar} />
           <CommandPalette slug={slug} />
         </div>
       </div>
