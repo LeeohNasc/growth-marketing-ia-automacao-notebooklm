@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Layers, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { Temporal } from "temporal-polyfill";
 import { can } from "@reelsflow/domain";
 import { listJobs, STATUS_GROUPS } from "@/lib/jobs";
@@ -100,7 +103,26 @@ export default async function CalendarPage({
 
   return (
     <div className="grid max-w-page gap-5">
-      <PageHeader title="Calendário" description={`Planeje e organize seu conteúdo com facilidade. Horários em ${tz.replaceAll("_", " ")}.`} />
+      <PageHeader
+        title="Calendário"
+        description={`Planeje, aprove e acompanhe tudo o que vai ao ar. Horários em ${tz.replaceAll("_", " ")}.`}
+        actions={
+          can(role, "editContent") && (
+            <>
+              <Button asChild variant="outline">
+                <Link href={`/w/${slug}/create/batch`}>
+                  <Layers aria-hidden /> Planejar em lote
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link href={`/w/${slug}/create/quick`}>
+                  <Plus aria-hidden /> Nova publicação
+                </Link>
+              </Button>
+            </>
+          )
+        }
+      />
       <CalendarView
         key={`${view}|${anchor}|${sp.campaign}|${sp.account}|${network}|${format}`}
         slug={slug}
