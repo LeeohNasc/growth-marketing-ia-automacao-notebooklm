@@ -41,8 +41,9 @@ export default function PrivacyPage() {
         Quando você usa os recursos de IA (geração de legendas, calendário editorial e o Zellon Assistant), o texto que você escreve, um contexto
         mínimo do workspace e, no assistente, os resultados das consultas necessárias à sua pergunta (por exemplo, nomes de contas, estados de
         publicações e números agregados) são enviados à Groq, Inc. para gerar a resposta. Não enviamos seu e-mail, senhas, tokens das redes nem
-        arquivos de vídeo; a pessoa é identificada junto à Groq apenas por um código irreversível. O Zellon AI não guarda o texto dos pedidos nem das
-        respostas no servidor: registramos somente uso (tokens, custo, tempo e erros). O histórico da conversa com o assistente fica apenas no seu
+        arquivos de vídeo; a pessoa é identificada junto à Groq apenas por um código pseudônimo (hash), sem nome nem e-mail. O Zellon AI não guarda o texto dos
+        pedidos nem das respostas no servidor: registramos somente uso (tokens, custo, tempo e erros). Quando o assistente propõe uma ação,
+        guardamos a proposta (por exemplo, as legendas ou horários sugeridos) por até 30 dias, para executar exatamente o que você confirmou. O histórico da conversa com o assistente fica apenas no seu
         navegador por até 7 dias e pode ser apagado a qualquer momento. Ações sugeridas pela IA só são executadas após a sua confirmação.{" "}
         <strong>[Texto sujeito à validação jurídica antes do lançamento: transferência internacional, base legal e termos de retenção da Groq.]</strong>
       </p>
