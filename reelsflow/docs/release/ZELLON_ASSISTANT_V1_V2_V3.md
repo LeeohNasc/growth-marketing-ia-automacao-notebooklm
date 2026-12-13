@@ -7,6 +7,12 @@ Data: 13/12/2026 · Branch `claude/zellon-redesign` · PR #35 (rascunho)
 > ambiente não tem credencial segura (a chave colada no chat não foi usada e deve ser revogada). Por isso a qualidade
 > das respostas, a escolha das ferramentas pelo modelo real, a latência e o custo real **não estão validados**.
 > Veredito: **NO-GO para lançamento** até a validação real (seção 15).
+>
+> **Atualização 13/12 (validação final, seção 16):** a chave segura **continua indisponível**. O app foi salvo pela
+> interface ao tentar cadastrá-la ("sessão longa demais para salvar"), e nem o ambiente nem o Vercel `criaflow-demo`
+> têm `GROQ_API_KEY`. Todo o resto foi feito: implantação na homologação isolada, E2E na URL implantada (36/36),
+> regressão de navegação (61/61), preços conferidos na documentação da Groq, cron e retenção verificados, política corrigida.
+> **GO para homologação sem IA real / NO-GO para lançamento e para "assistente validado".**
 
 ---
 
@@ -157,7 +163,9 @@ Economia aplicada:
 
 O consumo real (`totalUsage` de todos os passos) é gravado em `ai_requests` no `ai_finish`.
 
-## 9. Custos (estimados — preços não verificados)
+## 9. Custos (estimados — preços conferidos em 13/12, consumo NÃO medido)
+
+Preços lidos em `console.groq.com/docs/models` em 13/12/2026: 20b US$ 0,17 entrada / 0,36 saída; 120b US$ 0,33 / 0,71 por 1M tokens — **iguais aos do código** (`AI_MODEL_PRICES`). A página não traz data nem desconto de cache. Os valores abaixo multiplicam esses preços por tokens **estimados** (seção 8), não medidos.
 
 | Cenário | Estimativa |
 |---|---|
@@ -223,12 +231,13 @@ Alterados:
 ## 12. Commit final
 
 - Código: `22aa417` — "Zellon Assistant: copiloto com ferramentas, ações confirmadas e widget flutuante".
-- Este relatório vai no commit seguinte da mesma branch.
+- Relatório: `3df099d`.
+- Validação final: `15bdee9` (política de privacidade corrigida + roteiro E2E da homologação) e o commit desta atualização.
 
 ## 13. Link de homologação
 
 - Banco: `oejdfucnvrsusdbjkfmm` com a migration 37 (seção 7).
-- App (Vercel `criaflow-demo`): **não reimplantado com o assistente.** Sem `GROQ_API_KEY` o widget responde "IA não configurada", o que não valida nada. Implantar depois de cadastrar a chave.
+- App: **https://criaflow-demo.vercel.app** — deploy `dpl_2PfYS8GibfA97cewn3WMCrGbFmFX` (commit `15bdee9`, 13/12). O assistente aparece e funciona para navegação; perguntas que exigem o modelo recebem "O assistente com IA ainda não está configurado neste ambiente" (503), sem inventar resposta.
 
 ## 14. Pendências
 
@@ -239,14 +248,16 @@ Alterados:
 | 3 | Rodar o roteiro real: qualidade em PT-BR, escolha correta de ferramenta, recusa de ações sem confirmação, latência, tokens reais | Claude, com a chave | sim |
 | 4 | Implantar a homologação e repetir o ponta a ponta com o modelo real | Claude, com a chave | sim |
 | 5 | Validação jurídica da seção Groq da política de privacidade | jurídico | sim |
-| 6 | Conferir os preços atuais da Groq e ajustar `AI_MODEL_PRICES` | Claude/você | não (o orçamento limita o dano) |
+| 6 | ~~Conferir os preços atuais da Groq~~ — **feito 13/12**: iguais aos do código | — | — |
 | 7 | Limite de requisições da Groq. `global_daily_requests` conta **turnos**, e cada turno pode fazer até 5 chamadas. O teto de 900/dia pode passar do limite diário da conta. Quando isso acontece, o erro 429 é tratado como limite temporário, mas a experiência piora | Claude | não, mas ajustar após medir |
 | 8 | Medir tokens com o tokenizer real; considerar enviar menos ferramentas por página se o custo de entrada pesar | Claude | não |
-| 9 | Comentários SQL de `ai_begin`/`ai_action_prepare` na homologação diferem do arquivo (lógica idêntica) | — | não |
+| 9 | Comentários SQL de `ai_begin`/`ai_action_prepare` na homologação diferem do arquivo (lógica idêntica); versão registrada `20261213145527` em vez de `…000037` (mesmo padrão da 36) | — | não |
+| 10 | Primeira execução real de `zellon-ai-purge` (agendado 03:17 UTC; criado 13/12 ~15h) ainda não ocorreu — conferir `cron.job_run_details` após 14/12 03:17 UTC | Claude/você | não |
+| 11 | As 3 contas Zernio da demo estão **pausadas**; se forem retomadas, uma ação confirmada pelo assistente (ex.: agendar) seguiria o mesmo caminho da tela e poderia publicar. Manter pausadas durante a validação com IA real | você | sim, para testes de ação com IA real |
 
 ## 15. GO / NO-GO
 
-**NO-GO para lançamento.**
+**NO-GO para lançamento.** (Decisão de homologação atualizada na seção 16.)
 
 | Dimensão | Estado |
 |---|---|
@@ -263,3 +274,93 @@ Para virar GO:
 1. pendências 1 e 2 (suas);
 2. pendências 3 e 4 (eu, numa sessão nova com a chave);
 3. pendência 5 (jurídico).
+
+## 16. Validação final com Groq real — 13/12/2026
+
+### 16.1 Credencial
+| Verificação | Resultado (fato) |
+|---|---|
+| `GROQ_API_KEY` no ambiente desta sessão | ausente |
+| Segredo de rede para `api.groq.com` | ausente — `GET /openai/v1/models` respondeu **401** pelo proxy |
+| `GROQ_API_KEY` no Vercel `criaflow-demo` | ausente (5 variáveis, nenhuma da Groq) |
+| Cadastro pelo formulário seguro | **recusado pelo app**: "sessão longa demais para salvar o segredo"; repetir falha igual. Precisa ser feito nas configurações do ambiente |
+| Revogação da chave exposta | **não verificável** daqui (sem acesso ao console da Groq). Sem evidência, não afirmo que foi revogada |
+
+Valor de nenhuma chave foi exibido, registrado ou copiado.
+
+### 16.2 Testes com Groq real — BLOQUEADOS
+Os 10 itens pedidos não foram executados com o modelo real: PT-BR/EN/ES, seleção de ferramentas, consultas,
+falta de dados, preparo de ações, confirmação, recusa, isolamento, falhas/limites, latência/tokens.
+O encanamento correspondente segue coberto pela suíte simulada (90/90) e pelo E2E da homologação abaixo. **Nenhum
+número desta seção é medição do modelo real.**
+
+### 16.3 Custos
+- Preços **verificados** na documentação da Groq em 13/12 (seção 9) e iguais aos do código.
+- Consumo real por cenário: **não medido** (depende da chave).
+- Teto diário configurado na homologação (lido em `ai_settings`): ligado; 6/min, 2 simultâneos, 30/usuário/dia,
+  80/workspace/dia, 800/workspace/mês, 900 turnos/dia globais, **US$ 2,00/dia**.
+- Coerência (estimativa): 900 turnos × ≈ US$ 0,0014 (turno típico com 1 ferramenta, 20b) ≈ US$ 1,26 < US$ 2,00 — o teto
+  de turnos tende a parar antes do orçamento; no pior caso (5 passos, 120b, ≈ US$ 0,007) o orçamento para em ≈ 285 turnos.
+
+### 16.4 Homologação (implantada)
+Checagem de isolamento antes do deploy:
+- Vercel `criaflow-demo` → Supabase `oejdfucnvrsusdbjkfmm` (homologação), `SITE_URL` https da demo, sem service role.
+- Contas da demo: 2 `mock` + 3 Zernio **pausadas**.
+- Sem chave, o assistente não prepara ações.
+- O diretório principal do repositório está ligado ao projeto Vercel `reelsflow` (produção); o deploy saiu do worktree ligado explicitamente ao `criaflow-demo`.
+
+Deploys: `dpl_7NyN1kvUEcvWXqFvkVazvuHwn5JG` (código `3df099d`) e `dpl_2PfYS8GibfA97cewn3WMCrGbFmFX` (`15bdee9`, política corrigida).
+
+| Teste na URL implantada | Resultado |
+|---|---|
+| `test-homolog/ai/assistant-homolog.cjs` (UI real desktop + Pixel 7 + iPhone SE, rotas, isolamento) | **36/36 PASS** |
+| Navegação assistida pela interface (sem modelo) | abriu o Calendário em ≈ 2,6–2,9 s |
+| Pergunta que exige o modelo | aviso claro na UI; API 503 `not_configured` |
+| Rotas: sem sessão 401 · outra origem 403 · papel `system` 400 | PASS |
+| Isolamento: proposta pendente do dono (criada pelo RPC real) → outro usuário confirma com o hash certo | **404** (recusado) |
+| Dono com hash adulterado | **409** mismatch; depois a proposta de teste foi **cancelada** |
+| Botão não cobre controles fixos (5 telas desktop, 3 telas × 2 celulares) | 0 sobreposições |
+| Erros de JavaScript | 0 |
+| Regressão `f0nav` (navegação geral da demo) | **61/61**, 0 erros de JS |
+
+O único registro criado na homologação foi a proposta `ai_actions` de teste, já cancelada. Nada foi publicado nem alterado.
+
+### 16.5 Segurança e privacidade
+- `zellon-ai-purge` agendado e ativo (`17 3 * * *`, `select app.ai_purge()`); o job vizinho do mesmo horário roda com sucesso diariamente (10–13/12), então o agendador está funcionando. A primeira execução da limpeza da IA ainda não aconteceu (pendência 10).
+- Retenção: política × código conferidos.
+  - Histórico no navegador: `TTL_MS = 7 dias`.
+  - Propostas: 30 dias, em `ai_purge` e na limpeza de `ai_action_prepare`.
+  - Registros de uso sem conteúdo: 180 dias.
+  - Prompts e respostas: não são guardados.
+- **Erros encontrados e corrigidos** (`15bdee9`):
+  - (a) A política chamava o identificador enviado à Groq de "código irreversível". Ele é um SHA-256 do id, ou seja, um **pseudônimo**.
+  - (b) A política dizia que nada fica no servidor, mas omitia que as propostas de ação guardam os parâmetros por 30 dias, por exemplo legendas sugeridas.
+- **Revisão jurídica: pendência externa.** Não há aprovação legal.
+
+### 16.6 F9.1 — verificada separadamente
+Situação em 13/12, lida dos documentos (`docs/ZELLON_RELEASE_14_DEZ.md` §12) e do Vercel:
+- 12.1 Preview do projeto `reelsflow` ligado à produção: **hoje separado.** As variáveis de Preview apontam para a homologação; produção e development continuam na produção. Leitura da API em 13/12; não fui eu que alterei, e o autor e a data não foram verificados.
+- 12.2 Cookie `Secure`: feito, em `436baea`.
+- 12.3 Revisão do PR #35: achados R1–R7 registrados. **R1** (perfis Zernio) segue como decisão sua.
+- 12.4–12.6 Documentação de migrations, checklist e evidências de backup/rollback: feitas, em `6d0eb5b`.
+- O próprio relatório da F9.1 mantém **NO-GO comercial**. As dependências que restam não são de código:
+  - Stripe Sandbox, SMTP, Auth e Zernio de teste;
+  - confirmar o backup da produção;
+  - decidir R1;
+  - confirmar que a chave Stripe de Preview é de teste.
+
+**A F9.1 não está concluída.** Os testes do assistente não mudam isso.
+
+### 16.7 Decisão
+| Escopo | Decisão |
+|---|---|
+| Homologação do app com o assistente (UI, navegação, segurança, isolamento, retenção) | **GO** — implantado e verificado na URL |
+| Assistente com IA real (qualidade, ferramentas, custo, latência) | **NO-GO / BLOQUEADO** — falta a credencial |
+| Lançamento | **NO-GO** |
+
+Para destravar (uma ação sua):
+1. Nas configurações do ambiente da sessão, adicione um segredo de rede para `api.groq.com` (Authorization: Bearer).
+2. No Vercel `criaflow-demo`, adicione `GROQ_API_KEY` (Sensitive).
+3. Abra uma sessão nova.
+
+Com isso, rodo o roteiro real da seção 16.2 e atualizo este relatório com números medidos.
