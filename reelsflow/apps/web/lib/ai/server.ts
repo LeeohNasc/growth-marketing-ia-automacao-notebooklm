@@ -20,6 +20,7 @@ import {
   type AiOutput,
 } from "@reelsflow/domain";
 import type { createClient } from "@/lib/supabase/server";
+import { modelAvailable } from "./models";
 
 /**
  * Execução das funções de IA no SERVIDOR. Fluxo de cada chamada:
@@ -125,7 +126,7 @@ async function loadContext(supabase: Supa, workspaceId: string, feature: AiFeatu
   return { workspaceName: ws.name ?? null, brandVoice: prefs?.brand_voice ?? null, connectedNetworks };
 }
 
-function classify(error: unknown): { code: AiErrorCode; status: "error" | "timeout" } {
+export function classify(error: unknown): { code: AiErrorCode; status: "error" | "timeout" } {
   // Depois da nova tentativa o SDK embrulha o último erro em RetryError.
   const err = RetryError.isInstance(error) ? error.lastError : error;
   const e = err as { name?: string; cause?: unknown };
@@ -159,6 +160,8 @@ export async function runAi<F extends AiFeature>(
 
   const spec = AI_FEATURE_SPEC[args.feature];
   const model = cfg.models[spec.tier];
+  // Nunca chama um modelo que a conta não oferece (lista verificada no provedor, sem custo; cache de 1 h).
+  if ((await modelAvailable(model)) === false) return { ok: false, code: "not_configured", message: AI_ERROR_TEXT.not_configured };
   const maxOutputTokens = maxOutputTokensFor(args.feature, input as { days?: number });
   const { system, prompt } = buildPrompt(args.feature, input, ctx);
   const estCost = costMicros(model, estimateTokens(system.length + prompt.length) + 200, maxOutputTokens);

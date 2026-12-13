@@ -36,11 +36,21 @@ export default function PrivacyPage() {
         Com operadores necessários ao serviço: provedor de banco de dados e armazenamento, hospedagem da aplicação e do processador de
         publicações, monitoramento de erros e as próprias plataformas (Meta) quando você agenda uma publicação. <strong>[Lista de subprocessadores e países a definir.]</strong>
       </p>
+      <h3>Inteligência artificial (Groq)</h3>
+      <p>
+        Quando você usa os recursos de IA (geração de legendas, calendário editorial e o Zellon Assistant), o texto que você escreve, um contexto
+        mínimo do workspace e, no assistente, os resultados das consultas necessárias à sua pergunta (por exemplo, nomes de contas, estados de
+        publicações e números agregados) são enviados à Groq, Inc. para gerar a resposta. Não enviamos seu e-mail, senhas, tokens das redes nem
+        arquivos de vídeo; a pessoa é identificada junto à Groq apenas por um código irreversível. O Zellon AI não guarda o texto dos pedidos nem das
+        respostas no servidor: registramos somente uso (tokens, custo, tempo e erros). O histórico da conversa com o assistente fica apenas no seu
+        navegador por até 7 dias e pode ser apagado a qualquer momento. Ações sugeridas pela IA só são executadas após a sua confirmação.{" "}
+        <strong>[Texto sujeito à validação jurídica antes do lançamento: transferência internacional, base legal e termos de retenção da Groq.]</strong>
+      </p>
       <h2>5. Retenção</h2>
       <ul>
         <li>Vídeos excluídos: removidos definitivamente em até 30 dias.</li>
         <li>Tokens de acesso: apagados ao desconectar a conta, excluir o workspace ou a conta, ou mediante solicitação de exclusão pela Meta.</li>
-        <li>Registros de tentativas: 180 dias; auditoria: 1 ano. <strong>[Prazos a validar juridicamente.]</strong></li>
+        <li>Registros de tentativas: 180 dias; auditoria: 1 ano; registros de uso da IA (sem conteúdo): 180 dias; propostas de ação do assistente: 30 dias. <strong>[Prazos a validar juridicamente.]</strong></li>
       </ul>
       <h2>6. Seus direitos</h2>
       <p>

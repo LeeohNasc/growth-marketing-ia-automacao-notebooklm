@@ -9,3 +9,4 @@ export * from "./split/layout";
 export * from "./analytics";
 export * from "./studio/timeline";
 export * from "./ai";
+export * from "./assistant";

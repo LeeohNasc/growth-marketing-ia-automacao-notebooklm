@@ -133,6 +133,12 @@ export type Database = {
         status: "running" | "ok" | "error" | "timeout"; input_tokens: number | null; output_tokens: number | null;
         est_cost_micros: number; cost_micros: number; latency_ms: number | null; error_code: string | null; created_at: string; finished_at: string | null;
       }>;
+      // migration 37 (Zellon Assistant: ações confirmáveis)
+      ai_actions: ReadOnly<{
+        id: string; workspace_id: string; user_id: string; kind: string; level: "B" | "C"; params: Json; params_hash: string; summary: Json;
+        status: "pending" | "executing" | "done" | "failed" | "cancelled" | "expired"; result: Json | null; created_at: string; expires_at: string;
+        claimed_at: string | null; finished_at: string | null;
+      }>;
       profiles: {
         Row: { id: string; display_name: string; locale: string; default_timezone: string; updated_at: string } & Timestamps;
         Insert: never;
@@ -344,6 +350,10 @@ export type Database = {
         Args: { p_id: string; p_token: string; p_status: "ok" | "error" | "timeout"; p_model: string; p_input_tokens: number; p_output_tokens: number; p_cost_micros: number; p_latency_ms: number; p_error_code: string | null };
         Returns: string;
       };
+      ai_action_prepare: { Args: { p_workspace: string; p_kind: string; p_level: "B" | "C"; p_params: Json; p_summary: Json }; Returns: Json };
+      ai_action_claim: { Args: { p_id: string; p_hash: string; p_confirm?: string | null }; Returns: Json };
+      ai_action_finish: { Args: { p_id: string; p_ok: boolean; p_result: Json }; Returns: string };
+      ai_action_cancel: { Args: { p_id: string }; Returns: string };
       ai_usage_summary: { Args: { p_workspace: string }; Returns: Json };
       ai_posting_stats: {
         Args: { p_workspace: string; p_timezone?: string };

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { can } from "@reelsflow/domain";
 import { AppSidebar, SIDEBAR_COOKIE } from "@/components/app-sidebar";
+import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { CommandPalette } from "@/components/command-palette";
 import { GlobalActions } from "@/components/global-actions";
 import { Logo } from "@/components/logo";
@@ -69,6 +70,7 @@ export default async function WorkspaceLayout({
           </main>
           <MobileTabBar {...sidebar} />
           <CommandPalette slug={slug} />
+          <AssistantWidget slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={canCreate} />
         </div>
       </div>
     </ShellProvider>
