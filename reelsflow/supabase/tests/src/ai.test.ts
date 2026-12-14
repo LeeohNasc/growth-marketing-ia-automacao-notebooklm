@@ -262,7 +262,7 @@ describe("IA — orçamento global de tokens (migration 38)", () => {
     const extra = await createUser({ email: uniqueEmail("ai-extra") });
     await addMember(s.other, extra, "editor");
     who.push([extra, s.other]);
-    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => beginTok(who[i % 4][0], who[i % 4][1], 1000)));
+    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => { const [u, w] = who[i % 4]!; return beginTok(u, w, 1000); }));
     expect(results.filter((r) => r.ok)).toHaveLength(5);
     expect(results.filter((r) => r.reason === "provider_busy")).toHaveLength(7);
     const { rows } = await pool.query("select count(*)::int as n, sum(est_tokens)::int as t from public.ai_requests");
