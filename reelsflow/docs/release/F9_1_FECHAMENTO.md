@@ -1,7 +1,7 @@
 # F9.1: auditoria final e checklist de produção (14/12/2026)
 
 **Nada deste documento foi executado em produção.** Produção (`mxeazufhstmdvpvhfjhw`): última leitura em 12/12, com 13 migrations (1–11, 15, 17). A releitura de 14/12 foi bloqueada pela política desta sessão e não foi tentada por outro caminho.
-Homologação (`oejdfucnvrsusdbjkfmm`): 34 migrations (1–11, 15, 17, 19–39), lidas em 14/12.
+Homologação (`oejdfucnvrsusdbjkfmm`): 35 migrations (1–11, 15, 17, 19–40), lidas em 14/12 (a 40 aplicada no mesmo dia).
 
 ## 1. Auditoria: pendências separadas por tipo
 
@@ -12,8 +12,8 @@ Homologação (`oejdfucnvrsusdbjkfmm`): 34 migrations (1–11, 15, 17, 19–39),
 | R1–R5, CSP, Preview isolado da produção | fechado (12/12) | `ZELLON_RELEASE_14_DEZ.md` §13 |
 | R6 trava de migration | fechado: `lock_timeout = 10s` por migration | `scripts/release/apply-pending.sh` |
 | R7 cookie `Secure` | fechado (`194b6d3`) | `scripts/cookie-secure.test.mjs` 4/4 |
-| **Rollback das migrations 36–39 inexistente** (achado nesta auditoria) | **fechado** nesta entrega: `docs/rollback/2026121{3..6}0000{36..39}_down.sql` | cadeia 1→39→19→39 com catálogo idêntico; descida com pg_cron remove o agendamento `zellon-ai-purge` (teste em transação desfeita) |
-| `apply-pending.sh` com 21 pendentes | testado | histórico igual ao da produção (1–17) → 21/21 aplicadas; reexecução = 0; ref errado → saída 2 |
+| **Rollback das migrations 36–39 inexistente** (achado nesta auditoria) | **fechado** nesta entrega: `docs/rollback/2026121{3..6}0000{36..39}_down.sql` (e o da 40) | cadeia 1→40→19→40 com catálogo idêntico; descida com pg_cron remove o agendamento `zellon-ai-purge` (teste em transação desfeita) |
+| `apply-pending.sh` com 22 pendentes | testado | histórico igual ao da produção (1–17) → 22/22 aplicadas; reexecução = 0; ref errado → saída 2 |
 | Bloqueio indevido da IA por tokens/min | fechado no código (migration 39); **prova real pendente** (§4) | rodada 4 recalculada: carga de pico 4.077 → 1.884 |
 | Concorrência, limites globais, 429, isolamento | coberto | banco 277/277 (novos: 12 reservas paralelas de 4 pessoas em 2 workspaces → exatamente 5; cota de A não afeta B); simulado 105/105 (6 turnos simultâneos → 2 atendidos e 4 com `Retry-After`, nenhum 5xx); IA 64/64 |
 | P2 sem correção (decisão anterior: depois do lançamento) | aberto | S2: limite de exportação sem HMAC. S6: assinatura duplicada sem reembolso automático |
@@ -41,7 +41,7 @@ Homologação (`oejdfucnvrsusdbjkfmm`): 34 migrations (1–11, 15, 17, 19–39),
 | **Groq** | Plano da conta (§2). No plano atual, a IA atende **~45 turnos por dia somando todos os clientes** | gera custo |
 | B4 | Uma publicação real de teste na Zernio, ou aceite formal de lançar sem ela | publicação real |
 | C1 | Secrets de produção (inclui `GROQ_API_KEY` própria da produção) | credenciais |
-| C2 | Autorização escrita: migrations 19–39, Edge Functions (inclui `zernio-connect`), deploy e merge do PR #35 | produção |
+| C2 | Autorização escrita: migrations 19–40, Edge Functions (inclui `zernio-connect`), deploy e merge do PR #35 | produção |
 | C3 | GO/NO-GO depois do teste de fumaça | decisão final |
 
 ## 2. Limite de 100 pedidos por dia da Groq: investigação
@@ -55,7 +55,7 @@ Homologação (`oejdfucnvrsusdbjkfmm`): 34 migrations (1–11, 15, 17, 19–39),
 | **Não confirmado** | (a) se a tabela da página é do plano gratuito ou do Developer (a página não separa com clareza); (b) o TPD real (nenhum cabeçalho o informa); (c) o RPM real |
 | Como confirmar | Você, logado: console.groq.com/settings/limits. Eu não tenho acesso a essa página |
 | Efeito no produto | Cada turno do assistente usa de 1 a 3 pedidos. Com 100 por modelo por dia, a conta atende ~45 turnos por dia no total. Daí `global_daily_requests = 45` na homologação |
-| Risco ainda aberto | **RPM 10 por modelo**: não há trava global por pedidos/minuto, só por tokens/minuto e 4 turnos/min por usuário. Com 3 ou mais pessoas ao mesmo tempo, a Groq pode responder 429. O app repete uma vez se a espera for ≤ 8 s; senão, mostra "tente em instantes". **Aceitável no beta; no lançamento, exige plano pago ou uma trava global de RPM** |
+| Risco ainda aberto | **RPM 10 por modelo**: não há trava global por pedidos/minuto, só por tokens/minuto e 4 turnos/min por usuário. Com 3 ou mais pessoas ao mesmo tempo, a Groq pode responder 429. O app repete uma vez se a espera for ≤ 8 s; senão, mostra "tente em instantes". **Mitigado pela migration 40 (14/12)**: trava global de pedidos por minuto por modelo (`global_requests_per_minute = 8`, abaixo de 10), contando a estimativa dos turnos em andamento e o real dos encerrados. Acima do limite, o app responde 503 com `Retry-After` sem chamar a Groq. Coberto por 4 testes de banco e 2 do simulado; **prova com a Groq real pendente** |
 
 ## 3. Checklist de produção (ordem e critérios)
 
@@ -91,9 +91,10 @@ Homologação (`oejdfucnvrsusdbjkfmm`): 34 migrations (1–11, 15, 17, 19–39),
 | 37 | `ai_assistant_actions` | ações do assistente com confirmação e limpeza diária (pg_cron) | sim (novo) | apaga propostas e o uso da função `agent` |
 | 38 | `ai_token_budget` | orçamento global de tokens e limites do provedor | sim (novo) | perde as colunas de estimativa e de limites |
 | 39 | `ai_token_bucket` | tokens/min como balde | sim (novo) | volta à janela fixa |
+| 40 | `ai_requests_per_minute` | pedidos/min por modelo | sim (novo) | perde a trava de pedidos/min |
 
-Comprovado localmente: histórico igual ao da produção → 21/21 → reexecução 0; cadeia 1→39→19→39 com catálogo idêntico.
-Na homologação, as 21 estão aplicadas há dias, e as 36–39 desde 13–14/12.
+Comprovado localmente: histórico igual ao da produção → 22/22 → reexecução 0; cadeia 1→40→19→40 com catálogo idêntico (856 = 856).
+Na homologação, as 22 estão aplicadas; as 36–40 desde 13–14/12.
 
 ### 3.3 Depois das migrations, na mesma janela
 1. Edge Functions: `worker-tick` e **`zernio-connect`** (nova).
@@ -103,14 +104,14 @@ Na homologação, as 21 estão aplicadas há dias, e as 36–39 desde 13–14/12
 
 ### 3.4 Backup e rollback
 - Backup: `BACKUP_RESTORE.md` (procedimento comprovado localmente). **Nunca restaurar sobre a produção.**
-- Rollback: `ROLLBACK_PLAN.md`. Banco em ordem reversa, da 39 até a 20. App: *Promote* do deploy anterior. Worker: v7.
+- Rollback: `ROLLBACK_PLAN.md`. Banco em ordem reversa, da 40 até a 20. App: *Promote* do deploy anterior. Worker: v7.
 
 ### 3.5 Critérios GO/NO-GO (todos SIM para GO)
 
 | # | Critério | Hoje |
 |---|---|---|
 | 1 | Pré-requisitos 3.1 atendidos | NÃO (A5, C1, C2) |
-| 2 | 21/21 migrations aplicadas sem erro e `apply-pending` reexecutado com 0 | não executado |
+| 2 | 22/22 migrations aplicadas sem erro e `apply-pending` reexecutado com 0 | não executado |
 | 3 | Fumaça 100%: login, recuperação com e-mail real, cadastro, Biblioteca, Composer, Fila, webhook sem assinatura = 400, CSP, cookie `Secure`, worker < 2 min | não executado |
 | 4 | Stripe ativa, catálogo e marca corretos, preços Live exibidos (sem compra) | NÃO (A1–A3) |
 | 5 | Textos jurídicos sem marcadores | NÃO (A4) |

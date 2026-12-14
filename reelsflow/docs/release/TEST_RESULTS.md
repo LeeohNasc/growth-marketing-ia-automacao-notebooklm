@@ -25,8 +25,15 @@ Regra deste arquivo: cada linha diz **ambiente, commit, data, comando, resultado
 | Navegação / alcance | H | `f29875a` | 12/12 | `f0nav`, `f0reach` | **61/61 · 18/18** | — |
 | Migrations 19→35→19→35 | L | `f29875a` | 12/12 | cadeia up/down/up | esquema idêntico | — |
 | `apply-pending.sh` | L | `2843a23` | 12/12 | aplicar 17 e reexecutar | 17/17; reexecução = 0 | não executado em P |
-| `apply-pending.sh` (19–39) | L | 14/12 | 14/12 | histórico 1–17 → aplicar e reexecutar; ref errado | **21/21**; reexecução = 0; ref errado → saída 2 | não executado em P |
-| Migrations 1→39→19→39 | L | 14/12 | 14/12 | `rollback-chain.sh` | esquema idêntico (downs 36–39 novos) | — |
+| `apply-pending.sh` (19–40) | L | 14/12 | 14/12 | histórico 1–17 → aplicar e reexecutar; ref errado | **22/22**; reexecução = 0; ref errado → saída 2 | não executado em P |
+| Migrations 1→40→19→40 | L | `09e90c2` | 14/12 | `rollback-chain.sh` | esquema idêntico, catálogo 856 = 856 (downs 36–40 novos) | — |
+| Banco (RC1) | L | `09e90c2` | 14/12 | `pnpm test:db` | **281/281**; worker 153 + 5 pulados | — |
+| Assistente simulado (RC1) | L | `09e90c2` | 14/12 | `assistant-simulated.cjs` | **107/107** (inclui trava de pedidos/min) | — |
+| IA simulada (RC1) | L | `09e90c2` | 14/12 | `ai-simulated.cjs` | **64/64** | — |
+| Tipos, lint, unitários (RC1) | L | `09e90c2` | 14/12 | tsc, lint, domínio, conectores, raiz | OK · 0 avisos · 195 · 79 · 7 | — |
+| E2E (RC1) | L | `09e90c2` | 14/12 | `pnpm test:e2e` | **82 passaram / 4 pulados** | os pulados: cobrança no projeto móvel |
+| Dependências (RC1) | L | `09e90c2` | 14/12 | `pnpm audit --prod` | 3 achados (cross-spawn) → **0** após override 7.1.2 | — |
+| Backup e restauração isolada (RC1) | L | `09e90c2` | 14/12 | `backup-restore-verify.sh` (origem: banco local) | **COMPROVADA**; 86 tabelas idênticas | origem nunca é a produção |
 | Dependências | L | `dd738d9` | 12/12 | `pnpm audit --prod` | **0 vulnerabilidades** | — |
 
 ## 2. Cobrança — Stripe Sandbox real (detalhes em `STRIPE_VALIDATION.md`)

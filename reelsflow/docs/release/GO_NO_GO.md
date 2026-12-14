@@ -1,5 +1,6 @@
 # Zellon AI — Decisão GO/NO-GO (lançamento comercial de 14/12/2026)
 
+- **Atualização 14/12 (RC1, `09e90c2`)**: homologação **GO**; beta fechado de 5 usuários **GO condicional**; produção comercial **NO-GO**. Fundamentos em `ZELLON_V4_1_RC1.md` §7.
 - Avaliação: 12/12/2026, commit `dd738d9` + documentação.
 - Reavaliar em 13/12, depois das ações B, e de novo antes da janela de 14/12.
 
@@ -25,7 +26,7 @@ Vários desses itens dependem de terceiros (ativação Stripe, assessoria juríd
 | 6 | Isolamento entre clientes | **SIM** | 6/6 + 18/18 bloqueios (H) | — |
 | 7 | Backup restaurável da produção | **NÃO** | procedimento comprovado localmente | A5 (`.evidencia.txt` "COMPROVADA") |
 | 8 | Integração social principal | **PARCIAL** | conexão Zernio real (leitura) validada; publicação simulada validada | publicação real (B4); `zernio-connect` não implantada (C2) |
-| 9 | Migrations e rollback | **SIM (pronto, não aplicado)** | 1→39→19→39 idêntico; `apply-pending.sh` 21/21, reexecução 0 (14/12) | autorização (C2) |
+| 9 | Migrations e rollback | **SIM (pronto, não aplicado)** | 1→40→19→40 idêntico; `apply-pending.sh` 22/22, reexecução 0 (14/12) | autorização (C2) |
 | 10 | Monitoramento | **PARCIAL** | alertas operacionais, vigia do worker, conciliação | agendador do `/api/billing/reconcile` em produção (C1) |
 | 11 | Configuração comercial (preços, marca, termos, suporte, idioma) | **NÃO** | catálogo incoerente; marca ReelsFlow na Stripe; termos com "[a definir]"; sem e-mail de suporte; só PT-BR | A2, A3, A4 |
 | 12 | Capacidade | **INCONCLUSIVO** | 10 usuários sem erro; 25 com 7,8% de erro; teto de cerca de 94 req/s (Free) | A6. Não declarar capacidade para 100 clientes |

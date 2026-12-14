@@ -12,13 +12,13 @@ Vale para a sequência de `PRODUCTION_CHECKLIST.md`. Quem decide pelo rollback �
 | Webhook da Stripe com 4xx/5xx repetido, ou plano errado após pagamento | Alta | §4 |
 | Dados perdidos ou corrompidos | Crítica | §5 |
 
-## 1. Banco: migrations 39 → 19
+## 1. Banco: migrations 40 → 19
 
 - Rodar `docs/rollback/<versão>_down.sql` em **ordem reversa**, da última aplicada até a 20, cada um em uma transação. Apagar a linha correspondente em `supabase_migrations.schema_migrations`.
 - **Não reverter a 19.** O down dela é só documental: corrige um bug e não deve ser desfeita.
-- 36–39 (IA): a 39 e a 38 não perdem dados de negócio. A 37 apaga as propostas do assistente e remove o agendamento `zellon-ai-purge`. A 36 apaga o histórico de uso da IA. Para só desligar a IA, basta `update ai_settings set enabled=false` (sem descer).
+- 36–40 (IA): a 40, a 39 e a 38 não perdem dados de negócio (a 40 perde só as colunas de pedidos por turno). A 37 apaga as propostas do assistente e remove o agendamento `zellon-ai-purge`. A 36 apaga o histórico de uso da IA. Para só desligar a IA, basta `update ai_settings set enabled=false` (sem descer).
 - A 28 só desce se não houver áudios na Biblioteca. Os down 21–24 apagam tabelas de cobrança: só usar se nenhuma venda real tiver acontecido.
-- Evidência: cadeia 1→39→19→39 com catálogo idêntico (14/12; antes, 19→35→19→35 em 12/12) (`bash scripts/release/rollback-chain.sh`, em `TEST_RESULTS.md` §3).
+- Evidência: cadeia 1→40→19→40 com catálogo idêntico (14/12; antes, 19→35→19→35 em 12/12) (`bash scripts/release/rollback-chain.sh`, em `TEST_RESULTS.md` §3).
 
 ## 2. Worker e Edge Functions
 

@@ -571,7 +571,7 @@ Rodada 4, registro real: 13 chamadas, todas `ok`, de 520 a 3.360 tokens por turn
 | R1–R5, CSP, separação de Preview | concluídos antes (§13 de `ZELLON_RELEASE_14_DEZ.md`) |
 | R6 trava de migration | já coberto: `apply-pending.sh` usa `lock_timeout = 10s` |
 | R7 cookie `Secure` | **corrigido** (`194b6d3`): também liga com `VERCEL_ENV` production/preview ou página https; teste 4/4 |
-| Documentação de migrations | atualizada para **19–39 (21 pendentes)**; homologação com **34** (lida em 14/12) |
+| Documentação de migrations | atualizada para **19–40 (22 pendentes)**; homologação com **35** (lida em 14/12) |
 | Contagem da produção | **não relida em 14/12**: a leitura foi bloqueada pela política desta sessão; vale a de 12/12 (13 migrations) |
 
 Pendências externas (responsável), em `ACOES_DO_RESPONSAVEL.md`:
