@@ -1,7 +1,7 @@
 # Checklist de produção: implantação de 14/12/2026
 
 **Só pode ser executada com a sua autorização expressa.** Nada desta lista foi executado em produção.
-Rollback: `ROLLBACK_PLAN.md`. Backup: `BACKUP_RESTORE.md`. O que depende de você: `ACOES_DO_RESPONSAVEL.md`.
+Ordem das migrations 19–39, critérios GO/NO-GO e auditoria final: `F9_1_FECHAMENTO.md`. Rollback: `ROLLBACK_PLAN.md`. Backup: `BACKUP_RESTORE.md`. O que depende de você: `ACOES_DO_RESPONSAVEL.md`.
 
 ## 0. Estado da produção (somente leitura, 12/12/2026 às 19h UTC)
 
@@ -41,7 +41,7 @@ Rollback: `ROLLBACK_PLAN.md`. Backup: `BACKUP_RESTORE.md`. O que depende de voc�
 | `TOKEN_ENCRYPTION_KEY`, `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`, `META_*` | login nativo do Instagram (alternativa à Zernio) | só se usar o conector nativo |
 | `GROQ_API_KEY` (Sensitive; chave **própria da produção**, nunca a da homologação) | IA e Zellon Assistant (sem ela, IA fica desligada com aviso; navegação continua) | só se a IA for lançada |
 
-**IA — antes de ligar em produção** (migrations 36–38): ajustar `public.ai_settings` à capacidade REAL da conta Groq de produção (`global_tokens_per_minute` ≈ 75% do TPM, `global_tokens_per_day` ≈ 90% do TPD, `global_daily_requests`, cotas por usuário/workspace e `global_daily_budget_micros`). Os padrões da migration 38 (6.000/min, 180.000/dia) supõem o plano gratuito; com plano pago, subir. Conferir depois da 1ª chamada: `select rl_limit_tokens, rl_limit_requests from ai_requests order by created_at desc limit 1` (limites que a própria Groq informa).
+**IA — antes de ligar em produção** (migrations 36–39; a conta Groq gratuita informa 100 pedidos/dia por modelo e a documentação cita 10/min, ver `F9_1_FECHAMENTO.md` §2): ajustar `public.ai_settings` à capacidade REAL da conta Groq de produção (`global_tokens_per_minute` ≈ 75% do TPM, `global_tokens_per_day` ≈ 90% do TPD, `global_daily_requests`, cotas por usuário/workspace e `global_daily_budget_micros`). Os padrões da migration 38 (6.000/min, 180.000/dia) supõem o plano gratuito; com plano pago, subir. Conferir depois da 1ª chamada: `select rl_limit_tokens, rl_limit_requests from ai_requests order by created_at desc limit 1` (limites que a própria Groq informa).
 
 ## 3. Secrets das Edge Functions no Supabase da produção (*Edge Functions → Secrets*)
 

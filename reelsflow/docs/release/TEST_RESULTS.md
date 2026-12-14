@@ -25,6 +25,8 @@ Regra deste arquivo: cada linha diz **ambiente, commit, data, comando, resultado
 | Navegação / alcance | H | `f29875a` | 12/12 | `f0nav`, `f0reach` | **61/61 · 18/18** | — |
 | Migrations 19→35→19→35 | L | `f29875a` | 12/12 | cadeia up/down/up | esquema idêntico | — |
 | `apply-pending.sh` | L | `2843a23` | 12/12 | aplicar 17 e reexecutar | 17/17; reexecução = 0 | não executado em P |
+| `apply-pending.sh` (19–39) | L | 14/12 | 14/12 | histórico 1–17 → aplicar e reexecutar; ref errado | **21/21**; reexecução = 0; ref errado → saída 2 | não executado em P |
+| Migrations 1→39→19→39 | L | 14/12 | 14/12 | `rollback-chain.sh` | esquema idêntico (downs 36–39 novos) | — |
 | Dependências | L | `dd738d9` | 12/12 | `pnpm audit --prod` | **0 vulnerabilidades** | — |
 
 ## 2. Cobrança — Stripe Sandbox real (detalhes em `STRIPE_VALIDATION.md`)

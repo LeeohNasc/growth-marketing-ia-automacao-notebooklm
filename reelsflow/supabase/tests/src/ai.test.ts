@@ -255,6 +255,34 @@ describe("IA — orçamento global de tokens (migration 38)", () => {
     expect(b.retry_after).toBeLessThanOrEqual(60);
   });
 
+  it("concorrência global: 12 reservas em paralelo de 4 pessoas em 2 workspaces → só cabem 5 no limite de tokens/min", async () => {
+    const s = await scenario();
+    await settings({ global_tokens_per_minute: 5000, user_per_minute: 100, user_concurrent: 20, user_daily_requests: 100 });
+    const who: [string, string][] = [[s.owner, s.ws], [s.editor, s.ws], [s.outsider, s.other]];
+    const extra = await createUser({ email: uniqueEmail("ai-extra") });
+    await addMember(s.other, extra, "editor");
+    who.push([extra, s.other]);
+    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => beginTok(who[i % 4][0], who[i % 4][1], 1000)));
+    expect(results.filter((r) => r.ok)).toHaveLength(5);
+    expect(results.filter((r) => r.reason === "provider_busy")).toHaveLength(7);
+    const { rows } = await pool.query("select count(*)::int as n, sum(est_tokens)::int as t from public.ai_requests");
+    expect(rows[0]).toEqual({ n: 5, t: 5000 });
+  });
+
+  it("isolamento: cota diária esgotada no workspace A não afeta o workspace B; o limite global vale para os dois", async () => {
+    const s = await scenario();
+    await settings({ workspace_daily_requests: 2, user_per_minute: 100, user_concurrent: 20 });
+    expect((await beginTok(s.owner, s.ws, 10)).ok).toBe(true);
+    expect((await beginTok(s.editor, s.ws, 10)).ok).toBe(true);
+    expect(await beginTok(s.owner, s.ws, 10)).toMatchObject({ ok: false, reason: "workspace_daily_limit" });
+    expect((await beginTok(s.outsider, s.other, 10)).ok).toBe(true);
+    await settings({ global_daily_requests: 3 });
+    expect(await beginTok(s.outsider, s.other, 10)).toMatchObject({ ok: false, reason: "global_limit" });
+    // Quem é de fora não reserva no workspace A, mesmo com capacidade sobrando.
+    await settings({ global_daily_requests: 900, workspace_daily_requests: 80 });
+    expect(await beginTok(s.outsider, s.ws, 10)).toMatchObject({ ok: false, reason: "forbidden" });
+  });
+
   it("tokens em 24 h: uso de horas atrás conta; acima do limite → global_limit; zero desliga a regra", async () => {
     const s = await scenario();
     await settings({ global_tokens_per_day: 10000, user_concurrent: 10 });

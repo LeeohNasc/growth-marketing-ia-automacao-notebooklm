@@ -25,7 +25,7 @@ Vários desses itens dependem de terceiros (ativação Stripe, assessoria juríd
 | 6 | Isolamento entre clientes | **SIM** | 6/6 + 18/18 bloqueios (H) | — |
 | 7 | Backup restaurável da produção | **NÃO** | procedimento comprovado localmente | A5 (`.evidencia.txt` "COMPROVADA") |
 | 8 | Integração social principal | **PARCIAL** | conexão Zernio real (leitura) validada; publicação simulada validada | publicação real (B4); `zernio-connect` não implantada (C2) |
-| 9 | Migrations e rollback | **SIM (pronto, não aplicado)** | 19→35→19→35 idêntico; `apply-pending.sh` 17/17 | autorização (C2) |
+| 9 | Migrations e rollback | **SIM (pronto, não aplicado)** | 1→39→19→39 idêntico; `apply-pending.sh` 21/21, reexecução 0 (14/12) | autorização (C2) |
 | 10 | Monitoramento | **PARCIAL** | alertas operacionais, vigia do worker, conciliação | agendador do `/api/billing/reconcile` em produção (C1) |
 | 11 | Configuração comercial (preços, marca, termos, suporte, idioma) | **NÃO** | catálogo incoerente; marca ReelsFlow na Stripe; termos com "[a definir]"; sem e-mail de suporte; só PT-BR | A2, A3, A4 |
 | 12 | Capacidade | **INCONCLUSIVO** | 10 usuários sem erro; 25 com 7,8% de erro; teto de cerca de 94 req/s (Free) | A6. Não declarar capacidade para 100 clientes |

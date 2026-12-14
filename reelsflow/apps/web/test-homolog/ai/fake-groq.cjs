@@ -72,7 +72,7 @@ function pickTool(text, names) {
   for (const [re, name, args] of rules) if (re.test(t)) return { name, args: JSON.stringify(args) };
   return null;
 }
-function streamReply(j, req, res) {
+async function streamReply(j, req, res) {
   const names = (j.tools || []).map((x) => x.function?.name).filter(Boolean);
   const msgs = j.messages || [];
   const last = msgs[msgs.length - 1] || {};
@@ -80,6 +80,7 @@ function streamReply(j, req, res) {
     size: { body: JSON.stringify(j).length, tools: JSON.stringify(j.tools || []).length, system: String((msgs.find((m) => m.role === "system") || {}).content || "").length } });
   if (reject429(res)) return;
   if (mode === "500") { res.writeHead(500, { "content-type": "application/json" }); res.end(JSON.stringify({ error: { message: "erro (simulado)" } })); return; }
+  if (mode === "delay") await new Promise((r) => setTimeout(r, 2500));
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...RL });
   const send = (o) => res.write(`data: ${JSON.stringify({ id: "sim-s", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: j.model, ...o })}\n\n`);
   const end = (reason) => { send({ choices: [{ index: 0, delta: {}, finish_reason: reason }], x_groq: { usage: { prompt_tokens: 900, completion_tokens: 120, total_tokens: 1020 } } }); res.write("data: [DONE]\n\n"); res.end(); };

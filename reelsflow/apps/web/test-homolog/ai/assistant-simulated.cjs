@@ -235,6 +235,15 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 1900, 50, 'x', now() - interval '3 hours' from workspace_members where workspace_id='${WS}' limit 1`);
   r = await chat(ed.p, "Escreva uma legenda"); j = await r.json().catch(() => ({}));
   ok(r.status() === 429 && j.code === "global_limit" && Number(await (await fetch(F + "/calls")).text()) === 0, "limite GLOBAL de tokens em 24 h → 429 global_limit, provedor não chamado");
+  // Concorrência real pela aplicação: 6 turnos simultâneos do mesmo usuário (limite 2 abertos) → ≤ 2 atendidos,
+  // os demais recusados com Retry-After, sem erro 5xx e sem chamada ao provedor por turno recusado.
+  reset(); await fetch(F + "/reset"); await mode("delay"); sql("update ai_settings set user_concurrent=2 where id=1");
+  const par6 = await Promise.all(Array.from({ length: 6 }, () => chat(ed.p, "Quais contas estão conectadas?").then(async (x) => ({ s: x.status(), ra: x.headers()["retry-after"], b: await x.text() }))));
+  await mode("ok");
+  const served = par6.filter((x) => x.s === 200).length, refused = par6.filter((x) => x.s === 429 && /busy/.test(x.b) && Number(x.ra) > 0).length;
+  const rows6 = Number(sql("select count(*) from ai_requests"));
+  ok(served >= 1 && served <= 2 && refused === 6 - served && rows6 === served && !par6.some((x) => x.s >= 500),
+    `6 turnos simultâneos com 2 abertos por usuário → ${served} atendidos, ${refused} recusados com Retry-After, ${rows6} reservas, nenhum 5xx`);
   reset(); r = await chat(ed.p, "Escreva uma legenda"); await r.text();
   ok(Number(sql("select est_tokens from ai_requests order by created_at desc limit 1")) > 0, "reserva registra a estimativa de tokens (conta enquanto a chamada roda)");
   reset(); await mode("ok");
