@@ -11,6 +11,7 @@ Preparado em 14/12/2026. **Nenhum usuário foi criado e nada foi ativado.** Este
 | Produção | `mxeazufhstmdvpvhfjhw` | **não é usada no beta** |
 | Cobrança | Sem variáveis da Stripe na Vercel `criaflow-demo` | o checkout responde "indisponível": **nenhuma cobrança é possível** |
 | Publicação | Contas simuladas (`ENABLE_SIMULATED_ACCOUNTS`) | publicar não envia nada a redes reais |
+| Conexão de redes reais | Função `zernio-connect` publicada; falta `ZERNIO_API_KEY` de homologação (você) | a página mostra "em configuração"; procedimento em `docs/CONEXAO_REDES_ZERNIO.md` |
 | IA | Groq, chave só no ambiente Production da `criaflow-demo` | limites na §3 |
 
 ## 2. Entrada dos 5 usuários
