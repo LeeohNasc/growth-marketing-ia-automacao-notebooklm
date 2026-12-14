@@ -31,7 +31,7 @@ Ordem recomendada: **A** (sem isso não há lançamento) → **B** (homologaçã
 | # | Ação | Destrava |
 |---|---|---|
 | C1 | Cadastrar as variáveis e secrets de produção (`PRODUCTION_CHECKLIST.md` §2 e §3), incluindo **`ZERNIO_API_KEY` de produção** nas Edge Functions | deploy |
-| C2 | **Autorizar por escrito**: migrations 19–35, Edge Functions (incluindo a nova `zernio-connect`), deploy do app e merge do PR #35 | lançamento |
+| C2 | **Autorizar por escrito**: migrations 19–38, Edge Functions (incluindo a nova `zernio-connect`), deploy do app e merge do PR #35 | lançamento |
 | C3 | Decisão GO/NO-GO depois da fumaça (`GO_NO_GO.md`) | abertura comercial |
 
 ## O que eu faço sem você

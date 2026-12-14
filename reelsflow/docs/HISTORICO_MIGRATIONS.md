@@ -67,3 +67,16 @@ Produção (leitura `list_migrations`): as mesmas 13 da tabela acima (1–11, 15
 Não existe migration 18 nesta linha do repositório. Rollback de cada uma em `docs/rollback/` e prova da cadeia em
 `scripts/release/rollback-chain.sh` (ver `docs/ZELLON_RELEASE_14_DEZ.md` §11.4). Documentos anteriores que falam em
 "18–34 (17)" estão errados; os que falam em "19–27" ou "19–33" eram retratos de datas anteriores.
+
+## Atualização 14/12/2026 (IA)
+
+| # | Arquivo | O que faz | Homologação |
+|---|---|---|---|
+| 36 | `20261213000036_ai_usage.sql` | Cotas, orçamento e registro de uso da IA (sem conteúdo) | aplicada |
+| 37 | `20261214000037_ai_assistant_actions.sql` | Ações do assistente só com confirmação humana; limpeza diária `zellon-ai-purge` | aplicada |
+| 38 | `20261215000038_ai_token_budget.sql` | Orçamento GLOBAL de tokens (min e 24 h) e registro dos limites do provedor; troca as assinaturas de `ai_begin`/`ai_finish` com parâmetros novos OPCIONAIS (versões antigas do app continuam funcionando) | aplicada em 14/12 |
+
+Homologação (leitura de `supabase_migrations.schema_migrations` em 14/12): **33** = 1–11, 15, 17, 19–38.
+Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–38 = 20**.
+Rollback da 38: recriar `ai_begin(uuid,text,text,bigint)` e `ai_finish(... 9 parâmetros)` da migration 37/36 e remover
+as colunas novas (`est_tokens`, `rl_*`, `global_tokens_per_*`); nenhuma outra tabela depende delas.
