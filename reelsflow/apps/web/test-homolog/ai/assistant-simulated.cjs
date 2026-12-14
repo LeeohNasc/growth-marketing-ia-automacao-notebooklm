@@ -8,7 +8,7 @@ const WS = process.env.AI_SIM_WS, WS_OTHER = process.env.AI_SIM_WS_OTHER, SLUG =
 let fails = 0, n = 0; const ok = (c, m) => { n++; console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const sql = (q) => execSync(`psql -h 127.0.0.1 -p 57022 -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc "${q.replace(/"/g, '\\"')}"`, { env: { ...process.env, PGPASSWORD: "postgres" } }).toString().trim();
 const mode = (m) => fetch(`${F}/mode?m=${m}`); const flog = async () => (await fetch(`${F}/log`)).json();
-const reset = () => { sql("delete from public.ai_requests"); sql("update public.ai_settings set enabled=true,user_per_minute=120,user_concurrent=2,user_daily_requests=200,workspace_daily_requests=400,workspace_monthly_requests=4000,global_daily_requests=4000,global_daily_budget_micros=20000000 where id=1"); };
+const reset = () => { sql("delete from public.ai_requests"); sql("update public.ai_settings set enabled=true,user_per_minute=120,user_concurrent=2,user_daily_requests=200,workspace_daily_requests=400,workspace_monthly_requests=4000,global_daily_requests=4000,global_daily_budget_micros=20000000,global_tokens_per_minute=100000000,global_tokens_per_day=2000000000 where id=1"); };
 async function login(browser, email, dev) {
   const ctx = await browser.newContext(dev || { viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage();
   await p.goto(B + "/login"); await p.getByLabel("E-mail").fill(email); await p.getByLabel("Senha").fill(PW); await p.getByRole("button", { name: "Entrar" }).click(); await p.waitForURL(/\/w(\/|$)/);
@@ -92,10 +92,15 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   ok(L[0].max === 1200 && L[0].effort === "low" && /^[0-9a-f]{32}$/.test(L[0].user || ""), "limites enviados: saída 1200, esforço baixo, usuário = hash");
   ok(/Nunca invente/.test(sys) && /DADOS/.test(sys) && sys.length < 3000, `prompt de sistema compacto (${sys.length} caracteres) com regras anti-invenção/anti-injeção`);
   ok(L[0].tools.length === 0 && r.headers()["x-assistant-tools"] === "none", "escrita pura vai sem definições de ferramentas (economia de tokens)");
-  await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_help ARGS:{} Quais contas estão conectadas?"); await r.text(); L = await flog();
-  ok(L[0].tools.includes("get_queue") && !L[0].tools.some((t) => t.startsWith("prepare_")), "pergunta sobre dados: só ferramentas de consulta");
-  await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_help ARGS:{} pause a campanha"); await r.text(); L = await flog();
-  ok(L[0].tools.includes("get_queue") && L[0].tools.includes("prepare_campaign") && L[0].tools.includes("prepare_retry_jobs"), "pedido de ação: dono/admin recebe consulta + propostas B e C");
+  await fetch(F + "/reset"); r = await chat(ed.p, "Quais contas estão conectadas?"); await r.text(); L = await flog();
+  ok(JSON.stringify(L[0].tools) === '["get_connections"]' && r.headers()["x-assistant-tools"] === "read", "consulta: só a ferramenta do assunto (contas → get_connections)");
+  ok(L.length === 2 && L[1].tools.length === 0, `consulta: passo da resposta vai SEM definições de ferramentas (${L.map((x) => x.tools.length).join("→")})`);
+  await fetch(F + "/reset"); r = await chat(ed.p, "Tem alguma publicação com falha na fila?"); await r.text(); L = await flog();
+  ok(L[0].tools.includes("get_queue") && !L[0].tools.some((t) => t.startsWith("prepare_")) && L[0].tools.length <= 3, "consulta sobre a fila: só leitura da fila");
+  await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_campaigns ARGS:{} pause a campanha"); await r.text(); L = await flog();
+  ok(JSON.stringify([...L[0].tools].sort()) === '["get_campaigns","prepare_campaign_status"]', "pedido de ação: só consulta + preparo do assunto (" + L[0].tools.join(",") + ")");
+  await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_help ARGS:{} faça isso por mim, prepare"); await r.text(); L = await flog();
+  ok(L[0].tools.includes("get_queue") && L[0].tools.includes("prepare_campaign") && L[0].tools.includes("prepare_retry_jobs"), "ação sem assunto reconhecido: dono/admin recebe consulta + propostas B e C");
   ok(!JSON.stringify(L).includes("ai-editor@sim.local") && !/eyJhbGci|sb_publishable|sim-not-a-real-key/.test(JSON.stringify(L.map((x) => x.msgs))), "nada de e-mail, tokens ou chaves enviado ao provedor");
 
   // ---------- V2: ferramentas com dados reais ----------
@@ -132,7 +137,7 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   // ---------- V3: proposta → confirmação vinculada ----------
   const before = sql(`select count(*) from campaigns where workspace_id='${WS}'`);
   const args = { name: "Lote IA " + RUN, media_ids: MEDIA, account_ids: [ACC], start_date: TOMORROW, days: 7, weekdays: [1, 2, 3, 4, 5, 6, 7], times: ["10:00", "18:00"], captions: [{ media_id: MEDIA[0], caption: "Legenda IA " + RUN }] };
-  r = await chat(ed.p, `TOOL:prepare_campaign ARGS:${JSON.stringify(args)}`); s = parse(await r.text());
+  r = await chat(ed.p, `Crie uma campanha nova com estes vídeos. TOOL:prepare_campaign ARGS:${JSON.stringify(args)}`); s = parse(await r.text());
   const A = s.outputs.find((o) => o.action)?.action;
   ok(A && A.level === "B" && A.summary.lines.some((l) => /PLANEJADAS/.test(l)), "prepare_campaign: proposta nível B com prévia");
   ok(sql(`select count(*) from campaigns where workspace_id='${WS}'`) === before, "proposta NÃO cria nada antes da confirmação");
@@ -199,6 +204,33 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   reset(); sql("update ai_settings set user_concurrent=1 where id=1"); await mode("delay");
   const cc = await Promise.all([1, 2, 3].map((i) => chat(ed.p, "paralelo " + i).then((x) => x.status())));
   ok(cc.filter((x) => x === 200).length === 1 && cc.filter((x) => x === 429).length === 2, `concorrência por pessoa (1): ${cc.join(",")}`);
+  reset(); await mode("ok");
+
+  // ---------- 429 controlado e capacidade global de tokens ----------
+  reset(); await fetch(F + "/reset"); await mode("429ra1"); let t1 = Date.now(); r = await chat(ed.p, "Escreva algo com 429 curto"); s = parse(await r.text());
+  let calls = Number(await (await fetch(F + "/calls")).text());
+  ok(s.text.includes("legenda sugerida") && !s.errors.length && calls === 2 && Date.now() - t1 >= 1000, `429 com Retry-After 1 s → espera e UMA nova tentativa, resposta normal (${calls} chamadas, ${Date.now() - t1} ms)`);
+  row = sql("select rl_limit_tokens||'|'||rl_remaining_tokens||'|'||rl_limit_requests from ai_requests order by created_at desc limit 1");
+  ok(row === "8000|7000|1000", "limites informados pelo provedor ficam registrados na chamada: " + row);
+  await fetch(F + "/reset"); await mode("429ra30"); t1 = Date.now(); r = await chat(ed.p, "Escreva algo com 429 longo"); s = parse(await r.text());
+  calls = Number(await (await fetch(F + "/calls")).text());
+  ok(/ocupado/.test(s.errors.join(" ")) && calls === 1 && Date.now() - t1 < 8000, `429 com Retry-After 30 s → falha rápida sem repetir (${calls} chamada, ${Date.now() - t1} ms)`);
+  ok(sql("select status||'|'||coalesce(input_tokens,0) from ai_requests order by created_at desc limit 1") === "error|0", "429 recusado: registrado como erro, sem tokens");
+  await fetch(F + "/reset"); await mode("500"); r = await chat(ed.p, "Escreva algo 500"); await r.text(); calls = Number(await (await fetch(F + "/calls")).text());
+  ok(calls === 1, `5xx não é repetido (evita geração/custo duplicado): ${calls} chamada`);
+  await mode("ok"); reset(); await fetch(F + "/reset");
+  sql("update ai_settings set global_tokens_per_minute=3000 where id=1");
+  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 2500, 300, 'x', now() - interval '20 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
+  r = await chat(ed.p, "Quais contas estão conectadas?"); j = await r.json().catch(() => ({}));
+  calls = Number(await (await fetch(F + "/calls")).text());
+  const ra = Number(r.headers()["retry-after"]);
+  ok(r.status() === 503 && j.code === "provider_busy" && ra >= 3 && ra <= 60 && calls === 0, `limite GLOBAL de tokens/min (todos os usuários) → 503 com Retry-After ${ra}s, provedor não chamado`);
+  reset(); sql("update ai_settings set global_tokens_per_day=2000 where id=1");
+  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 1900, 50, 'x', now() - interval '3 hours' from workspace_members where workspace_id='${WS}' limit 1`);
+  r = await chat(ed.p, "Escreva uma legenda"); j = await r.json().catch(() => ({}));
+  ok(r.status() === 429 && j.code === "global_limit" && Number(await (await fetch(F + "/calls")).text()) === 0, "limite GLOBAL de tokens em 24 h → 429 global_limit, provedor não chamado");
+  reset(); r = await chat(ed.p, "Escreva uma legenda"); await r.text();
+  ok(Number(sql("select est_tokens from ai_requests order by created_at desc limit 1")) > 0, "reserva registra a estimativa de tokens (conta enquanto a chamada roda)");
   reset(); await mode("ok");
 
   // ---------- widget (UI) ----------

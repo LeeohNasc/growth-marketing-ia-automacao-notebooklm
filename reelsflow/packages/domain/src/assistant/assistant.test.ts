@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assistantToolScope,
+  assistantToolSet,
   ACTION_MIN_LEVEL,
   ASSISTANT_ACTION_KINDS,
   ASSISTANT_DESTINATION_KEYS,
@@ -122,5 +123,43 @@ describe("assistantToolScope", () => {
     expect(assistantToolScope("Cancel the failed jobs")).toBe("all");
     expect(assistantToolScope("Crea una campaña con mis videos")).toBe("all");
     expect(assistantToolScope("sim", "Posso preparar a proposta para você confirmar?")).toBe("all");
+  });
+});
+
+describe("assistantToolSet (economia de tokens)", () => {
+  it("ação de legenda leva só a fila e o preparo de legenda (+ leitura do assunto)", () => {
+    const set = assistantToolSet("Sugira uma legenda nova para a publicação agendada e prepare a atualização", "all")!;
+    expect(set).toContain("get_queue");
+    expect(set).toContain("prepare_caption_updates");
+    expect(set.filter((n) => n.startsWith("prepare_"))).toEqual(["prepare_caption_updates"]);
+  });
+  it("pausar campanha leva campanhas + preparo de status", () => {
+    expect(assistantToolSet("Pause a campanha mais recente", "all")).toEqual(["get_campaigns", "prepare_campaign_status"]);
+  });
+  it("consulta leva só as ferramentas do assunto e nunca prepare_*", () => {
+    expect(assistantToolSet("Quais contas estão conectadas?", "read")).toEqual(["get_connections"]);
+    expect(assistantToolSet("Como foram meus resultados no último mês?", "read")).toEqual(["get_metrics"]);
+    expect(assistantToolSet("Tem publicação com falha na fila?", "read")).toEqual(["get_queue", "get_job_attempts"]);
+    expect(assistantToolSet("Pause a campanha", "read")!.some((n) => n.startsWith("prepare_"))).toBe(false);
+  });
+  it("sem assunto reconhecido volta ao escopo inteiro; escrita pura não leva ferramentas", () => {
+    expect(assistantToolSet("me ajude com isso aqui", "read")).toBeNull();
+    expect(assistantToolSet("sim, pode", "all")).toBeNull();
+    expect(assistantToolSet("Escreva uma legenda", "none")).toEqual([]);
+  });
+});
+
+describe("compactConversation (histórico enxuto)", () => {
+  it("corta respostas antigas do assistente e mantém os pedidos do usuário", () => {
+    const long = "x".repeat(2000);
+    const turns = Array.from({ length: 10 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", text: i % 2 ? long : `pergunta ${i}` }));
+    turns.push({ role: "user", text: "última" });
+    const c = compactConversation(turns);
+    expect(c.recent).toHaveLength(6);
+    const assistants = c.recent.filter((t) => t.role === "assistant");
+    expect(assistants.at(-1)!.text.length).toBeLessThanOrEqual(701);
+    expect(assistants[0]!.text.length).toBeLessThanOrEqual(241);
+    expect(c.recent.at(-1)!.text).toBe("última");
+    expect(c.summary).toContain("pergunta 0");
   });
 });

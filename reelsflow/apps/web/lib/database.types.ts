@@ -345,9 +345,10 @@ export type Database = {
     Views: Record<string, never>;
     Functions: {
       // migration 36 (IA)
-      ai_begin: { Args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number }; Returns: Json };
+      ai_begin: { Args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens?: number }; Returns: Json };
       ai_finish: {
-        Args: { p_id: string; p_token: string; p_status: "ok" | "error" | "timeout"; p_model: string; p_input_tokens: number; p_output_tokens: number; p_cost_micros: number; p_latency_ms: number; p_error_code: string | null };
+        Args: { p_id: string; p_token: string; p_status: "ok" | "error" | "timeout"; p_model: string; p_input_tokens: number; p_output_tokens: number; p_cost_micros: number; p_latency_ms: number; p_error_code: string | null;
+          p_rl_limit_requests?: number | null; p_rl_remaining_requests?: number | null; p_rl_limit_tokens?: number | null; p_rl_remaining_tokens?: number | null };
         Returns: string;
       };
       ai_action_prepare: { Args: { p_workspace: string; p_kind: string; p_level: "B" | "C"; p_params: Json; p_summary: Json }; Returns: Json };

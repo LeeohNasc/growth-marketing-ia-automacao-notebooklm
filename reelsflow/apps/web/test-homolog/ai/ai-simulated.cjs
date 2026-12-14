@@ -6,7 +6,7 @@ const WS = process.env.AI_SIM_WS, WS_OTHER = process.env.AI_SIM_WS_OTHER, SLUG =
 let fails = 0, n = 0; const ok = (c, m) => { n++; console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const sql = (q) => execSync(`psql -h 127.0.0.1 -p 57022 -U postgres -d postgres -tAc "${q.replace(/"/g, '\\"')}"`, { env: { ...process.env, PGPASSWORD: "postgres" } }).toString().trim();
 const mode = (m) => fetch(`${F}/mode?m=${m}`); const flog = async () => (await fetch(`${F}/log`)).json();
-const reset = () => { sql("delete from public.ai_requests"); sql("update public.ai_settings set enabled=true,user_per_minute=120,user_concurrent=2,user_daily_requests=30,workspace_daily_requests=80,workspace_monthly_requests=800,global_daily_requests=900,global_daily_budget_micros=2000000 where id=1"); };
+const reset = () => { sql("delete from public.ai_requests"); sql("update public.ai_settings set enabled=true,user_per_minute=120,user_concurrent=2,user_daily_requests=30,workspace_daily_requests=80,workspace_monthly_requests=800,global_daily_requests=900,global_daily_budget_micros=2000000,global_tokens_per_minute=100000000,global_tokens_per_day=2000000000 where id=1"); };
 async function login(browser, email, dev) {
   const ctx = await browser.newContext(dev || { viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage();
   await p.goto(B + "/login"); await p.getByLabel("E-mail").fill(email); await p.getByLabel("Senha").fill(PW); await p.getByRole("button", { name: "Entrar" }).click(); await p.waitForURL(/\/w(\/|$)/);

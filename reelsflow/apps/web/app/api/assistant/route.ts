@@ -6,6 +6,7 @@ import {
   ASSISTANT_DESTINATIONS,
   assistantTier,
   assistantToolScope,
+  assistantToolSet,
   compactConversation,
   costMicros,
   destinationHref,
@@ -16,6 +17,7 @@ import {
 } from "@reelsflow/domain";
 import { AI_ERROR_TEXT, aiConfig, classify, type AiErrorCode } from "@/lib/ai/server";
 import { modelAvailable } from "@/lib/ai/models";
+import { providerFetch, type RateLimits } from "@/lib/ai/provider";
 import { loadAssistantCtx, type AssistantCtx } from "@/lib/assistant/context";
 import { buildTools } from "@/lib/assistant/tools";
 import { sameOrigin } from "@/lib/billing/server";
@@ -26,7 +28,10 @@ export const maxDuration = 60;
 
 const MAX_BODY = 64 * 1024;
 const MAX_TEXT = 2000;
-const MAX_STEPS = 5;
+const MAX_STEPS = 4;
+const TOTAL_MS = 50_000;
+/** Média medida das definições de ferramenta (JSON enviado ao provedor), em tokens por ferramenta. */
+const TOKENS_PER_TOOL = 200;
 const MAX_OUTPUT = 1200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -149,15 +154,36 @@ export async function POST(request: NextRequest) {
   const model = cfg.models[tier];
   if ((await modelAvailable(model)) === false) return err("not_configured", AI_ERROR_TEXT.not_configured, 503);
 
-  const { recent, summary } = compactConversation(body.turns, 8);
+  const { recent, summary } = compactConversation(body.turns);
   const page = pageContext(body.page);
   const system = instructions(ctx, page, summary);
   const messages: ModelMessage[] = recent.map((t) => ({ role: t.role, content: t.text }));
 
-  // Estimativa conservadora para a reserva: prompt + definições de ferramentas (~2.500 tokens) a cada passo provável.
-  const promptTokens = estimateTokens(system.length + recent.reduce((n, t) => n + t.text.length, 0)) + 2500;
-  const estCost = costMicros(model, promptTokens * 3, MAX_OUTPUT * 2);
-  const { data: begun, error: beginErr } = await supabase.rpc("ai_begin", { p_workspace: ctx.workspace.id, p_feature: "agent", p_tier: tier, p_est_cost_micros: estCost });
+  // Só as ferramentas que o pedido pode precisar: cada definição viaja em toda chamada e em todo passo (limite de
+  // tokens/min da conta do provedor). Escopo (nenhuma/leitura/todas) e, dentro dele, o assunto do pedido.
+  const tools = buildTools(ctx);
+  const prevAssistant = [...body.turns].reverse().find((t) => t.role === "assistant")?.text ?? "";
+  const scope = assistantToolScope(last, prevAssistant);
+  const wanted = assistantToolSet(last, scope);
+  const scoped = Object.fromEntries(
+    Object.entries(tools).filter(
+      ([name]) => (scope === "all" || (scope === "read" && !name.startsWith("prepare_"))) && (wanted === null || wanted.includes(name)),
+    ),
+  ) as typeof tools;
+  const toolCount = Object.keys(scoped).length;
+
+  // Estimativa para a reserva (cotas e orçamento global de tokens): prompt + ferramentas a cada passo provável.
+  const steps = toolCount === 0 ? 1 : scope === "all" ? 3 : 2;
+  const promptTokens = estimateTokens(system.length + recent.reduce((n, t) => n + t.text.length, 0)) + 60;
+  const estTokens = Math.min(60_000, steps * (promptTokens + toolCount * TOKENS_PER_TOOL) + (steps - 1) * 600 + 400);
+  const estCost = costMicros(model, estTokens, MAX_OUTPUT);
+  const { data: begun, error: beginErr } = await supabase.rpc("ai_begin", {
+    p_workspace: ctx.workspace.id,
+    p_feature: "agent",
+    p_tier: tier,
+    p_est_cost_micros: estCost,
+    p_est_tokens: estTokens,
+  });
   if (beginErr) {
     console.error("[assistant] ai_begin", { code: beginErr.code });
     return err("provider_error", "Não foi possível usar o assistente agora.", 500);
@@ -171,6 +197,8 @@ export async function POST(request: NextRequest) {
   const started = Date.now();
   let finished = false;
   const used = { in: 0, out: 0 };
+  let limits: RateLimits | null = null;
+  let providerRetries = 0;
   const finish = async (status: "ok" | "error" | "timeout", inTok: number, outTok: number, code: string | null) => {
     if (finished) return;
     finished = true;
@@ -186,18 +214,25 @@ export async function POST(request: NextRequest) {
       p_cost_micros: cost,
       p_latency_ms: Math.min(Date.now() - started, 600_000),
       p_error_code: code,
+      p_rl_limit_requests: limits?.limitRequests ?? null,
+      p_rl_remaining_requests: limits?.remainingRequests ?? null,
+      p_rl_limit_tokens: limits?.limitTokens ?? null,
+      p_rl_remaining_tokens: limits?.remainingTokens ?? null,
     });
     if (error) console.error("[assistant] ai_finish", { code: error.code });
   };
 
-  const groq = createGroq({ apiKey: cfg.apiKey, ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}) });
-  const tools = buildTools(ctx);
-  // Só as ferramentas que o pedido pode precisar: cada definição viaja em toda chamada (limite de tokens/min do provedor).
-  const prevAssistant = [...body.turns].reverse().find((t) => t.role === "assistant")?.text ?? "";
-  const scope = assistantToolScope(last, prevAssistant);
-  const scoped = Object.fromEntries(
-    Object.entries(tools).filter(([name]) => scope === "all" || (scope === "read" && !name.startsWith("prepare_"))),
-  ) as typeof tools;
+  // 429 do provedor: UMA nova tentativa controlada (Retry-After curto e dentro do tempo do pedido); 5xx e tempo
+  // esgotado não são repetidos (o provedor pode ter gerado e cobrado). Limites informados ficam registrados.
+  const groq = createGroq({
+    apiKey: cfg.apiKey,
+    ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
+    fetch: providerFetch({
+      deadline: started + TOTAL_MS,
+      onLimits: (l) => (limits = l),
+      onRetry: () => (providerRetries += 1),
+    }),
+  });
   let errorCode: AiErrorCode = "provider_error";
   let timedOut = false;
 
@@ -208,6 +243,8 @@ export async function POST(request: NextRequest) {
     tools: scoped,
     // Proposta pronta = o cartão de confirmação já diz tudo. Parar aqui evita um passo extra que, no limite de
     // tokens/min do provedor, costumava estourar o tempo e mostrar erro com a proposta já criada.
+    // Consulta: depois do passo com ferramentas, o modelo só precisa escrever a resposta; sem reenviar as definições.
+    prepareStep: ({ stepNumber }) => (scope === "read" && stepNumber >= 1 ? { activeTools: [] } : undefined),
     stopWhen: [
       isStepCount(MAX_STEPS),
       ({ steps }) => (steps.at(-1)?.toolResults ?? []).some((r) => r.toolName.startsWith("prepare_") && Boolean((r.output as { action?: unknown } | undefined)?.action)),
@@ -215,9 +252,9 @@ export async function POST(request: NextRequest) {
     toolCallConcurrency: 3,
     maxOutputTokens: MAX_OUTPUT,
     temperature: 0.3,
-    maxRetries: 1,
+    maxRetries: 0,
     abortSignal: request.signal,
-    timeout: { totalMs: 50_000, stepMs: 25_000, toolMs: 10_000 },
+    timeout: { totalMs: TOTAL_MS, stepMs: 25_000, toolMs: 10_000 },
     providerOptions: {
       groq: {
         reasoningEffort: "low",
@@ -235,7 +272,7 @@ export async function POST(request: NextRequest) {
     onError: async ({ error }) => {
       const c = classify(error);
       errorCode = c.code;
-      console.error("[assistant] falha", { model, code: c.code, name: (error as Error)?.name, ...providerErrorInfo(error) });
+      console.error("[assistant] falha", { model, code: c.code, name: (error as Error)?.name, providerRetries, ...providerErrorInfo(error) });
       await finish(c.status, used.in, used.out, c.code);
     },
     onAbort: async () => {
@@ -268,5 +305,5 @@ export async function POST(request: NextRequest) {
       },
     }),
   );
-  return createUIMessageStreamResponse({ stream, headers: { "cache-control": "no-store", "x-assistant-route": "model", "x-assistant-tools": scope } });
+  return createUIMessageStreamResponse({ stream, headers: { "cache-control": "no-store", "x-assistant-route": "model", "x-assistant-tools": scope, "x-assistant-tool-count": String(toolCount) } });
 }

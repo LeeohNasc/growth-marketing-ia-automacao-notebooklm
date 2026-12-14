@@ -40,7 +40,8 @@ beforeEach(async () => {
   await pool.query("delete from public.ai_requests");
   await pool.query(`update public.ai_settings set enabled = true, user_per_minute = 6, user_concurrent = 2, user_daily_requests = 30,
     workspace_daily_requests = 80, workspace_monthly_requests = 800, global_daily_requests = 900,
-    global_daily_budget_micros = 2000000, stale_after = interval '2 minutes' where id = 1`);
+    global_daily_budget_micros = 2000000, global_tokens_per_minute = 6000, global_tokens_per_day = 180000,
+    stale_after = interval '2 minutes' where id = 1`);
 });
 
 describe("IA — permissões e isolamento", () => {
@@ -210,3 +211,64 @@ describe("IA — limites", () => {
     await expectPgError(stats(s.viewer, "Marte/Olympus"), ["22023"]);
   });
 });
+
+// Migration 38: capacidade do provedor somando TODOS os usuários e funções (tokens/min e tokens em 24 h).
+const beginTok = (uid: string, ws: string, estTokens: number): Promise<Begin & { retry_after?: number }> =>
+  asUser(uid, async (db) => (await db.query("select public.ai_begin($1, 'caption', 'fast', 10, $2) as r", [ws, estTokens])).rows[0].r, { commit: true });
+
+describe("IA — orçamento global de tokens (migration 38)", () => {
+  it("tokens/min: chamadas em andamento contam pela estimativa, de pessoas e workspaces diferentes", async () => {
+    const s = await scenario();
+    await settings({ global_tokens_per_minute: 5000, user_concurrent: 10, user_per_minute: 60 });
+    const a = await beginTok(s.editor, s.ws, 3000);
+    expect(a.ok).toBe(true);
+    const b = await beginTok(s.outsider, s.other, 3000); // outra pessoa, outro workspace
+    expect(b).toMatchObject({ ok: false, reason: "provider_busy" });
+    expect(b.retry_after).toBeGreaterThanOrEqual(3);
+    expect(b.retry_after).toBeLessThanOrEqual(60);
+    // Uso real menor que a estimativa libera capacidade (ai_finish grava 120+80 tokens).
+    expect(await finish(s.editor, a.id!, a.token!)).toBe("finished");
+    expect((await beginTok(s.outsider, s.other, 3000)).ok).toBe(true);
+  });
+
+  it("tokens/min: janela vazia sempre deixa passar (pedido maior que o limite não fica bloqueado para sempre)", async () => {
+    const s = await scenario();
+    await settings({ global_tokens_per_minute: 1000 });
+    expect((await beginTok(s.owner, s.ws, 5000)).ok).toBe(true);
+  });
+
+  it("tokens em 24 h: uso de horas atrás conta; acima do limite → global_limit; zero desliga a regra", async () => {
+    const s = await scenario();
+    await settings({ global_tokens_per_day: 10000, user_concurrent: 10 });
+    await pool.query(
+      `insert into public.ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at)
+       values ($1, $2, 'caption', 'fast', 'ok', 9000, 500, 'x', now() - interval '5 hours')`,
+      [s.other, s.outsider],
+    );
+    expect(await beginTok(s.owner, s.ws, 1000)).toMatchObject({ ok: false, reason: "global_limit" });
+    expect((await beginTok(s.owner, s.ws, 400)).ok).toBe(true);
+    await settings({ global_tokens_per_day: 0 });
+    expect((await beginTok(s.owner, s.ws, 5000)).ok).toBe(true);
+  });
+
+  it("estimativa inválida é recusada; limites do provedor ficam registrados no fechamento", async () => {
+    const s = await scenario();
+    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 1, -1)", [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 1, 999999)", [s.ws])), ["22023"]);
+    const r = await beginTok(s.owner, s.ws, 700);
+    const out = await asUser(
+      s.owner,
+      async (db) =>
+        (await db.query("select public.ai_finish($1, $2, 'ok', 'm', 10, 5, 1, 100, null, 1000, 990, 8000, 7000) as r", [r.id, r.token])).rows[0].r,
+      { commit: true },
+    );
+    expect(out).toBe("finished");
+    const row = (await pool.query("select est_tokens, rl_limit_requests, rl_remaining_requests, rl_limit_tokens, rl_remaining_tokens from public.ai_requests where id = $1", [r.id])).rows[0];
+    expect(row).toEqual({ est_tokens: 700, rl_limit_requests: 1000, rl_remaining_requests: 990, rl_limit_tokens: 8000, rl_remaining_tokens: 7000 });
+    await expectPgError(
+      asUser(s.owner, (db) => db.query("select public.ai_finish($1, $2, 'ok', 'm', 1, 1, 1, 1, null, -1, null, null, null)", [r.id, r.token])),
+      ["22023"],
+    );
+  });
+});
+

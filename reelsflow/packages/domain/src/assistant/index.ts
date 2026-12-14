@@ -169,18 +169,30 @@ export function assistantTier(text: string): "fast" | "smart" {
 export type ChatTurn = { role: "user" | "assistant"; text: string };
 
 /**
- * Mantém as últimas `keep` mensagens inteiras e condensa as anteriores num resumo determinístico (só os pedidos do
- * usuário, encurtados) — sem chamar o modelo.
+ * Mantém as últimas `keep` mensagens e condensa as anteriores num resumo determinístico (só os pedidos do usuário,
+ * encurtados) — sem chamar o modelo. Respostas antigas do assistente são cortadas: a última fica com até
+ * `lastAssistantChars` caracteres e as anteriores com até `olderAssistantChars` (o histórico vai em TODA chamada e
+ * em todo passo com ferramenta; respostas longas eram a segunda maior fonte de tokens).
  */
-export function compactConversation(turns: ChatTurn[], keep = 8): { recent: ChatTurn[]; summary: string | null } {
-  if (turns.length <= keep) return { recent: turns, summary: null };
+export function compactConversation(
+  turns: ChatTurn[],
+  keep = 6,
+  opts: { lastAssistantChars?: number; olderAssistantChars?: number } = {},
+): { recent: ChatTurn[]; summary: string | null } {
+  const lastMax = opts.lastAssistantChars ?? 700;
+  const olderMax = opts.olderAssistantChars ?? 240;
+  const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
+  const kept = turns.length <= keep ? turns : turns.slice(-keep);
+  const lastAssistant = kept.map((t) => t.role).lastIndexOf("assistant");
+  const recent = kept.map((t, i) => (t.role === "assistant" ? { ...t, text: clip(t.text, i === lastAssistant ? lastMax : olderMax) } : t));
+  if (turns.length <= keep) return { recent, summary: null };
   const old = turns.slice(0, turns.length - keep);
   const asks = old
     .filter((t) => t.role === "user")
     .map((t) => t.text.replace(/\s+/g, " ").trim().slice(0, 120))
     .filter(Boolean)
-    .slice(-8);
-  return { recent: turns.slice(-keep), summary: asks.length ? `Pedidos anteriores do usuário: ${asks.map((a) => `"${a}"`).join("; ")}` : null };
+    .slice(-6);
+  return { recent, summary: asks.length ? `Pedidos anteriores do usuário: ${asks.map((a) => `"${a}"`).join("; ")}` : null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -257,4 +269,44 @@ export function assistantToolScope(text: string, recentAssistant = ""): Assistan
   if (/\b(prepar|proposta|confirm)/.test(strip(recentAssistant)) && /^(sim|pode|ok|isso|claro|yes|si|vale|go)\b/.test(t)) return "all";
   if (WRITE_RE.test(t) && !DATA_RE.test(t)) return "none";
   return "read";
+}
+
+
+// Grupos de ferramentas por intenção. Cada definição de ferramenta viaja em TODA chamada e em todo passo: mandar só
+// as do assunto do pedido é a maior economia de tokens. Sem assunto reconhecido, volta ao conjunto do escopo.
+const READ_GROUPS: [RegExp, string[]][] = [
+  [/\b(conta|contas|conex|conect|perfil|perfis|account|cuenta|token|reconect)/, ["get_connections"]],
+  [/\b(campanh|campaign|campa|lote)/, ["get_campaigns"]],
+  [/\b(fila|falh|erro|revis|tentativ|queue|fail|error|cola|fallo|pendente|travad|presa)/, ["get_queue", "get_job_attempts"]],
+  [/\b(calend|agend|proxim|semana|conflit|horario|dia livre|calendar|schedul|programad|semana que vem)/, ["get_calendar"]],
+  [/\b(metric|resultado|desempenho|alcance|engaj|curtid|visualiz|result|rendimiento|performance|melhor horario)/, ["get_metrics"]],
+  [/\b(bibliotec|video|videos|conteudo|midia|library|biblioteca|contenido)/, ["get_library"]],
+  [/\b(como (funciona|faco|uso|publico|conecto|agendo|crio)|ajuda|onde fica|how (do|does|can)|help|como (se )?usa|tutorial)/, ["get_help"]],
+  [/\b(abr(a|e|ir)|leve|me leve|ir para|va para|open|go to|navegue|mostre a tela)/, ["navigate"]],
+];
+const ACTION_GROUPS: [RegExp, string[]][] = [
+  [/\b(legenda|caption|descripci|texto da public|copy da public)/, ["get_queue", "prepare_caption_updates"]],
+  [/\b(reagend|reprogram|reschedul|mude (o )?horario|mudar (o )?horario|mova|mover|trocar (o )?horario|outro horario|adiar|antecip)/, ["get_queue", "get_calendar", "prepare_reschedule"]],
+  [/\b(paus|retom|arquiv|pause|resume|archive|reanud|despaus)/, ["get_campaigns", "prepare_campaign_status"]],
+  [/\b(aprov|approve|agende (o|a|esse|este|esta|essa) (lote|conteudo|campanha|planejad)|agendar (o|a) (lote|conteudo|campanha))/, ["get_campaigns", "get_calendar", "prepare_schedule_campaign"]],
+  [/\b(tent(e|ar|a) de novo|tentar novamente|reenvi|retry|reintent|refaz)/, ["get_queue", "get_job_attempts", "prepare_retry_jobs"]],
+  [/\b(cancel)/, ["get_queue", "prepare_cancel_jobs"]],
+  [/\b(cri(e|ar|a)\b.*(campanha|lote|calendario)|planej|organiz|distribu|monte|create .*campaign|plan |crea(r)? .*campa|nueva campa)/, ["get_library", "get_connections", "get_calendar", "prepare_campaign"]],
+];
+
+/**
+ * Ferramentas a enviar para este pedido, dentro do escopo já decidido por `assistantToolScope`.
+ * `null` = sem assunto reconhecido (usa todas as do escopo). Nunca acrescenta ferramentas fora do escopo.
+ */
+export function assistantToolSet(text: string, scope: AssistantToolScope): string[] | null {
+  if (scope === "none") return [];
+  const t = strip(text);
+  const pick = (groups: [RegExp, string[]][]) => groups.filter(([re]) => re.test(t)).flatMap(([, names]) => names);
+  if (scope === "all") {
+    const act = pick(ACTION_GROUPS);
+    if (!act.length) return null;
+    return [...new Set([...act, ...pick(READ_GROUPS)])];
+  }
+  const read = pick(READ_GROUPS);
+  return read.length ? [...new Set(read)] : null;
 }

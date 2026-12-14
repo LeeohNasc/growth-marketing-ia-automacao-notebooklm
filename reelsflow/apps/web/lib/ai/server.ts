@@ -21,6 +21,7 @@ import {
 } from "@reelsflow/domain";
 import type { createClient } from "@/lib/supabase/server";
 import { modelAvailable } from "./models";
+import { providerFetch, type RateLimits } from "./provider";
 
 /**
  * Execução das funções de IA no SERVIDOR. Fluxo de cada chamada:
@@ -164,13 +165,15 @@ export async function runAi<F extends AiFeature>(
   if ((await modelAvailable(model)) === false) return { ok: false, code: "not_configured", message: AI_ERROR_TEXT.not_configured };
   const maxOutputTokens = maxOutputTokensFor(args.feature, input as { days?: number });
   const { system, prompt } = buildPrompt(args.feature, input, ctx);
-  const estCost = costMicros(model, estimateTokens(system.length + prompt.length) + 200, maxOutputTokens);
+  const estIn = estimateTokens(system.length + prompt.length) + 200;
+  const estCost = costMicros(model, estIn, maxOutputTokens);
 
   const { data: begun, error: beginErr } = await supabase.rpc("ai_begin", {
     p_workspace: args.workspaceId,
     p_feature: args.feature,
     p_tier: spec.tier,
     p_est_cost_micros: estCost,
+    p_est_tokens: Math.min(60_000, estIn + maxOutputTokens),
   });
   if (beginErr) throw new Error(`ai_begin: ${beginErr.code ?? "erro"}`);
   const b = begun as unknown as { ok: boolean; id?: string; token?: string; reason?: AiErrorCode; retry_after?: number; limit?: number };
@@ -179,8 +182,15 @@ export async function runAi<F extends AiFeature>(
     return { ok: false, code, message: AI_ERROR_TEXT[code], retryAfter: b.retry_after, limit: b.limit };
   }
 
-  const groq = createGroq({ apiKey: cfg.apiKey, ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}) });
   const started = Date.now();
+  const totalMs = args.feature === "plan" ? 55_000 : 25_000;
+  let limits: RateLimits | null = null;
+  // 429: uma nova tentativa controlada respeitando Retry-After (ver lib/ai/provider.ts); sem repetição no SDK.
+  const groq = createGroq({
+    apiKey: cfg.apiKey,
+    ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
+    fetch: providerFetch({ deadline: started + totalMs, reserveMs: 4000, onLimits: (l) => (limits = l) }),
+  });
   const finish = (status: "ok" | "error" | "timeout", inTok: number, outTok: number, cost: number, errorCode: string | null) =>
     supabase.rpc("ai_finish", {
       p_id: b.id!,
@@ -192,6 +202,10 @@ export async function runAi<F extends AiFeature>(
       p_cost_micros: cost,
       p_latency_ms: Math.min(Date.now() - started, 600_000),
       p_error_code: errorCode,
+      p_rl_limit_requests: limits?.limitRequests ?? null,
+      p_rl_remaining_requests: limits?.remainingRequests ?? null,
+      p_rl_limit_tokens: limits?.limitTokens ?? null,
+      p_rl_remaining_tokens: limits?.remainingTokens ?? null,
     });
 
   try {
@@ -202,8 +216,8 @@ export async function runAi<F extends AiFeature>(
       output: Output.object({ schema: AI_OUTPUT[args.feature] as unknown as z.ZodType<AiOutput<F>> }),
       maxOutputTokens,
       temperature: spec.temperature,
-      maxRetries: 1,
-      timeout: args.feature === "plan" ? 55_000 : 25_000,
+      maxRetries: 0,
+      timeout: totalMs,
       providerOptions: {
         groq: {
           reasoningEffort: "low",
