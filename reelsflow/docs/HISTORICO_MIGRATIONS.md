@@ -77,10 +77,12 @@ Não existe migration 18 nesta linha do repositório. Rollback de cada uma em `d
 | 38 | `20261215000038_ai_token_budget.sql` | Orçamento GLOBAL de tokens (min e 24 h) e registro dos limites do provedor; troca as assinaturas de `ai_begin`/`ai_finish` com parâmetros novos OPCIONAIS (versões antigas do app continuam funcionando) | aplicada em 14/12 |
 | 39 | `20261216000039_ai_token_bucket.sql` | Tokens/min como balde que reabastece aos poucos (como a Groq); só reescreve `ai_begin`, mesma assinatura e permissões | aplicada em 14/12 |
 | 40 | `20261217000040_ai_requests_per_minute.sql` | Pedidos por minuto por modelo (`global_requests_per_minute`, padrão 8; Groq: 10). Novas colunas `est_requests`/`requests`; `ai_begin` e `ai_finish` ganham parâmetro opcional (app antigo continua funcionando) | aplicada em 14/12 |
+| 41 | `20261218000041_account_deletion_safety.sql` | Exclusão de conta segura: workspace com assinatura Stripe vigente não pode ser apagado (direto, por saída ou em cascata da conta); RPC `account_deletion_subscription_blockers()`; registro `app.account_deletions` sem dados pessoais (hash do id + contagens) | aplicada em 14/12 |
 
-Homologação (leitura de `supabase_migrations.schema_migrations` em 14/12): **35** = 1–11, 15, 17, 19–40.
-Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–40 = 22**.
+Homologação (leitura de `supabase_migrations.schema_migrations` em 14/12): **36** = 1–11, 15, 17, 19–41.
+Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–41 = 23**.
 Rollback da 38: recriar `ai_begin(uuid,text,text,bigint)` e `ai_finish(... 9 parâmetros)` da migration 37/36 e remover
 as colunas novas (`est_tokens`, `rl_*`, `global_tokens_per_*`); nenhuma outra tabela depende delas.
 Rollback da 39: reaplicar o corpo de `ai_begin` da migration 38 (mesma assinatura; nada mais muda).
 Rollback da 40: `docs/rollback/20261217000040_down.sql` (recria `ai_begin` da 39 e `ai_finish` da 38).
+Rollback da 41: `docs/rollback/20261218000041_down.sql` (remove guarda, RPC e registro; perde só os hashes do registro).

@@ -25,6 +25,37 @@ export async function updateProfileAction(_prev: ActionState, formData: FormData
   return { ok: true, message: "Perfil atualizado.", values };
 }
 
+const DELETE_FAILED = "Não foi possível excluir a conta agora. Nenhum dado foi apagado. Tente novamente em alguns minutos ou fale com o suporte.";
+const DELETE_UNAVAILABLE = "A exclusão de conta está indisponível no momento. Nenhum dado foi apagado. Tente novamente mais tarde ou fale com o suporte.";
+
+function soleOwnerMessage(names: string[]): string {
+  return `Você é o único proprietário de: ${names.join(", ")}. Transfira a propriedade ou exclua esses workspaces antes de excluir a conta.`;
+}
+function subscriptionMessage(names: string[]): string {
+  return `Há uma assinatura ativa em: ${names.join(", ")}. Cancele a assinatura em Assinatura → Gerenciar assinatura antes de excluir a conta. Nenhum dado foi apagado.`;
+}
+
+/** Traduz a resposta da Edge Function em mensagem para a pessoa — sem detalhes internos. */
+async function describeDeleteError(error: unknown): Promise<{ message: string; gone?: boolean }> {
+  const context = (error as { context?: Response } | null)?.context;
+  if (!context || typeof context.status !== "number") return { message: DELETE_FAILED };
+  const body = (await context.json?.().catch(() => null)) as { error?: string; workspaces?: unknown } | null;
+  const names = Array.isArray(body?.workspaces) ? body.workspaces.filter((n): n is string => typeof n === "string") : [];
+  switch (body?.error) {
+    case "sole_owner":
+      return { message: soleOwnerMessage(names) };
+    case "active_subscription":
+      return { message: subscriptionMessage(names) };
+    case "unauthorized":
+      return { message: "Sua sessão expirou. Entre de novo e repita a exclusão.", gone: true };
+    case "not_configured":
+      return { message: DELETE_UNAVAILABLE };
+  }
+  // 404 sem corpo reconhecido = função não publicada neste ambiente (a causa do erro original).
+  if (context.status === 404 || context.status === 503) return { message: DELETE_UNAVAILABLE };
+  return { message: DELETE_FAILED };
+}
+
 export async function deleteAccountAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
@@ -33,25 +64,33 @@ export async function deleteAccountAction(_prev: ActionState, formData: FormData
   const parsed = deleteAccountSchema(auth.user.email).safeParse({ confirmEmail: formData.get("confirmEmail") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
 
+  // Verificações prévias (o banco revalida as mesmas regras dentro da transação de exclusão).
   const { data: blockers, error: blockersError } = await supabase.rpc("account_deletion_blockers");
   if (blockersError) return { message: "Não foi possível verificar seus workspaces. Tente novamente." };
-  if (blockers && blockers.length > 0) {
-    const names = blockers.map((b) => b.workspace_name).join(", ");
-    return {
-      message: `Você é o único proprietário de: ${names}. Transfira a propriedade ou exclua esses workspaces antes de excluir a conta.`,
-    };
-  }
+  if (blockers && blockers.length > 0) return { message: soleOwnerMessage(blockers.map((b) => b.workspace_name)) };
 
-  // O banco revalida: a exclusão falha se o usuário ainda for o último owner de um workspace com membros.
+  const { data: subs, error: subsError } = await supabase.rpc("account_deletion_subscription_blockers");
+  if (subsError) return { message: "Não foi possível verificar suas assinaturas. Tente novamente." };
+  if (subs && subs.length > 0) return { message: subscriptionMessage(subs.map((b) => b.workspace_name)) };
+
   const admin = createAdminClient();
   if (admin) {
     const { error } = await admin.auth.admin.deleteUser(auth.user.id);
-    if (error) return { message: "Não foi possível excluir a conta. Tente novamente ou contate o suporte." };
+    if (error) {
+      console.error(JSON.stringify({ level: "error", msg: "account deletion failed", status: error.status ?? null }));
+      return { message: DELETE_FAILED };
+    }
   } else {
     // Sem service role no app web (deploy padrão): a Edge Function "delete-account" faz a exclusão
     // com a chave injetada pela Supabase, validando o JWT do próprio usuário.
-    const { error } = await supabase.functions.invoke("delete-account", { method: "POST" });
-    if (error) return { message: "Não foi possível excluir a conta. Tente novamente ou contate o suporte." };
+    const { data, error } = await supabase.functions.invoke("delete-account", { method: "POST", timeout: 20000 });
+    if (error) {
+      const status = (error as { context?: Response }).context?.status ?? null;
+      console.error(JSON.stringify({ level: "error", msg: "account deletion failed", status }));
+      const { message } = await describeDeleteError(error);
+      return { message };
+    }
+    if (!(data as { deleted?: boolean } | null)?.deleted) return { message: DELETE_FAILED };
   }
 
   await supabase.auth.signOut();

@@ -426,6 +426,10 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { workspace_id: string; workspace_name: string; other_members: number }[];
       };
+      account_deletion_subscription_blockers: {
+        Args: Record<string, never>;
+        Returns: { workspace_id: string; workspace_name: string }[];
+      };
     };
     Enums: { workspace_role: WorkspaceRole; media_status: MediaStatus; card_render_status: CardRenderStatus; social_platform: SocialPlatform; campaign_status: CampaignStatus; job_status: JobStatusDb };
     CompositeTypes: Record<string, never>;

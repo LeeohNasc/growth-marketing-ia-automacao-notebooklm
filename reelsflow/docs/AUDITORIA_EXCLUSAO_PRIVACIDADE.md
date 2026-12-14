@@ -96,3 +96,41 @@ Cada item de código exige autorização própria (migration e/ou mudança no wo
 PR separado prepara: fila durável de desconexão preenchida **antes** da exclusão em cascata (gatilhos em
 `social_accounts`), proteção contra contas compartilhadas, processamento idempotente pelo worker com
 retentativas e alerta operacional ao esgotar as tentativas. Testado só com dados fictícios e conector simulado.
+
+## 7. Correção P0 — "Não foi possível excluir a conta" (14/12/2026)
+
+**Causa raiz.** O app de homologação (`criaflow-demo`, Supabase `oejdfucnvrsusdbjkfmm`) não tem service role, então a
+exclusão passa pela Edge Function `delete-account` — que **nunca tinha sido publicada** nesse projeto. Toda tentativa
+recebia `404 NOT_FOUND` do gateway antes de qualquer exclusão, e o app mostrava a mensagem genérica.
+Tentativa anterior: **nenhuma exclusão parcial** (usuários = perfis = 10; nenhum workspace sem membro ou sem dono;
+nenhum item pendente em `storage_gc`; nenhuma assinatura Stripe).
+
+**Lacuna encontrada na revisão.** Quem era o único membro de um workspace com assinatura Stripe vigente podia excluir a
+conta: o workspace e a linha da assinatura sumiam em cascata e a cobrança na Stripe continuava. O mesmo valia para
+excluir o workspace ou sair dele.
+
+**Correção.**
+- Migration 41: gatilho que recusa apagar workspace com assinatura Stripe vigente (`active`, `trialing`, `past_due`,
+  `unpaid`, sem cancelamento programado); RPC `account_deletion_subscription_blockers()`; registro
+  `app.account_deletions` (hash do id, data e contagens; sem e-mail, nome ou id), gravado na mesma transação.
+- `delete-account`: verifica proprietário único (409 `sole_owner`) e assinatura (409 `active_subscription`) antes de
+  apagar; conta já excluída = concluída (repetição segura); se o banco recusar no meio (corrida), nada é apagado e o
+  motivo volta compreensível; logs só com códigos.
+- App: mensagens claras ("indisponível no momento. Nenhum dado foi apagado", assinatura ativa com o nome do workspace,
+  sessão expirada), sem detalhes internos; o mesmo tratamento ao excluir ou sair de workspace com assinatura ativa.
+- Workspaces compartilhados continuam preservados pelas regras existentes (`guard_last_owner`, `cleanup_empty_workspace`);
+  arquivos do workspace removido entram em `storage_gc` (o worker apaga).
+
+**Testes (ambiente isolado; nenhuma conta real excluída).**
+- Banco (`apps/worker/test/account-deletion-audit.test.ts`, cenários A–L): sem assinatura; assinatura ativa (bloqueia sem
+  apagar nada, inclusive trial/inadimplente; libera após cancelar; repetição inofensiva); assinatura encerrada; dono;
+  membro de workspace compartilhado com assinatura; mídias e publicações agendadas; permissões; registro sem dados pessoais.
+- Função (`supabase/functions/delete-account/index.test.ts`), contra GoTrue + Postgres locais: sem assinatura, assinatura
+  ativa, proprietário único, membro, **falha intermediária** (assinatura ativada entre a verificação e a exclusão) e nova tentativa.
+- Tela (`apps/web/test-homolog/account-deletion/`, 18 verificações): erro original (função ausente) → mensagem clara e
+  nada apagado → nova tentativa conclui; assinatura ativa; dono único; membro; registro sem e-mail.
+
+**Homologação.** Migration 41 aplicada e `delete-account` publicada (v1, `verify_jwt` ligado) em 14/12. Verificado sem
+excluir contas: sem login → 401; GET autenticado → 405 (código da função rodando); verificações prévias → vazias para a
+conta demo; anônimo na RPC nova → 401. A exclusão real em homologação deve ser feita **pelo responsável** com uma conta
+de teste criada para isso.

@@ -7,7 +7,7 @@ Ordem das migrations 19–39, critérios GO/NO-GO e auditoria final: `F9_1_FECHA
 
 | Item | Produção hoje | Necessário para lançar |
 |---|---|---|
-| Supabase `mxeazufhstmdvpvhfjhw` | 13 migrations (1–11, 15, 17); 19 MB de banco; 172 MB em Storage; 3 usuários | migrations 19–40 (22 pendentes; contagem da produção lida em 12/12, não relida em 14/12) |
+| Supabase `mxeazufhstmdvpvhfjhw` | 13 migrations (1–11, 15, 17); 19 MB de banco; 172 MB em Storage; 3 usuários | migrations 19–41 (23 pendentes; contagem da produção lida em 12/12, não relida em 14/12) |
 | Plano do Supabase | **Free** (organização inteira) | decisão sua (ver §1, item 0) |
 | Edge Functions | `worker-tick` v7, `delete-account` v3, `meta-data-deletion` v2 | as mesmas, mais **`zernio-connect`**, que hoje não existe em nenhum ambiente |
 | Vercel `reelsflow` (Production) | só 3 variáveis públicas: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | as variáveis do §2 |

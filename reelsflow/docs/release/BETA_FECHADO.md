@@ -7,7 +7,7 @@ Preparado em 14/12/2026. **Nenhum usuário foi criado e nada foi ativado.** Este
 | Item | Valor | Situação |
 |---|---|---|
 | App | `https://criaflow-demo.vercel.app` (projeto Vercel `criaflow-demo`) | no ar com o commit RC1 |
-| Banco | Supabase de homologação `oejdfucnvrsusdbjkfmm` | 35 migrations (1–11, 15, 17, 19–40) |
+| Banco | Supabase de homologação `oejdfucnvrsusdbjkfmm` | 36 migrations (1–11, 15, 17, 19–41) |
 | Produção | `mxeazufhstmdvpvhfjhw` | **não é usada no beta** |
 | Cobrança | Sem variáveis da Stripe na Vercel `criaflow-demo` | o checkout responde "indisponível": **nenhuma cobrança é possível** |
 | Publicação | Contas simuladas (`ENABLE_SIMULATED_ACCOUNTS`) | publicar não envia nada a redes reais |
