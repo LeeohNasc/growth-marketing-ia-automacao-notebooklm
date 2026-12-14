@@ -4,7 +4,10 @@
 // Ordem segura (nada é apagado se uma verificação falhar):
 //   1. autentica o usuário pelo próprio JWT;
 //   2. recusa (409) se ele for o único proprietário de workspace com outros membros  → sole_owner;
-//   3. recusa (409) se algum workspace que seria apagado junto tiver assinatura Stripe vigente → active_subscription;
+//   3. recusa (409) se algum workspace que seria apagado junto tiver assinatura que ainda pode cobrar → active_subscription,
+//      ou assinatura "em cancelamento" sem conferência recente com a Stripe → subscription_unconfirmed;
+//   3b. assinatura em cancelamento com período pago restante: exige {"acknowledgePaidPeriod": true} no corpo,
+//      senão 409 paid_period_ack_required (a pessoa perde o acesso pago restante, sem reembolso automático);
 //   4. apaga o usuário (cascatas do banco removem perfil, vínculos e workspaces só dele; o banco revalida 2 e 3
 //      dentro da mesma transação e grava app.account_deletions sem dados pessoais).
 // Repetição: se a conta já não existe, responde como concluída (idempotente).
@@ -45,6 +48,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return json(401, { error: "unauthorized" });
+  const body = (await req.json().catch(() => null)) as { acknowledgePaidPeriod?: unknown } | null;
+  const acknowledged = body?.acknowledgePaidPeriod === true;
 
   // Cliente do próprio usuário: auth.uid() nas RPCs é ele (RLS e SECURITY DEFINER com auth.uid()).
   const asUser = make(url, anon, {
@@ -69,14 +74,27 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const { data: subs, error: e2 } = await asUser.rpc("account_deletion_subscription_blockers");
     if (e2) return json(503, { error: "check_failed" });
     if (Array.isArray(subs) && subs.length > 0) {
+      const rows = subs as { workspace_name: string; reason?: string | null }[];
+      const unconfirmed = rows.every((b) => b.reason === "subscription_unconfirmed");
       return json(409, {
-        error: "active_subscription",
-        workspaces: subs.map((b: { workspace_name: string }) => b.workspace_name),
+        error: unconfirmed ? "subscription_unconfirmed" : "active_subscription",
+        workspaces: rows.map((b) => b.workspace_name),
       });
     }
     return null;
   };
-  const blocked = await check();
+  const checkPaid = async (): Promise<Response | null> => {
+    const { data: paid, error } = await asUser.rpc("account_deletion_paid_periods");
+    if (error) return json(503, { error: "check_failed" });
+    if (Array.isArray(paid) && paid.length > 0 && !acknowledged) {
+      return json(409, {
+        error: "paid_period_ack_required",
+        workspaces: (paid as { workspace_name: string; paid_until: string | null }[]).map((p) => ({ name: p.workspace_name, paidUntil: p.paid_until })),
+      });
+    }
+    return null;
+  };
+  const blocked = (await check()) ?? (await checkPaid());
   if (blocked) {
     log({ level: "info", msg: "delete-account blocked", status: blocked.status });
     return blocked;

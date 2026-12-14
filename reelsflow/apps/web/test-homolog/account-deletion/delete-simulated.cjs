@@ -32,9 +32,10 @@ async function login(browser, u) {
   await p.getByRole("button", { name: "Entrar" }).click(); await p.waitForURL(/\/w(\/|$)|\/onboarding/);
   return p;
 }
-async function tryDelete(p, u) {
+async function tryDelete(p, u, ack = false) {
   await p.goto(B + "/account");
   await p.getByLabel(/Digite seu e-mail/).fill(u.email);
+  if (ack) await p.getByLabel(/Entendo que perco o acesso pago/).check();
   await p.getByRole("button", { name: "Excluir minha conta" }).click();
   // Espera o fim do envio: ou a navegação para o login, ou o botão volta ao normal com a mensagem no formulário.
   const form = p.locator("form", { has: p.getByLabel(/Digite seu e-mail/) });
@@ -48,7 +49,8 @@ async function tryDelete(p, u) {
   return { url: p.url(), alerts };
 }
 const exists = (id) => sql(`select count(*) from auth.users where id='${id}'`) === "1";
-const liveSub = (ws, cancel) => sql(`update public.subscriptions set provider='stripe', stripe_subscription_id='sub_test_${tag}_${Math.random().toString(36).slice(2)}', provider_status='active', cancel_at_period_end=${cancel} where workspace_id='${ws}'`);
+// Assinatura SIMULADA (nenhuma chamada à Stripe); estado "confirmado agora" como após webhook/releitura.
+const liveSub = (ws, cancel, status = "active") => sql(`update public.subscriptions set provider='stripe', stripe_subscription_id='sub_test_${tag}_${Math.random().toString(36).slice(2)}', provider_status='${status}', cancel_at_period_end=${cancel}, provider_synced_at=now(), current_period_end=now() + interval '10 days' where workspace_id='${ws}'`);
 const shot = async (p, n) => OUT && p.screenshot({ path: `${OUT}/${n}.png`, fullPage: false });
 
 (async () => {
@@ -82,9 +84,18 @@ const shot = async (p, n) => OUT && p.screenshot({ path: `${OUT}/${n}.png`, full
     await shot(p, "03-assinatura-ativa");
     check(/assinatura ativa/.test(r.alerts) && r.alerts.includes(`DEL pago ${tag}`), "explica a assinatura e o workspace: " + r.alerts);
     check(exists(u1.id), "nada apagado");
-    liveSub(u1.ws.id, true);
+    liveSub(u1.ws.id, true, "past_due");
     r = await tryDelete(p, u1);
-    check(/account-deleted/.test(r.url) && !exists(u1.id), "após cancelar, exclui");
+    check(/pagamento pendente/.test(r.alerts) && exists(u1.id), "em cancelamento com pagamento pendente: bloqueia: " + r.alerts);
+    liveSub(u1.ws.id, true);
+    await p.goto(B + "/account");
+    const notice = await p.locator("[data-periodo-pago]").innerText().catch(() => "");
+    await shot(p, "03b-periodo-pago");
+    check(/acesso pago até/.test(notice) && /não há reembolso automático/.test(notice), "aviso do período pago na tela: " + notice);
+    r = await tryDelete(p, u1, false);
+    check(/acesso pago ainda vale/.test(r.alerts) && exists(u1.id), "sem marcar a confirmação: não exclui");
+    r = await tryDelete(p, u1, true);
+    check(/account-deleted/.test(r.url) && !exists(u1.id), "com a confirmação marcada, exclui");
     await p.context().close();
 
     console.log("4. proprietário de workspace com membro + membro de workspace compartilhado");

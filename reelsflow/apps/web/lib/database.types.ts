@@ -428,7 +428,11 @@ export type Database = {
       };
       account_deletion_subscription_blockers: {
         Args: Record<string, never>;
-        Returns: { workspace_id: string; workspace_name: string }[];
+        Returns: { workspace_id: string; workspace_name: string; reason: "active_subscription" | "subscription_unconfirmed" }[];
+      };
+      account_deletion_paid_periods: {
+        Args: Record<string, never>;
+        Returns: { workspace_id: string; workspace_name: string; paid_until: string | null }[];
       };
     };
     Enums: { workspace_role: WorkspaceRole; media_status: MediaStatus; card_render_status: CardRenderStatus; social_platform: SocialPlatform; campaign_status: CampaignStatus; job_status: JobStatusDb };

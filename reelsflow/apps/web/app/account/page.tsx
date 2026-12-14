@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getProfile, requireUser } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
 import { DeleteAccountForm, ProfileForm } from "./account-forms";
 
 export const metadata: Metadata = { title: "Minha conta" };
@@ -15,6 +16,10 @@ export default async function AccountPage() {
   const user = await requireUser();
   const profile = await getProfile(user.id);
   const email = user.email ?? "";
+  // Assinaturas canceladas que ainda têm acesso pago (só dos workspaces que a exclusão apagaria).
+  const supabase = await createClient();
+  const { data: paid } = await supabase.rpc("account_deletion_paid_periods");
+  const paidPeriods = (paid ?? []).map((p) => ({ name: p.workspace_name, paidUntil: p.paid_until }));
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex items-center justify-between px-4 py-4 sm:px-6">
@@ -82,7 +87,7 @@ export default async function AccountPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <DeleteAccountForm email={email} />
+            <DeleteAccountForm email={email} paidPeriods={paidPeriods} />
           </CardContent>
         </Card>
       </main>

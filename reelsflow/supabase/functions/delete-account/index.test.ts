@@ -14,8 +14,12 @@ const assert = (c: unknown, m: string) => {
   if (!c) throw new Error("falhou: " + m);
 };
 const silent = () => {};
-const post = (token?: string) =>
-  new Request("http://f/", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} });
+const post = (token?: string, body?: unknown) =>
+  new Request("http://f/", {
+    method: "POST",
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
 Deno.test("só POST; sem chaves = 503 sem detalhes; sem token = 401", async () => {
   const keys = { SUPABASE_URL: "http://x", SUPABASE_ANON_KEY: "a", SUPABASE_SERVICE_ROLE_KEY: "s" };
@@ -65,9 +69,12 @@ Deno.test({
       return (Array.isArray(data) ? data[0] : data).id as string;
     }
     const exists = async (id: string) => (await sql`select 1 from auth.users where id = ${id}`).length === 1;
-    const liveSub = (ws: string, cancel = false) =>
+    // Assinatura simulada (nenhuma chamada à Stripe). synced: estado confirmado agora (como após webhook/releitura).
+    const liveSub = (ws: string, cancel = false, status = "active", synced = true) =>
       sql`update public.subscriptions set provider = 'stripe', stripe_subscription_id = ${"sub_test_" + crypto.randomUUID()},
-          provider_status = 'active', cancel_at_period_end = ${cancel} where workspace_id = ${ws}`;
+          provider_status = ${status}, cancel_at_period_end = ${cancel},
+          provider_synced_at = ${synced ? sql`now()` : sql`now() - interval '2 hours'`},
+          current_period_end = now() + interval '10 days' where workspace_id = ${ws}`;
 
     try {
       // 1. sem assinatura: exclui; workspace só dele some; arquivos entram na fila; registro sem e-mail
@@ -96,9 +103,22 @@ Deno.test({
       body = await r.json();
       assert(r.status === 409 && body.error === "active_subscription" && body.workspaces?.[0] === `Pago ${run}`, "assinatura bloqueia");
       assert(await exists(b.id), "nada apagado com assinatura ativa");
+      // em cancelamento, mas com pagamento pendente: continua bloqueado
+      await liveSub(wsB, true, "past_due");
+      r = await handle(post(b.token, { acknowledgePaidPeriod: true }), deps);
+      assert(r.status === 409 && (await r.json()).error === "active_subscription", "past_due em cancelamento bloqueia");
+      // em cancelamento sem confirmação recente com a Stripe
+      await liveSub(wsB, true, "active", false);
+      r = await handle(post(b.token, { acknowledgePaidPeriod: true }), deps);
+      assert(r.status === 409 && (await r.json()).error === "subscription_unconfirmed", "sem confirmação recente bloqueia");
+      // em cancelamento confirmado: exige reconhecer a perda do período pago
       await liveSub(wsB, true);
       r = await handle(post(b.token), deps);
-      assert(r.status === 200 && !(await exists(b.id)), "após cancelar, exclui");
+      body = await r.json();
+      assert(r.status === 409 && body.error === "paid_period_ack_required" && body.workspaces?.[0]?.name === `Pago ${run}` && body.workspaces?.[0]?.paidUntil, "pede confirmação do período pago");
+      assert(await exists(b.id), "nada apagado sem confirmação");
+      r = await handle(post(b.token, { acknowledgePaidPeriod: true }), deps);
+      assert(r.status === 200 && !(await exists(b.id)), "com confirmação, exclui");
 
       // 4. proprietário único com membro: 409; o membro sai e o workspace (dos outros) continua
       const c = await newUser("c");
@@ -138,7 +158,7 @@ Deno.test({
       assert((await sql`select 1 from public.profiles where id = ${e.id}`).length === 1, "corrida: perfil intacto");
       // nova tentativa após cancelar → conclui
       await liveSub(wsE, true);
-      r = await handle(post(e.token), deps);
+      r = await handle(post(e.token, { acknowledgePaidPeriod: true }), deps);
       assert(r.status === 200 && !(await exists(e.id)), "nova tentativa conclui");
 
       // logs: nenhum id ou e-mail
