@@ -206,7 +206,12 @@ export async function POST(request: NextRequest) {
     system,
     messages,
     tools: scoped,
-    stopWhen: isStepCount(MAX_STEPS),
+    // Proposta pronta = o cartão de confirmação já diz tudo. Parar aqui evita um passo extra que, no limite de
+    // tokens/min do provedor, costumava estourar o tempo e mostrar erro com a proposta já criada.
+    stopWhen: [
+      isStepCount(MAX_STEPS),
+      ({ steps }) => (steps.at(-1)?.toolResults ?? []).some((r) => r.toolName.startsWith("prepare_") && Boolean((r.output as { action?: unknown } | undefined)?.action)),
+    ],
     toolCallConcurrency: 3,
     maxOutputTokens: MAX_OUTPUT,
     temperature: 0.3,
