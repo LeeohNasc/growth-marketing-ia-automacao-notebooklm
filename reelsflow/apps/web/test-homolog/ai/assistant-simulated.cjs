@@ -94,7 +94,7 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   ok(L[0].tools.length === 0 && r.headers()["x-assistant-tools"] === "none", "escrita pura vai sem definições de ferramentas (economia de tokens)");
   await fetch(F + "/reset"); r = await chat(ed.p, "Quais contas estão conectadas?"); await r.text(); L = await flog();
   ok(JSON.stringify(L[0].tools) === '["get_connections"]' && r.headers()["x-assistant-tools"] === "read", "consulta: só a ferramenta do assunto (contas → get_connections)");
-  ok(L.length === 2 && L[1].tools.length === 0, `consulta: passo da resposta vai SEM definições de ferramentas (${L.map((x) => x.tools.length).join("→")})`);
+  ok(L.length === 2 && JSON.stringify(L[1].tools) === '["get_connections"]', `consulta: passo da resposta mantém só a mesma ferramenta, nunca retira (o provedor recusa chamada fora da lista): ${L.map((x) => x.tools.length).join("→")}`);
   await fetch(F + "/reset"); r = await chat(ed.p, "Tem alguma publicação com falha na fila?"); await r.text(); L = await flog();
   ok(L[0].tools.includes("get_queue") && !L[0].tools.some((t) => t.startsWith("prepare_")) && L[0].tools.length <= 3, "consulta sobre a fila: só leitura da fila");
   await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_campaigns ARGS:{} pause a campanha"); await r.text(); L = await flog();
@@ -215,7 +215,8 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   await fetch(F + "/reset"); await mode("429ra30"); t1 = Date.now(); r = await chat(ed.p, "Escreva algo com 429 longo"); s = parse(await r.text());
   calls = Number(await (await fetch(F + "/calls")).text());
   ok(/ocupado/.test(s.errors.join(" ")) && calls === 1 && Date.now() - t1 < 8000, `429 com Retry-After 30 s → falha rápida sem repetir (${calls} chamada, ${Date.now() - t1} ms)`);
-  ok(sql("select status||'|'||coalesce(input_tokens,0) from ai_requests order by created_at desc limit 1") === "error|0", "429 recusado: registrado como erro, sem tokens");
+  row = sql("select status||'|'||coalesce(input_tokens,0)||'|'||error_code from ai_requests order by created_at desc limit 1");
+  ok(row === "error|0|provider_busy:429", "429 recusado: registrado como erro, sem tokens, com o status do provedor: " + row);
   await fetch(F + "/reset"); await mode("500"); r = await chat(ed.p, "Escreva algo 500"); await r.text(); calls = Number(await (await fetch(F + "/calls")).text());
   ok(calls === 1, `5xx não é repetido (evita geração/custo duplicado): ${calls} chamada`);
   await mode("ok"); reset(); await fetch(F + "/reset");
@@ -225,7 +226,11 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   calls = Number(await (await fetch(F + "/calls")).text());
   const ra = Number(r.headers()["retry-after"]);
   ok(r.status() === 503 && j.code === "provider_busy" && ra >= 3 && ra <= 60 && calls === 0, `limite GLOBAL de tokens/min (todos os usuários) → 503 com Retry-After ${ra}s, provedor não chamado`);
-  reset(); sql("update ai_settings set global_tokens_per_day=2000 where id=1");
+  reset(); await fetch(F + "/reset"); sql("update ai_settings set global_tokens_per_minute=3000 where id=1");
+  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 2500, 300, 'x', now() - interval '55 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
+  t1 = Date.now(); r = await chat(ed.p, "Quais contas estão conectadas?"); await r.text(); calls = Number(await (await fetch(F + "/calls")).text());
+  ok(r.status() === 200 && calls >= 1 && Date.now() - t1 >= 3000, `capacidade liberando em poucos segundos → o servidor espera uma vez e atende (${Date.now() - t1} ms, ${calls} chamadas)`);
+  reset(); await fetch(F + "/reset"); sql("update ai_settings set global_tokens_per_day=2000 where id=1");
   sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 1900, 50, 'x', now() - interval '3 hours' from workspace_members where workspace_id='${WS}' limit 1`);
   r = await chat(ed.p, "Escreva uma legenda"); j = await r.json().catch(() => ({}));
   ok(r.status() === 429 && j.code === "global_limit" && Number(await (await fetch(F + "/calls")).text()) === 0, "limite GLOBAL de tokens em 24 h → 429 global_limit, provedor não chamado");

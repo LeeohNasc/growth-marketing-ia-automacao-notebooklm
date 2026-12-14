@@ -15,7 +15,7 @@ import {
   resolveNavigation,
   type ChatTurn,
 } from "@reelsflow/domain";
-import { AI_ERROR_TEXT, aiConfig, classify, type AiErrorCode } from "@/lib/ai/server";
+import { AI_ERROR_TEXT, aiBegin, aiConfig, classify, errorCodeWithStatus, type AiErrorCode } from "@/lib/ai/server";
 import { modelAvailable } from "@/lib/ai/models";
 import { providerFetch, type RateLimits } from "@/lib/ai/provider";
 import { loadAssistantCtx, type AssistantCtx } from "@/lib/assistant/context";
@@ -31,7 +31,7 @@ const MAX_TEXT = 2000;
 const MAX_STEPS = 4;
 const TOTAL_MS = 50_000;
 /** Média medida das definições de ferramenta (JSON enviado ao provedor), em tokens por ferramenta. */
-const TOKENS_PER_TOOL = 200;
+const TOKENS_PER_TOOL = 150;
 const MAX_OUTPUT = 1200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -175,9 +175,10 @@ export async function POST(request: NextRequest) {
   // Estimativa para a reserva (cotas e orçamento global de tokens): prompt + ferramentas a cada passo provável.
   const steps = toolCount === 0 ? 1 : scope === "all" ? 3 : 2;
   const promptTokens = estimateTokens(system.length + recent.reduce((n, t) => n + t.text.length, 0)) + 60;
-  const estTokens = Math.min(60_000, steps * (promptTokens + toolCount * TOKENS_PER_TOOL) + (steps - 1) * 600 + 400);
+  // Medido na Groq em 14/12: consulta com 1 ferramenta ≈ 1,3–2 mil tokens (2 passos). Saída típica 50–300.
+  const estTokens = Math.min(60_000, steps * (promptTokens + toolCount * TOKENS_PER_TOOL) + (steps - 1) * 250 + 300);
   const estCost = costMicros(model, estTokens, MAX_OUTPUT);
-  const { data: begun, error: beginErr } = await supabase.rpc("ai_begin", {
+  const { data: begun, error: beginErr } = await aiBegin(supabase, {
     p_workspace: ctx.workspace.id,
     p_feature: "agent",
     p_tier: tier,
@@ -243,8 +244,8 @@ export async function POST(request: NextRequest) {
     tools: scoped,
     // Proposta pronta = o cartão de confirmação já diz tudo. Parar aqui evita um passo extra que, no limite de
     // tokens/min do provedor, costumava estourar o tempo e mostrar erro com a proposta já criada.
-    // Consulta: depois do passo com ferramentas, o modelo só precisa escrever a resposta; sem reenviar as definições.
-    prepareStep: ({ stepNumber }) => (scope === "read" && stepNumber >= 1 ? { activeTools: [] } : undefined),
+    // Sem retirar ferramentas entre passos: o provedor recusa (400) a chamada de uma ferramenta que não está na lista,
+    // e com a seleção por assunto as definições restantes já são poucas (medido em 14/12).
     stopWhen: [
       isStepCount(MAX_STEPS),
       ({ steps }) => (steps.at(-1)?.toolResults ?? []).some((r) => r.toolName.startsWith("prepare_") && Boolean((r.output as { action?: unknown } | undefined)?.action)),
@@ -273,7 +274,7 @@ export async function POST(request: NextRequest) {
       const c = classify(error);
       errorCode = c.code;
       console.error("[assistant] falha", { model, code: c.code, name: (error as Error)?.name, providerRetries, ...providerErrorInfo(error) });
-      await finish(c.status, used.in, used.out, c.code);
+      await finish(c.status, used.in, used.out, errorCodeWithStatus(c.code, error));
     },
     onAbort: async () => {
       // Sem cancelamento pelo navegador, o aborto veio do tempo limite: conta pela estimativa (o provedor pode ter gerado).

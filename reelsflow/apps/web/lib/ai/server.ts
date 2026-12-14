@@ -140,6 +140,30 @@ export function classify(error: unknown): { code: AiErrorCode; status: "error" |
   return { code: "provider_error", status: "error" };
 }
 
+/**
+ * ai_begin com UMA espera curta quando a recusa é só de capacidade global de tokens/min (o banco devolve em quantos
+ * segundos a janela libera). Nada é enviado ao provedor enquanto espera; acima de `maxWaitSec`, recusa na hora.
+ */
+export async function aiBegin(
+  supabase: Supa,
+  args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens: number },
+  maxWaitSec = 10,
+) {
+  let res = await supabase.rpc("ai_begin", args);
+  const b = res.data as { ok?: boolean; reason?: string; retry_after?: number } | null;
+  if (!res.error && b && b.ok === false && b.reason === "provider_busy" && (b.retry_after ?? Infinity) <= maxWaitSec) {
+    await new Promise((r) => setTimeout(r, b.retry_after! * 1000 + 200 + Math.floor(Math.random() * 400)));
+    res = await supabase.rpc("ai_begin", args);
+  }
+  return res;
+}
+
+/** Código de erro gravado no uso: categoria + status HTTP do provedor, quando houver (diagnóstico sem conteúdo). */
+export function errorCodeWithStatus(code: string, error: unknown): string {
+  const err = RetryError.isInstance(error) ? error.lastError : error;
+  return APICallError.isInstance(err) && err.statusCode ? `${code}:${err.statusCode}` : code;
+}
+
 export async function runAi<F extends AiFeature>(
   supabase: Supa,
   args: { userId: string; workspaceId: string; feature: F; input: unknown; regenerate?: boolean },
@@ -168,7 +192,7 @@ export async function runAi<F extends AiFeature>(
   const estIn = estimateTokens(system.length + prompt.length) + 200;
   const estCost = costMicros(model, estIn, maxOutputTokens);
 
-  const { data: begun, error: beginErr } = await supabase.rpc("ai_begin", {
+  const { data: begun, error: beginErr } = await aiBegin(supabase, {
     p_workspace: args.workspaceId,
     p_feature: args.feature,
     p_tier: spec.tier,
@@ -237,7 +261,7 @@ export async function runAi<F extends AiFeature>(
   } catch (err) {
     const { code, status } = classify(err);
     // Sem uso conhecido: tempo esgotado conta pela estimativa (o provedor pode ter gerado); recusas, por zero.
-    await finish(status, 0, 0, status === "timeout" ? estCost : 0, code).then(
+    await finish(status, 0, 0, status === "timeout" ? estCost : 0, errorCodeWithStatus(code, err)).then(
       () => undefined,
       () => undefined,
     );
