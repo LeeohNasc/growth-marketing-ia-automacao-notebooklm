@@ -237,3 +237,24 @@ export function findConflicts(jobs: SlotJob[], spacingMinutes: Record<string, nu
   }
   return out;
 }
+
+// ---------- escopo de ferramentas (economia de tokens) ----------
+// Cada definição de ferramenta vai em TODA chamada ao modelo. Escrita pura não precisa de nenhuma; perguntas só das de
+// leitura; ferramentas de preparo de ação só entram quando o pedido (ou a conversa recente) fala em mudar algo.
+// Regra conservadora: na dúvida entre "nenhuma" e "leitura", usa leitura.
+const ACTION_RE =
+  /\b(paus|retom|arquiv|agend|reagend|cancel|tent(e|ar|a) de novo|reenvi|cri(e|ar|a) (uma |a )?campanha|prepar|organiz|distribu|mova|mover|mude|mudar|alter|atualiz|troqu|trocar|aprov|schedul|reschedul|pause|resume|archive|retry|create (a |the )?campaign|update|move|change|programa|reprogram|crea(r)? (una |la )?campa|actualiz|archiv|reintent|cambi|confirm)/;
+const WRITE_RE = /\b(escrev|redija|crie (uma |um )?(legenda|texto|copy|cta)|legenda|hashtag|cta\b|caption|write|escrib|redact|descripci|ideias? de|ideas? (for|para|de)|titulo|roteiro|copy\b|bio\b)/;
+const DATA_RE =
+  /\b(minha|minhas|meu|meus|fila|campanha|conta|contas|agendad|calendari|metric|resultado|rascunho|biblioteca|publicac|falh|my |queue|campaign|account|draft|scheduled|calendar|results|library|mis |mi |cola|cuenta|borrador|resultados|publicaci)/;
+
+export type AssistantToolScope = "none" | "read" | "all";
+
+export function assistantToolScope(text: string, recentAssistant = ""): AssistantToolScope {
+  const t = strip(text);
+  if (ACTION_RE.test(t)) return "all";
+  // Continuação de uma proposta ("sim", "pode", "ok") depois de o assistente ter oferecido preparar algo.
+  if (/\b(prepar|proposta|confirm)/.test(strip(recentAssistant)) && /^(sim|pode|ok|isso|claro|yes|si|vale|go)\b/.test(t)) return "all";
+  if (WRITE_RE.test(t) && !DATA_RE.test(t)) return "none";
+  return "read";
+}

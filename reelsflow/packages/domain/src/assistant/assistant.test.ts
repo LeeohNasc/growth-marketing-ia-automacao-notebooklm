@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assistantToolScope,
   ACTION_MIN_LEVEL,
   ASSISTANT_ACTION_KINDS,
   ASSISTANT_DESTINATION_KEYS,
@@ -99,5 +100,27 @@ describe("níveis de ação e conflitos", () => {
     ];
     expect(findConflicts(jobs, { a: 30, b: 30 })).toEqual([{ a: "1", b: "2", accountId: "a", minutes: 20 }]);
     expect(findConflicts(jobs, { a: 10, b: 10 })).toEqual([]);
+  });
+});
+
+describe("assistantToolScope", () => {
+  it("escrita pura não leva ferramentas (pt/en/es)", () => {
+    expect(assistantToolScope("Escreva uma legenda curta sobre café com 2 hashtags")).toBe("none");
+    expect(assistantToolScope("Write a short Instagram caption about coffee with 2 hashtags")).toBe("none");
+    expect(assistantToolScope("Escribe una descripción breve para un Reel con 2 hashtags")).toBe("none");
+  });
+  it("perguntas sobre dados usam só leitura", () => {
+    expect(assistantToolScope("Quais contas sociais estão conectadas?")).toBe("read");
+    expect(assistantToolScope("Como foram meus resultados no último mês?")).toBe("read");
+    expect(assistantToolScope("Escreva uma legenda para o meu rascunho da fila")).toBe("read");
+    expect(assistantToolScope("Como funciona o Calendário?")).toBe("read");
+  });
+  it("pedidos de mudança liberam as ferramentas de preparo", () => {
+    expect(assistantToolScope("Pause a campanha mais recente")).toBe("all");
+    expect(assistantToolScope("Reagende os posts de amanhã")).toBe("all");
+    expect(assistantToolScope("Prepare a atualização da legenda")).toBe("all");
+    expect(assistantToolScope("Cancel the failed jobs")).toBe("all");
+    expect(assistantToolScope("Crea una campaña con mis videos")).toBe("all");
+    expect(assistantToolScope("sim", "Posso preparar a proposta para você confirmar?")).toBe("all");
   });
 });

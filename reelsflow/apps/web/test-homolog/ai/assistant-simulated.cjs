@@ -91,7 +91,11 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   let L = await flog(); const sys = L[0].msgs.find((m) => m.role === "system")?.content || "";
   ok(L[0].max === 1200 && L[0].effort === "low" && /^[0-9a-f]{32}$/.test(L[0].user || ""), "limites enviados: saída 1200, esforço baixo, usuário = hash");
   ok(/Nunca invente/.test(sys) && /DADOS/.test(sys) && sys.length < 3000, `prompt de sistema compacto (${sys.length} caracteres) com regras anti-invenção/anti-injeção`);
-  ok(L[0].tools.includes("get_queue") && L[0].tools.includes("prepare_campaign") && L[0].tools.includes("prepare_retry_jobs"), "dono/admin recebe ferramentas de consulta + propostas B e C");
+  ok(L[0].tools.length === 0 && r.headers()["x-assistant-tools"] === "none", "escrita pura vai sem definições de ferramentas (economia de tokens)");
+  await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_help ARGS:{} Quais contas estão conectadas?"); await r.text(); L = await flog();
+  ok(L[0].tools.includes("get_queue") && !L[0].tools.some((t) => t.startsWith("prepare_")), "pergunta sobre dados: só ferramentas de consulta");
+  await fetch(F + "/reset"); r = await chat(ed.p, "TOOL:get_help ARGS:{} pause a campanha"); await r.text(); L = await flog();
+  ok(L[0].tools.includes("get_queue") && L[0].tools.includes("prepare_campaign") && L[0].tools.includes("prepare_retry_jobs"), "pedido de ação: dono/admin recebe consulta + propostas B e C");
   ok(!JSON.stringify(L).includes("ai-editor@sim.local") && !/eyJhbGci|sb_publishable|sim-not-a-real-key/.test(JSON.stringify(L.map((x) => x.msgs))), "nada de e-mail, tokens ou chaves enviado ao provedor");
 
   // ---------- V2: ferramentas com dados reais ----------
