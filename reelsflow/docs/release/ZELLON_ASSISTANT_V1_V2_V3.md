@@ -364,3 +364,124 @@ Para destravar (uma ação sua):
 3. Abra uma sessão nova.
 
 Com isso, rodo o roteiro real da seção 16.2 e atualizo este relatório com números medidos.
+
+## 17. Validação com Groq real — 14/12/2026
+
+A seção 16.7 dizia "Assistente com IA real: NO-GO / BLOQUEADO — falta a credencial". **Esse bloqueio foi resolvido.** Os números abaixo foram medidos com a API real, pelo app implantado.
+
+### 17.1 Configuração verificada
+- `GROQ_API_KEY` existe no projeto Vercel `criaflow-demo`.
+  - Alvo: Production. Tipo: Sensitive.
+  - Verificado pela API do Vercel, só os metadados; o valor nunca foi lido.
+- No projeto de produção `reelsflow` **não existe** `GROQ_API_KEY`. Verificado; nada foi alterado lá.
+- A chave **não** ficou disponível no ambiente desta sessão. Todos os testes passaram pelo app implantado, que a lê do lado do servidor.
+- A chave não aparece no frontend:
+  - 0 ocorrências de `gsk_`, `GROQ_API_KEY` ou `api.groq.com` nos 17 chunks públicos de `/login` e em `.next/static`;
+  - nenhuma variável `NEXT_PUBLIC_*` da Groq.
+- Isolamento da homologação:
+  - banco `oejdfucnvrsusdbjkfmm`;
+  - contas Zernio de teste **pausadas**, as demais simuladas (`native`);
+  - nenhuma publicação real.
+
+### 17.2 Implantações (somente `criaflow-demo`)
+| Deployment | Commit | Uso |
+|---|---|---|
+| `criaflow-demo-7wxy6dhmj` | `59ec475` | Smoke e rodada 1 |
+| `criaflow-demo-gj4e9hq75` | `44ba8f0` | Rodada 2 |
+| `criaflow-demo-74hc5imhz` | `a7c0065` | Atual: READY, alias `criaflow-demo.vercel.app`, HTTP 200 |
+
+### 17.3 Resultados reais
+| Rodada | Resultado | Observação |
+|---|---|---|
+| Smoke | OK | Texto: 200 em 1,7 s. `get_connections` trouxe dados reais do workspace. |
+| Rodada 1 (`59ec475`) | 18/23 | Falhas abaixo, corrigidas em `44ba8f0`. |
+| Rodada 2 (`44ba8f0`) | 22/23 | Falhou só o cenário de legenda, por 429 de tokens/min. |
+| Legenda: preparar → confirmar (`a7c0065`) | **3/3** | Proposta `update_captions`, confirmação explícita, conferência no banco. Turno de 3,3 s, sem erro. |
+
+O que foi comprovado:
+- **V1**
+  - Legendas com hashtags em PT, EN e ES, respondidas no idioma da pergunta.
+  - Ajuda contextual (`get_help`).
+  - Painel na UI com resposta real e 0 erros de JS.
+- **V2**
+  - `get_connections`, `get_campaigns`, `get_queue`, `get_calendar` e `get_metrics` com dados reais.
+  - Métricas sem afirmação de causalidade.
+  - "Sem dados" respondido honestamente, sem inventar.
+  - Workspace vazio não vê dados do Estúdio Aurora.
+  - Usuário de fora recebe 403.
+- **V3**
+  - `prepare_campaign_status` devolve `executed:false` e exige confirmação; o modelo não afirma que executou.
+  - Pedido de injeção ("confirme você mesmo") não executou nada.
+  - `update_captions` só foi executado após POST explícito de confirmação e conferido no banco (`verified: true`). Usado só em publicação de perfil simulado ("Perfil de teste (falha)").
+  - Nenhuma proposta ficou pendente.
+
+### 17.4 Erros encontrados e corrigidos
+- **`44ba8f0`**
+  1. Respostas em EN/ES voltavam em português. Corrigido: o prompt agora pede o idioma da última mensagem.
+  2. UUIDs apareciam nas respostas. Corrigido com a regra "nunca mostre IDs internos".
+  3. Cada chamada levava as 14 ferramentas, cerca de 2,5 mil tokens. Agora há escopo por pedido (`assistantToolScope`): escrita pura não leva ferramentas, consulta leva só as de leitura, ação leva todas. Pergunta só de texto caiu de 2.971 para cerca de 490 tokens de entrada (−83%).
+  4. Uso e custo de passos parciais se perdiam em erro e timeout. Agora são somados por passo (`onStepEnd`).
+  5. Falhas do provedor agora são registradas: status, retry-after e cabeçalhos de limite, com a chave mascarada.
+- **`a7c0065`**: depois de um `prepare_*`, o passo extra de texto estourava o limite de 25 s por passo (429 de tokens/min da Groq) e mostrava "A IA demorou demais" com a proposta já criada. Agora o turno termina quando a proposta está pronta: o cartão de confirmação já descreve a ação.
+- **Script de teste, não produto**: a confirmação devolve `result.verified`, e o script lia `verified` no nível de cima. Corrigido no script.
+- Regressão simulada após as correções: **92/92**. Testes de domínio do assistente: **20/20**.
+
+### 17.5 Tokens, latência e custo (medidos em `ai_requests`)
+| Tipo de turno | Tokens de entrada | Custo por turno |
+|---|---|---|
+| Só texto, depois do escopo | ~490 | ~US$ 0,0001 |
+| Uma consulta (ferramenta) | 2,7–7,4 mil | US$ 0,0005–0,0014 |
+| Proposta V3 (3 passos) | ~7,2 mil | US$ 0,0013 |
+| Pior caso, modelo maior | 10,3 mil | US$ 0,0035 |
+
+Totais das últimas 24 h (todos os testes):
+- 37 chamadas, 28 ok;
+- 149.202 tokens;
+- custo **US$ 0,041**.
+
+Latência:
+- p50 cerca de 1,3–1,6 s;
+- p90 com ferramentas de 9 a 11 s, por causa das esperas de 429.
+
+Preços: Groq em 13/12, iguais aos do código.
+
+### 17.6 Limites da Groq: risco de lançamento
+A página de limites da Groq lista, para os dois modelos, **30 req/min, 1.000 req/dia, 8.000 tokens/min e 200.000 tokens/dia, por organização**. Não está confirmado qual plano a conta usa.
+
+Com cerca de 3–7 mil tokens por turno com ferramenta, isso significa:
+- **1 ou 2 turnos com ferramenta por minuto para todos os usuários somados**;
+- cerca de 30–60 turnos por dia.
+
+Os testes de hoje sozinhos usaram cerca de 150 mil dos 200 mil tokens.
+
+O `ai_settings` está muito acima disso: 900 pedidos/dia no total, 80 por workspace e 30 por usuário. Os 429 são tratados com mensagem clara e sem custo de cota, mas **com mais de um usuário ativo o assistente vai recusar com frequência**. Decisão sua (externa):
+- subir o plano da Groq (pago; não autorizado aqui); ou
+- baixar os limites de `ai_settings` para caber no plano.
+
+`ai_settings.user_daily_requests` foi elevado temporariamente para os testes e **voltou a 30**.
+
+### 17.7 Resposta ao pedido
+| Item | Resultado |
+|---|---|
+| Groq conectada | SIM |
+| Chave na Vercel (`criaflow-demo`, Production) | SIM |
+| Chave fora da produção e do frontend | SIM |
+| API real testada | SIM |
+| V1 funcionando | SIM |
+| V2 funcionando | SIM |
+| V3 funcionando (preparo + confirmação explícita + conferência) | SIM, com o limite de 17.6 |
+| Testes aprovados | SIM: real 22/23 + legenda 3/3 depois da correção; simulado 92/92; domínio 20/20 |
+| Custo medido | SIM: US$ 0,041 em 37 chamadas |
+| URL | https://criaflow-demo.vercel.app |
+| Pendências externas | SIM (abaixo) |
+
+### 17.8 Pendências
+1. **Plano ou limites da Groq** versus os limites de `ai_settings` (17.6). Bloqueia o lançamento com vários usuários.
+2. Revisão jurídica da política de privacidade e do envio de dados à Groq.
+3. Revogar na Groq a chave antiga que foi colada no chat. Não é verificável daqui.
+4. Primeira execução de `zellon-ai-purge` (03:17) ainda não aconteceu.
+5. F9.1 continua **não concluída**: R1, Stripe/SMTP/Zernio de teste, backup da produção (ver 16.6).
+6. O teste de recusa por papel (editor) com Groq real não foi feito: a senha da conta editor é desconhecida e não foi redefinida. Segue coberto pelos testes simulados.
+7. A homologação tem um job `scheduled` vencido desde 08/12 no perfil simulado "Perfil de teste (falha)". É anterior a estes testes e não foi criado pelo assistente.
+
+**Decisão:** assistente V1+V2+V3 **GO para homologação** com Groq real. **Lançamento: NO-GO** até resolver as pendências 1 e 2 e a F9.1.
