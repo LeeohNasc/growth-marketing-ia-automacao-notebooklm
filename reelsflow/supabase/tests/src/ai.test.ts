@@ -237,6 +237,24 @@ describe("IA — orçamento global de tokens (migration 38)", () => {
     expect((await beginTok(s.owner, s.ws, 5000)).ok).toBe(true);
   });
 
+  it("tokens/min (migration 39): uso encerrado vai sendo liberado aos poucos dentro do minuto, como no provedor", async () => {
+    const s = await scenario();
+    await settings({ global_tokens_per_minute: 5000, user_concurrent: 10, user_per_minute: 60 });
+    const old = (tokens: number, secondsAgo: number) =>
+      pool.query(
+        `insert into public.ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at)
+         values ($1, $2, 'caption', 'fast', 'ok', $3, 0, 'x', now() - make_interval(secs => $4))`,
+        [s.other, s.outsider, tokens, secondsAgo],
+      );
+    await old(4000, 45); // pesa ~1000 agora (soma fixa de 60 s contaria 4000 e recusaria)
+    expect((await beginTok(s.editor, s.ws, 3000)).ok).toBe(true);
+    await old(4800, 1); // recém-encerrado: pesa quase inteiro
+    const b = await beginTok(s.owner, s.ws, 1500);
+    expect(b).toMatchObject({ ok: false, reason: "provider_busy" });
+    expect(b.retry_after).toBeGreaterThanOrEqual(2);
+    expect(b.retry_after).toBeLessThanOrEqual(60);
+  });
+
   it("tokens em 24 h: uso de horas atrás conta; acima do limite → global_limit; zero desliga a regra", async () => {
     const s = await scenario();
     await settings({ global_tokens_per_day: 10000, user_concurrent: 10 });

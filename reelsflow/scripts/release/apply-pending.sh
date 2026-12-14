@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Aplica as migrations pendentes (hoje 19..38) num banco, UMA por transação, gravando o histórico em
+# Aplica as migrations pendentes (hoje 19..39) num banco, UMA por transação, gravando o histórico em
 # supabase_migrations.schema_migrations, parando no primeiro erro. Não substitui `supabase db push` (que nunca deve
 # ser usado aqui: as versões gravadas em produção não batem com os nomes de arquivo — ver docs/HISTORICO_MIGRATIONS.md).
 #

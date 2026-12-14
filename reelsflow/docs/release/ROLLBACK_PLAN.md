@@ -27,7 +27,7 @@ Vale para a sequência de `PRODUCTION_CHECKLIST.md`. Quem decide pelo rollback �
 ## 3. App (Vercel)
 
 - *Deployments* → deploy de produção anterior (`dpl_C6dhx…`, de 01/12) → **Promote**. É instantâneo e não mexe no banco.
-- Atenção: o deploy de 01/12 não conhece as tabelas novas, mas as migrations 19–38 são aditivas. Validado: o schema novo continua aceitando o app antigo nos testes de cadeia. Se houver erro, descer o banco (§1) depois de promover o app.
+- Atenção: o deploy de 01/12 não conhece as tabelas novas, mas as migrations 19–39 são aditivas. Validado: o schema novo continua aceitando o app antigo nos testes de cadeia. Se houver erro, descer o banco (§1) depois de promover o app.
 
 ## 4. Cobrança (Stripe)
 

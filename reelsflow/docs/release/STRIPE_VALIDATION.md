@@ -209,7 +209,7 @@ Hipótese de exemplo: **US$ 10,00/mês**. O valor real ainda não foi definido.
 
 ### Procedimento separado para uma compra real legítima (só depois do GO de Sandbox e produção)
 
-1. Concluir a sequência de implantação de 14/12 (`PRODUCTION_CHECKLIST.md`): migrations 19–38 em produção e deploy, ambos com sua autorização.
+1. Concluir a sequência de implantação de 14/12 (`PRODUCTION_CHECKLIST.md`): migrations 19–39 em produção e deploy, ambos com sua autorização.
 2. Criar o preço USD em Live Mode e cadastrá-lo em `billing_prices` com `livemode=true`. Configurar o webhook Live e as variáveis de Production, com `BILLING_ALLOW_LIVE=true`. Cada passo com sua autorização explícita.
 3. Identificar um comprador real, nos EUA, que queira o serviço. Ele digita os dados direto no Stripe Checkout; nós não vemos nem registramos o cartão.
 4. **Antes da cobrança**, apresento para sua aprovação específica: valor, moeda, recorrência, tarifas estimadas e plano de cancelamento ou reembolso.

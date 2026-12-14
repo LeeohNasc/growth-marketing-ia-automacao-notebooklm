@@ -69,4 +69,4 @@ O número **não** mede qualidade de código. Mede o que falta para vender com s
 |---|---|
 | **12/12** | Ações A1–A7 e B1–B3 do responsável (as que dependem de terceiros, iniciar já) |
 | **13/12** | Eu: repetir as compras e o portal na homologação pública; nova rodada de regressão; *release candidate*; *freeze*. GO/NO-GO às 18h. |
-| **14/12** | Só com autorização escrita: backup → migrations 19–38 → funções → deploy → smoke → monitoramento (`PRODUCTION_CHECKLIST.md`) |
+| **14/12** | Só com autorização escrita: backup → migrations 19–39 → funções → deploy → smoke → monitoramento (`PRODUCTION_CHECKLIST.md`) |

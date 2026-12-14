@@ -485,3 +485,101 @@ O `ai_settings` está muito acima disso: 900 pedidos/dia no total, 80 por worksp
 7. A homologação tem um job `scheduled` vencido desde 08/12 no perfil simulado "Perfil de teste (falha)". É anterior a estes testes e não foi criado pelo assistente.
 
 **Decisão:** assistente V1+V2+V3 **GO para homologação** com Groq real. **Lançamento: NO-GO** até resolver as pendências 1 e 2 e a F9.1.
+
+## 18. Otimização de consumo de IA e preparo da F9.1 — 14/12/2026
+
+Base: commit `4189e48`. Commits desta etapa: `cc08e92`, `194b6d3`, `ed655c0` e o commit da migration 39 (este relatório).
+Deploys da homologação (`criaflow-demo`): `mvxevw4lo` (`cc08e92`) e `3hztra7ky` (`ed655c0`). A migration 39 só muda o banco, sem novo deploy.
+
+### 18.1 Limites efetivos da conta Groq
+Fonte: cabeçalhos `x-ratelimit-*` devolvidos pela Groq e gravados em `ai_requests.rl_*` a cada chamada real.
+
+| Limite | Medido (fato) | Documentação da Groq | Situação |
+|---|---|---|---|
+| Tokens/min (TPM) | **8.000** (`x-ratelimit-limit-tokens`) | 8K para o modelo rápido | confirmado |
+| Pedidos (`x-ratelimit-limit-requests`) | **100**, contador separado por modelo; caiu 99→75 (rápido) e 98→86 (inteligente) em ~30 min, sem reposição visível | o cabeçalho é descrito como RPD, e a tabela mostra 1K RPD | **divergente, sem explicação**: tratar 100/dia/modelo como o teto real até a Groq confirmar |
+| Pedidos/min (RPM) | não há cabeçalho | 30 | não verificado |
+| Tokens/dia (TPD) | não há cabeçalho | 200K | **não confirmado** |
+
+Consequência: o gargalo da conta gratuita são **pedidos por dia (100 por modelo)**, não tokens.
+
+### 18.2 Otimizações de tokens (`cc08e92`)
+- Só as ferramentas do assunto da pergunta vão para o modelo (`assistantToolSet`). Assunto não reconhecido envia todas as do escopo.
+- Histórico compactado: 6 turnos, respostas antigas cortadas em 240 caracteres e a última em 700.
+- Caracteres enviados por turno (`measure.cjs`, contra o provedor simulado):
+
+| Caso | Antes | Depois | Redução |
+|---|---|---|---|
+| Consulta | 12,4k | 4,6k | −63% |
+| Ação (V3) | 24,8k | 9,2k | −63% |
+| Histórico de 10 turnos | 6,6k | 3,2k | −52% |
+
+- Removido em `ed655c0`: tirar ferramentas entre um passo e outro (`prepareStep`). A Groq devolve 400 quando o modelo chama ferramenta fora da lista. Esse foi o `provider_error` da rodada 3.
+
+### 18.3 Controle global (todos os usuários e funções)
+- **Migration 38**: `ai_settings.global_tokens_per_minute` / `global_tokens_per_day`. `ai_begin(..., p_est_tokens)` reserva a estimativa. Chamadas em andamento contam pela estimativa e as encerradas pelo uso real. Acima do limite por minuto a resposta é `provider_busy` com `retry_after`; acima do limite em 24 h, `global_limit`. O provedor não é chamado em nenhum dos dois casos.
+- **Migration 39 (nova)**: a janela de 1 minuto virou um **balde que se esvazia aos poucos**, como o da Groq. Uma chamada encerrada há *t* segundos pesa `(1 − t/60)`. O `retry_after` é calculado pelo ritmo de liberação.
+  - Motivo, com os dados reais da rodada 4: o pico de carga foi **4.077** tokens com a soma fixa contra **1.884** com o balde.
+  - Os 2 turnos recusados (por volta de 13:55:30 e 13:57) teriam ~7,6k na soma fixa, acima do portão de 7.000, e ~4,7k no balde, abaixo. A própria Groq informava 5,4–6,5k tokens livres nesses momentos.
+  - Limitação conhecida: o peso usa `created_at`, não o fim da chamada. A margem fica um pouco otimista, em até ~2 s de latência. Isso é coberto pelo portão de 7.000 contra o limite de 8.000.
+- O servidor espera **uma vez** se a capacidade voltar em até 10 s (`aiBegin`). Acima disso devolve 503 com `Retry-After`.
+- A estimativa de tokens foi calibrada com o uso real medido (`ed655c0`).
+
+### 18.4 Política de 429
+- `maxRetries: 0` no SDK: nada é repetido automaticamente.
+- `providerFetch`: no máximo **1** nova tentativa, só para 429, só se `Retry-After` (ou `x-ratelimit-reset-tokens`) for ≤ 8 s e couber no prazo total. A espera tem variação aleatória de 150–500 ms.
+- 5xx e timeout **nunca** são repetidos, para não gerar resposta nem custo duplicados.
+- `error_code` grava o status (ex.: `provider_busy:429`). Os limites devolvidos pela Groq ficam em `rl_*`.
+
+### 18.5 Limites internos da homologação (`ai_settings`)
+| Campo | Antes | Nos testes | Final (14/12, 14:15 UTC) |
+|---|---|---|---|
+| `global_tokens_per_minute` | 6.000 | 7.000 | **7.000** (87% do TPM real) |
+| `global_tokens_per_day` | 180.000 | 199.000 (temporário) | **180.000** |
+| `global_daily_requests` | 45 | 45 | **45** (abaixo de 100/modelo) |
+| `user_daily_requests` | 15 | 40 (temporário) | **15** |
+| `workspace_daily_requests` | 30 | 40 (temporário) | **30** |
+| `user_per_minute` / `user_concurrent` | 4 / 1 | 4 / 1 | 4 / 1 |
+| Orçamento diário | 500.000 µUS$ | igual | igual |
+
+Uso em 24 h no fechamento: **183.759 tokens**, acima de 180.000. Até ~01:00–03:00 UTC de 15/12, quando o uso da madrugada de 14/12 sai da janela, a IA da homologação responde `global_limit`. É a proteção funcionando, não um defeito.
+
+### 18.6 Testes
+| Suíte | Resultado |
+|---|---|
+| Banco (`pnpm test:db`) | **275/275** (inclui 5 de orçamento de tokens; o do balde é novo) + worker 153 ok / 5 ignorados |
+| Assistente simulado (429 com retry-after 1 → 2 chamadas; 429 com 30 s → falha rápida; 5xx → 1 chamada; limite/min global → 503 sem chamar o provedor; espera curta → 200; limite 24 h → `global_limit`) | **104/104** (com a 39) |
+| IA simulada (legenda, reescrita etc.) | **64/64** (com a 39) |
+| Domínio | 195 |
+| Conectores | 79 |
+| Raiz (inclui cookie `Secure`) | 7 |
+
+Rodadas reais com Groq (intervalo de 20 s entre turnos):
+
+| Rodada | Deploy | Resultado | Falhas |
+|---|---|---|---|
+| 3 | `mvxevw4lo` | 17/22 | 4× `provider_busy` do nosso portão (estimativa alta) e 1× `provider_error` (`prepareStep`) |
+| 4 | `3hztra7ky` | **21/23** + legenda preparar→confirmar→conferir **3/3** | 2× `provider_busy` do nosso portão; **nenhum erro da Groq** |
+
+Rodada 4, registro real: 13 chamadas, todas `ok`, de 520 a 3.360 tokens por turno e latência de 0,3–1,7 s. A Groq nunca informou menos de 4.987 tokens livres. O custo foi de US$ 0,0001 por turno só de texto a US$ 0,0008 no modelo inteligente.
+
+**A migration 39 não teve rodada real**: o orçamento de 24 h está esgotado (18.5). O efeito foi verificado com os dados reais da rodada 4 (18.3) e nos testes. Reexecutar a rodada real depois de 03:00 UTC de 15/12.
+
+### 18.7 F9.1
+| Item | Situação |
+|---|---|
+| R1–R5, CSP, separação de Preview | concluídos antes (§13 de `ZELLON_RELEASE_14_DEZ.md`) |
+| R6 trava de migration | já coberto: `apply-pending.sh` usa `lock_timeout = 10s` |
+| R7 cookie `Secure` | **corrigido** (`194b6d3`): também liga com `VERCEL_ENV` production/preview ou página https; teste 4/4 |
+| Documentação de migrations | atualizada para **19–39 (21 pendentes)**; homologação com **34** (lida em 14/12) |
+| Contagem da produção | **não relida em 14/12**: a leitura foi bloqueada pela política desta sessão; vale a de 12/12 (13 migrations) |
+
+Pendências externas (responsável), em `ACOES_DO_RESPONSAVEL.md`:
+- A1–A7: ativar Stripe, catálogo, marca, textos jurídicos, backup da produção, plano do Supabase e SMTP.
+- B1–B5: variáveis e webhook do Stripe na homologação, revogar o segredo de bypass, publicação de teste no Zernio e prévias antigas.
+- C1–C3: secrets de produção, incluindo `GROQ_API_KEY`; autorização escrita para as migrations 19–39 e o deploy; GO/NO-GO.
+
+### 18.8 Decisão
+- Assistente: **estável e econômico na homologação**. Nenhum erro da Groq na rodada 4, tokens −52% a −63%, e o controle global impede que poucos usuários derrubem a conta.
+- **Lançamento com vários usuários: NO-GO no plano gratuito.** O limite medido de 100 pedidos/dia por modelo atende, na prática, ~45 turnos/dia somando todo mundo. É preciso confirmar o limite com a Groq ou mudar de plano, o que é pago e precisa da sua decisão.
+- F9.1: **pronta para encerramento do lado do código**. O encerramento formal depende dos itens A/B/C acima.

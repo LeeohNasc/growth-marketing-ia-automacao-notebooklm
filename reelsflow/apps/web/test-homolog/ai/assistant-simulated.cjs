@@ -221,15 +221,16 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   ok(calls === 1, `5xx não é repetido (evita geração/custo duplicado): ${calls} chamada`);
   await mode("ok"); reset(); await fetch(F + "/reset");
   sql("update ai_settings set global_tokens_per_minute=3000 where id=1");
-  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 2500, 300, 'x', now() - interval '20 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
+  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 2500, 300, 'x', now() - interval '5 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
   r = await chat(ed.p, "Quais contas estão conectadas?"); j = await r.json().catch(() => ({}));
   calls = Number(await (await fetch(F + "/calls")).text());
   const ra = Number(r.headers()["retry-after"]);
   ok(r.status() === 503 && j.code === "provider_busy" && ra >= 3 && ra <= 60 && calls === 0, `limite GLOBAL de tokens/min (todos os usuários) → 503 com Retry-After ${ra}s, provedor não chamado`);
-  reset(); await fetch(F + "/reset"); sql("update ai_settings set global_tokens_per_minute=3000 where id=1");
-  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 2500, 300, 'x', now() - interval '55 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
+  reset(); await fetch(F + "/reset"); sql("update ai_settings set global_tokens_per_minute=10000 where id=1");
+  // Balde (migration 39): 60k encerrados há 50 s pesam ~10k e liberam ~1k/s → espera de alguns segundos.
+  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 60000, 0, 'x', now() - interval '50 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
   t1 = Date.now(); r = await chat(ed.p, "Quais contas estão conectadas?"); await r.text(); calls = Number(await (await fetch(F + "/calls")).text());
-  ok(r.status() === 200 && calls >= 1 && Date.now() - t1 >= 3000, `capacidade liberando em poucos segundos → o servidor espera uma vez e atende (${Date.now() - t1} ms, ${calls} chamadas)`);
+  ok(r.status() === 200 && calls >= 1 && Date.now() - t1 >= 1800, `capacidade liberando em poucos segundos → o servidor espera uma vez e atende (${Date.now() - t1} ms, ${calls} chamadas)`);
   reset(); await fetch(F + "/reset"); sql("update ai_settings set global_tokens_per_day=2000 where id=1");
   sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 1900, 50, 'x', now() - interval '3 hours' from workspace_members where workspace_id='${WS}' limit 1`);
   r = await chat(ed.p, "Escreva uma legenda"); j = await r.json().catch(() => ({}));

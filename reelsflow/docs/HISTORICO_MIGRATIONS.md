@@ -75,8 +75,10 @@ Não existe migration 18 nesta linha do repositório. Rollback de cada uma em `d
 | 36 | `20261213000036_ai_usage.sql` | Cotas, orçamento e registro de uso da IA (sem conteúdo) | aplicada |
 | 37 | `20261214000037_ai_assistant_actions.sql` | Ações do assistente só com confirmação humana; limpeza diária `zellon-ai-purge` | aplicada |
 | 38 | `20261215000038_ai_token_budget.sql` | Orçamento GLOBAL de tokens (min e 24 h) e registro dos limites do provedor; troca as assinaturas de `ai_begin`/`ai_finish` com parâmetros novos OPCIONAIS (versões antigas do app continuam funcionando) | aplicada em 14/12 |
+| 39 | `20261216000039_ai_token_bucket.sql` | Tokens/min como balde que reabastece aos poucos (como a Groq); só reescreve `ai_begin`, mesma assinatura e permissões | aplicada em 14/12 |
 
-Homologação (leitura de `supabase_migrations.schema_migrations` em 14/12): **33** = 1–11, 15, 17, 19–38.
-Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–38 = 20**.
+Homologação (leitura de `supabase_migrations.schema_migrations` em 14/12): **34** = 1–11, 15, 17, 19–39.
+Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–39 = 21**.
 Rollback da 38: recriar `ai_begin(uuid,text,text,bigint)` e `ai_finish(... 9 parâmetros)` da migration 37/36 e remover
 as colunas novas (`est_tokens`, `rl_*`, `global_tokens_per_*`); nenhuma outra tabela depende delas.
+Rollback da 39: reaplicar o corpo de `ai_begin` da migration 38 (mesma assinatura; nada mais muda).
