@@ -18,6 +18,31 @@ Deno.test("safeAppUrl: só https, ou http em localhost", () => {
   assert(!safeAppUrl(""), "vazio");
 });
 
+Deno.test("status: só diz se está pronta, sem login e sem chamar a Zernio", async () => {
+  const mk = (env: Record<string, string>) => ({
+    env: (n: string) => env[n],
+    sql: () => { throw new Error("não deve abrir o banco"); },
+    getUserId: () => { throw new Error("não deve autenticar"); },
+    zernio: () => { throw new Error("não deve chamar a Zernio"); },
+  }) as unknown as Deps;
+  const status = (env: Record<string, string>, body = '{"action":"status"}') =>
+    handle(new Request("http://f/", { method: "POST", body }), mk(env));
+  const on = { ZERNIO_SELF_CONNECT: "true", ZERNIO_API_KEY: "chave-falsa" };
+  let r = await status({ ...on, APP_URL: "https://app.example/" });
+  assert(r.status === 200 && (await r.json()).ready === true, "pronta");
+  r = await status({ ...on, APP_URL: "http://app.example" });
+  assert(r.status === 200 && (await r.json()).ready === false, "APP_URL inseguro = não pronta");
+  r = await status({ ZERNIO_API_KEY: "x", APP_URL: "https://app.example" });
+  assert(r.status === 404 && (await r.json()).error === "disabled", "interruptor desligado");
+  r = await status({ ZERNIO_SELF_CONNECT: "true", APP_URL: "https://app.example" });
+  assert(r.status === 503 && (await r.json()).error === "not_configured", "sem chave");
+  r = await status({ ...on, APP_URL: "https://app.example" }, "null");
+  assert(r.status === 400, "corpo nulo");
+  r = await status({ ...on, APP_URL: "https://app.example" }, '{"action":"start","workspace_id":"00000000-0000-0000-0000-000000000000"}');
+  await r.body?.cancel();
+  assert(r.status === 401, "início exige login");
+});
+
 Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !DB, sanitizeResources: false, sanitizeOps: false }, async () => {
   const sql = postgres(DB!, { prepare: false, max: 2 });
   const tag = Date.now().toString(36);

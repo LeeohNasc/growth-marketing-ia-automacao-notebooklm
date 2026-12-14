@@ -115,7 +115,7 @@ export function AccountRow({ slug, acc, canManage, metaEnabled, igEnabled, zerni
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
-            {acc.provider === "zernio" && zernioEnabled && needsReconnect && <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => startZernioConnectAction(slug, acc.platform))}>Reconectar</Button>}
+            {acc.provider === "zernio" && zernioEnabled && needsReconnect && <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => startZernioConnectAction(slug, acc.platform, acc.id))}>Reconectar</Button>}
             {canReconnect && (
               <Button asChild size="sm">
                 <a href={acc.platform === "instagram" ? `/api/oauth/instagram/start?w=${slug}` : `/api/oauth/meta/start?w=${slug}&rerequest=1`}>Reconectar</a>

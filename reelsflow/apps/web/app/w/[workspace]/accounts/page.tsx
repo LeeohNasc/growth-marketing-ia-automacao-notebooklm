@@ -5,7 +5,6 @@ import { simulatedAccountsEnabled } from "@reelsflow/connectors";
 import { can } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { instagramConfig } from "@/lib/instagram";
 import { metaConfig } from "@/lib/meta";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +12,8 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { AccountRow, CreateSimulatedForm } from "./accounts-client";
 import { Link2, Plus, ShieldCheck } from "lucide-react";
-import { ZernioConnect } from "./zernio-connect";
+import { GoToNetworks, ZernioConnect } from "./zernio-connect";
+import { zernioConnectStatus, zernioSelfConnectFlag } from "@/lib/zernio";
 
 export const metadata: Metadata = { title: "Contas conectadas" };
 
@@ -53,8 +53,11 @@ export default async function AccountsPage({ params, searchParams }: { params: P
   const igNotice = sp.ig ? IG_NOTICES[sp.ig] : undefined;
   const canManage = can(role, "editWorkspaceSettings");
   const simulated = simulatedAccountsEnabled(process.env.ENABLE_SIMULATED_ACCOUNTS);
-  // Conexão pelo próprio cliente (Zernio): padrão desligado até a confirmação comercial e o deploy da função.
-  const zernioSelfConnect = process.env.ZERNIO_SELF_CONNECT?.trim().toLowerCase() === "true";
+  // Conexão pelo próprio cliente (Zernio): só aparece como disponível quando a Edge Function confirma que está pronta
+  // (publicada, ligada, com chave e endereço de retorno). Só quem pode conectar paga a consulta.
+  const zernioStatus = canManage ? await zernioConnectStatus() : "off";
+  const zernioSelfConnect = zernioStatus === "ready";
+  const anyNetwork = zernioSelfConnect || igEnabled || metaEnabled;
 
   // Snapshot desta requisição autenticada, compartilhado com as linhas renderizadas no cliente.
   // eslint-disable-next-line react-hooks/purity
@@ -66,7 +69,7 @@ export default async function AccountsPage({ params, searchParams }: { params: P
 
   return (
     <div className="grid max-w-list gap-8">
-      <PageHeader title="Contas conectadas" description="Conecte e gerencie suas redes sociais em um só lugar." global={false} tabs={false} actions={canManage && <Button asChild><a href="#redes-sociais"><Plus aria-hidden="true" /> Conectar conta</a></Button>} />
+      <PageHeader title="Contas conectadas" description="Conecte e gerencie suas redes sociais em um só lugar." global={false} tabs={false} actions={canManage && <GoToNetworks><Plus aria-hidden="true" /> Conectar conta</GoToNetworks>} />
 
       {notice && <Alert variant="destructive">{notice.text}</Alert>}
       {igNotice && <Alert variant={igNotice.ok ? "success" : "destructive"}>{igNotice.text}</Alert>}
@@ -84,8 +87,8 @@ export default async function AccountsPage({ params, searchParams }: { params: P
             <CardContent className="grid justify-items-center gap-3 text-center">
               <span className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary"><Link2 aria-hidden="true" /></span>
               <h3 className="text-section-title">Sua primeira conexão começa aqui</h3>
-              <p className="text-sm text-muted-foreground">Adicione uma rede social para começar a publicar.</p>
-              {canManage && <Button asChild variant="outline" className="mt-2"><a href="#redes-sociais">Conectar primeira conta</a></Button>}
+              <p className="text-sm text-muted-foreground">{canManage && !anyNetwork ? "A conexão de redes sociais ainda não está liberada neste ambiente. Veja os detalhes abaixo." : "Adicione uma rede social para começar a publicar."}</p>
+              {canManage && <GoToNetworks variant="outline" className="mt-2">{anyNetwork ? "Conectar primeira conta" : "Ver redes sociais"}</GoToNetworks>}
             </CardContent>
           </Card>
         ) : (
@@ -119,12 +122,12 @@ export default async function AccountsPage({ params, searchParams }: { params: P
         )}
       </section>
 
-      <section id="redes-sociais" tabIndex={-1} aria-labelledby="redes-titulo" className="grid scroll-mt-6 gap-3">
+      <section id="redes-sociais" tabIndex={-1} aria-labelledby="redes-titulo" className="grid scroll-mt-6 gap-3 rounded-xl outline-none transition-shadow data-[destaque]:ring-2 data-[destaque]:ring-primary data-[destaque]:ring-offset-4 data-[destaque]:ring-offset-background">
         <h2 id="redes-titulo" className="text-section-title">Redes sociais</h2>
         {!canManage && <p className="text-sm text-muted-foreground">Peça a um administrador do workspace para conectar novas contas.</p>}
-        <ZernioConnect slug={slug} canManage={canManage} zernioEnabled={zernioSelfConnect} igEnabled={igEnabled} metaEnabled={metaEnabled}
+        <ZernioConnect slug={slug} canManage={canManage} zernioEnabled={zernioSelfConnect} zernioStatus={zernioStatus} igEnabled={igEnabled} metaEnabled={metaEnabled}
           limit={typeof limit === "number" ? limit : null} usage={plan?.usage?.accounts_by_platform ?? {}}
-          returned={zernioSelfConnect && canManage && sp.zernio === "retorno"}
+          returned={zernioSelfConnectFlag() && canManage && sp.zernio === "retorno"}
           returnError={sp.zernio === "retorno" && typeof sp.error === "string" ? sp.error.slice(0, 40) : null}
           attempt={typeof sp.attempt === "string" ? sp.attempt : undefined}
           externalAccount={typeof sp.accountId === "string" ? sp.accountId : undefined}

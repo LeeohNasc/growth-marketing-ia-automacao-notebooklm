@@ -129,7 +129,15 @@ async function describeZernioError(error: unknown, fallback: string) {
   const context = (error as { context?: Response } | null)?.context;
   if (!context || typeof context.json !== "function") return fallback;
   const body = await context.json().catch(() => null) as { error?: string } | null;
+  if (!body && context.status === 404) return "A conexão de redes sociais ainda não está disponível neste ambiente.";
   switch (body?.error) {
+    case "disabled":
+    case "not_configured":
+    case "app_url_not_configured": return "A conexão de redes sociais ainda não está disponível neste ambiente.";
+    case "unauthorized": return "Sua sessão expirou. Entre de novo e tente conectar.";
+    case "unsupported_platform": return "Rede não suportada.";
+    case "account_unverified": return "A rede social não confirmou a conta autorizada. Tente conectar de novo.";
+    case "provider_error": return "O serviço de conexão está instável agora. Tente de novo em instantes.";
     case "forbidden": return "Só administradores podem conectar contas.";
     case "plan_limit": return "O plano deste workspace não permite mais contas.";
     case "invalid_attempt": return "A tentativa expirou ou já foi concluída. Inicie uma nova conexão.";

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Camera, Music2, Play } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,11 +16,42 @@ const PLATFORMS = [
 /** Mensagens fixas para os erros devolvidos pela volta do OAuth (nunca repete o texto vindo da URL). */
 const RETURN_ERRORS: Record<string, string> = {
   access_denied: "A autorização foi cancelada na rede social.",
+  user_cancelled: "A autorização foi cancelada na rede social.",
+  cancelled: "A autorização foi cancelada na rede social.",
 };
 
-export function ZernioConnect({ slug, returned, returnError, attempt, externalAccount, accounts, canManage, zernioEnabled, igEnabled, metaEnabled, limit, usage }: {
+/** Por que nenhuma rede pode ser conectada agora (texto para quem administra o workspace; sem detalhes internos). */
+const UNAVAILABLE: Record<string, string> = {
+  off: "A conexão de redes sociais ainda não foi liberada neste ambiente. Nenhuma conta pode ser conectada por enquanto. Para testar campanhas e a fila, use uma conta simulada.",
+  unconfigured: "A conexão de redes sociais está em configuração neste ambiente. Nenhuma conta pode ser conectada por enquanto.",
+  unreachable: "O serviço de conexão não respondeu agora. Atualize a página em instantes para tentar de novo.",
+};
+
+/**
+ * Leva até a lista de redes com efeito visível: rola, põe o foco na seção (leitor de tela anuncia o título) e
+ * destaca a borda por um instante. Sem JavaScript, o link "#redes-sociais" continua funcionando.
+ */
+export function GoToNetworks({ children, variant, className }: { children: ReactNode; variant?: "outline"; className?: string }) {
+  return (
+    <Button asChild variant={variant} className={className}>
+      <a href="#redes-sociais" onClick={(e) => {
+        const el = document.getElementById("redes-sociais");
+        if (!el) return;
+        e.preventDefault();
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+        el.setAttribute("data-destaque", "");
+        window.setTimeout(() => el.removeAttribute("data-destaque"), 1600);
+        // Foco no primeiro "Conectar" disponível; sem nenhum, na própria seção (lê o aviso de indisponibilidade).
+        (el.querySelector<HTMLElement>("[data-conectar]") ?? el).focus({ preventScroll: true });
+      }}>{children}</a>
+    </Button>
+  );
+}
+
+export function ZernioConnect({ slug, returned, returnError, attempt, externalAccount, accounts, canManage, zernioEnabled, zernioStatus, igEnabled, metaEnabled, limit, usage }: {
   slug: string; returned: boolean; returnError: string | null; attempt?: string; externalAccount?: string;
-  accounts: Array<{ id: string; platform: string; name: string }>; canManage: boolean; zernioEnabled: boolean;
+  accounts: Array<{ id: string; platform: string; name: string }>; canManage: boolean; zernioEnabled: boolean; zernioStatus: string;
   igEnabled: boolean; metaEnabled: boolean; limit: number | null; usage: Record<string, number>;
 }) {
   const [pending, start] = useTransition();
@@ -46,6 +77,7 @@ export function ZernioConnect({ slug, returned, returnError, attempt, externalAc
       )}
       {returned && !attempt && !returnError && <Alert variant="destructive">Inicie uma nova tentativa para conectar esta conta.</Alert>}
       {result && <Alert variant={result.ok ? "success" : "destructive"}>{result.message}</Alert>}
+      {canManage && !zernioEnabled && !igEnabled && !metaEnabled && <Alert>{UNAVAILABLE[zernioStatus] ?? UNAVAILABLE.off}</Alert>}
       <ul className="grid gap-3 lg:grid-cols-2">
         {PLATFORMS.map(({ key, label, about, icon: Icon, color }) => {
           const native = key === "instagram" && igEnabled ? "instagram" : key === "facebook" && metaEnabled ? "meta" : null;
@@ -60,14 +92,14 @@ export function ZernioConnect({ slug, returned, returnError, attempt, externalAc
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {canManage && zernioEnabled ? (
-                  <Button variant="outline" size="sm" aria-label={`Conectar ${label}`} disabled={pending} onClick={() => start(async () => {
+                  <Button data-conectar="" variant="outline" size="sm" aria-label={`Conectar ${label}`} disabled={pending} onClick={() => start(async () => {
                     setResult(null);
                     const r = await startZernioConnectAction(slug, key);
                     if (r && !r.ok) setResult(r);
                   })}>Conectar</Button>
                 ) : canManage && native ? (
-                  <Button asChild variant="outline" size="sm"><a aria-label={`Conectar ${label}`} href={`/api/oauth/${native}/start?w=${encodeURIComponent(slug)}`}>Conectar</a></Button>
-                ) : <Badge variant="outline">{available ? "Somente administradores" : "Indisponível"}</Badge>}
+                  <Button asChild variant="outline" size="sm"><a data-conectar="" aria-label={`Conectar ${label}`} href={`/api/oauth/${native}/start?w=${encodeURIComponent(slug)}`}>Conectar</a></Button>
+                ) : <Badge variant="outline">{available || !canManage ? "Somente administradores" : "Indisponível neste ambiente"}</Badge>}
               </div>
               {native && !zernioEnabled && <p className="basis-full text-xs text-muted-foreground">A autorização depende da liberação da Meta para a sua conta.</p>}
             </li>

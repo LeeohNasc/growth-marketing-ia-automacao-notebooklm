@@ -79,17 +79,23 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if ((deps.env("ZERNIO_SELF_CONNECT") ?? "").trim().toLowerCase() !== "true") return json(404, { error: "disabled" });
   if (!deps.env("ZERNIO_API_KEY")) return json(503, { error: "not_configured" });
 
-  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const userId = token ? await deps.getUserId(token) : null;
-  const session = userId ? sessionId(token) : null;
-  if (!userId || !session) return json(401, { error: "unauthorized" });
-
   let body: { action?: unknown; workspace_id?: unknown; platform?: unknown; reconnect_id?: unknown; attempt?: unknown; account_id?: unknown; canceled?: unknown };
   try {
     body = await req.json();
   } catch {
     return json(400, { error: "invalid_body" });
   }
+  if (!body || typeof body !== "object") return json(400, { error: "invalid_body" });
+  // Prontidão (sem dados de usuário, sem chamar a Zernio): a página só oferece "Conectar" quando a função está ligada,
+  // tem a chave e sabe para onde devolver o usuário. Nunca revela valores.
+  if (body?.action === "status") {
+    return json(200, { ready: safeAppUrl((deps.env("APP_URL") ?? "").replace(/\/$/, "")) });
+  }
+
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const userId = token ? await deps.getUserId(token) : null;
+  const session = userId ? sessionId(token) : null;
+  if (!userId || !session) return json(401, { error: "unauthorized" });
   const workspaceId = typeof body.workspace_id === "string" && uuid.test(body.workspace_id) ? body.workspace_id : null;
   if (!workspaceId || (body.action !== "start" && body.action !== "finalize")) return json(400, { error: "invalid_request" });
 
