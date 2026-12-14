@@ -120,7 +120,8 @@ else
 fi
 unset SOURCE_SERVICE_KEY
 (cd "$OUT" && sha256sum ./*.sql ./*.txt ./*.tsv 2>/dev/null > SHA256SUMS)
-[[ $STORAGE == 1 ]] && (cd "$OUT" && find storage -type f -print0 | sort -z | xargs -0 -r sha256sum >> SHA256SUMS)
+# Storage vazio é válido (nenhum arquivo): a pasta pode não existir.
+[[ $STORAGE == 1 ]] && { mkdir -p "$OUT/storage"; (cd "$OUT" && find storage -type f -print0 | sort -z | xargs -0 -r sha256sum >> SHA256SUMS); }
 
 echo "3/6 Supabase descartável (projeto rfrestore, portas $BASE–$((BASE + 9)), só local)"
 STACK="$(mktemp -d)/rfrestore"

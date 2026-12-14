@@ -71,6 +71,8 @@ export type ProviderFetchOptions = {
   /** Informado quando o 429 é devolvido sem nova tentativa (espera longa demais ou segunda recusa). */
   onRejected?: (retryAfter: number | null) => void;
   onRetry?: (waitSec: number) => void;
+  /** Chamado antes de CADA pedido HTTP ao provedor (inclui a nova tentativa): conta pedidos/min por modelo. */
+  onRequest?: () => void;
 };
 
 const sleep = (ms: number, signal?: AbortSignal | null) =>
@@ -92,6 +94,7 @@ export function providerFetch(opts: ProviderFetchOptions, base: typeof fetch = f
   const reserve = opts.reserveMs ?? 6000;
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     for (let attempt = 0; ; attempt++) {
+      opts.onRequest?.();
       const res = await base(input, init);
       const limits = readRateLimits(res.headers);
       if (limits.limitTokens != null || limits.limitRequests != null) opts.onLimits?.(limits);

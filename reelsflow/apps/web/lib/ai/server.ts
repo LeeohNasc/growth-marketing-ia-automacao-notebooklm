@@ -141,12 +141,12 @@ export function classify(error: unknown): { code: AiErrorCode; status: "error" |
 }
 
 /**
- * ai_begin com UMA espera curta quando a recusa é só de capacidade global de tokens/min (o banco devolve em quantos
+ * ai_begin com UMA espera curta quando a recusa é só de capacidade global (tokens/min ou pedidos/min por modelo) (o banco devolve em quantos
  * segundos a janela libera). Nada é enviado ao provedor enquanto espera; acima de `maxWaitSec`, recusa na hora.
  */
 export async function aiBegin(
   supabase: Supa,
-  args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens: number },
+  args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens: number; p_est_requests?: number },
   maxWaitSec = 10,
 ) {
   let res = await supabase.rpc("ai_begin", args);
@@ -198,6 +198,7 @@ export async function runAi<F extends AiFeature>(
     p_tier: spec.tier,
     p_est_cost_micros: estCost,
     p_est_tokens: Math.min(60_000, estIn + maxOutputTokens),
+    p_est_requests: 1,
   });
   if (beginErr) throw new Error(`ai_begin: ${beginErr.code ?? "erro"}`);
   const b = begun as unknown as { ok: boolean; id?: string; token?: string; reason?: AiErrorCode; retry_after?: number; limit?: number };
@@ -209,11 +210,12 @@ export async function runAi<F extends AiFeature>(
   const started = Date.now();
   const totalMs = args.feature === "plan" ? 55_000 : 25_000;
   let limits: RateLimits | null = null;
+  let requests = 0;
   // 429: uma nova tentativa controlada respeitando Retry-After (ver lib/ai/provider.ts); sem repetição no SDK.
   const groq = createGroq({
     apiKey: cfg.apiKey,
     ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}),
-    fetch: providerFetch({ deadline: started + totalMs, reserveMs: 4000, onLimits: (l) => (limits = l) }),
+    fetch: providerFetch({ deadline: started + totalMs, reserveMs: 4000, onLimits: (l) => (limits = l), onRequest: () => (requests += 1) }),
   });
   const finish = (status: "ok" | "error" | "timeout", inTok: number, outTok: number, cost: number, errorCode: string | null) =>
     supabase.rpc("ai_finish", {
@@ -230,6 +232,7 @@ export async function runAi<F extends AiFeature>(
       p_rl_remaining_requests: limits?.remainingRequests ?? null,
       p_rl_limit_tokens: limits?.limitTokens ?? null,
       p_rl_remaining_tokens: limits?.remainingTokens ?? null,
+      p_requests: Math.min(requests, 20),
     });
 
   try {

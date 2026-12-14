@@ -8,7 +8,7 @@ const WS = process.env.AI_SIM_WS, WS_OTHER = process.env.AI_SIM_WS_OTHER, SLUG =
 let fails = 0, n = 0; const ok = (c, m) => { n++; console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const sql = (q) => execSync(`psql -h 127.0.0.1 -p 57022 -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc "${q.replace(/"/g, '\\"')}"`, { env: { ...process.env, PGPASSWORD: "postgres" } }).toString().trim();
 const mode = (m) => fetch(`${F}/mode?m=${m}`); const flog = async () => (await fetch(`${F}/log`)).json();
-const reset = () => { sql("delete from public.ai_requests"); sql("update public.ai_settings set enabled=true,user_per_minute=120,user_concurrent=2,user_daily_requests=200,workspace_daily_requests=400,workspace_monthly_requests=4000,global_daily_requests=4000,global_daily_budget_micros=20000000,global_tokens_per_minute=100000000,global_tokens_per_day=2000000000 where id=1"); };
+const reset = () => { sql("delete from public.ai_requests"); sql("update public.ai_settings set enabled=true,user_per_minute=120,user_concurrent=2,user_daily_requests=200,workspace_daily_requests=400,workspace_monthly_requests=4000,global_daily_requests=4000,global_daily_budget_micros=20000000,global_tokens_per_minute=100000000,global_tokens_per_day=2000000000,global_requests_per_minute=100000 where id=1"); };
 async function login(browser, email, dev) {
   const ctx = await browser.newContext(dev || { viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage();
   await p.goto(B + "/login"); await p.getByLabel("E-mail").fill(email); await p.getByLabel("Senha").fill(PW); await p.getByRole("button", { name: "Entrar" }).click(); await p.waitForURL(/\/w(\/|$)/);
@@ -235,6 +235,19 @@ const fixedOverlap = (pg) => pg.evaluate(() => {
   sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, input_tokens, output_tokens, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 1900, 50, 'x', now() - interval '3 hours' from workspace_members where workspace_id='${WS}' limit 1`);
   r = await chat(ed.p, "Escreva uma legenda"); j = await r.json().catch(() => ({}));
   ok(r.status() === 429 && j.code === "global_limit" && Number(await (await fetch(F + "/calls")).text()) === 0, "limite GLOBAL de tokens em 24 h → 429 global_limit, provedor não chamado");
+  // Pedidos por minuto por modelo (migration 40): outro usuário já usou o limite do modelo → 503 sem chamar o provedor;
+  // o outro modelo continua livre; o fechamento grava quantos pedidos HTTP o turno fez.
+  reset(); await fetch(F + "/reset"); sql("update ai_settings set global_requests_per_minute=3 where id=1");
+  sql(`insert into ai_requests (workspace_id, user_id, feature, tier, status, requests, finish_token_hash, created_at) select '${WS_OTHER}', user_id, 'agent', 'fast', 'ok', 3, 'x', now() - interval '10 seconds' from workspace_members where workspace_id='${WS}' limit 1`);
+  r = await chat(ed.p, "Quais contas estão conectadas?"); j = await r.json().catch(() => ({}));
+  const raRpm = Number(r.headers()["retry-after"]);
+  ok(r.status() === 503 && j.code === "provider_busy" && raRpm >= 2 && raRpm <= 60 && Number(await (await fetch(F + "/calls")).text()) === 0,
+    `limite GLOBAL de pedidos/min do modelo → 503 com Retry-After ${raRpm}s, provedor não chamado`);
+  reset(); await fetch(F + "/reset");
+  r = await chat(ed.p, "Quais contas estão conectadas?"); await r.text();
+  const callsRpm = Number(await (await fetch(F + "/calls")).text());
+  const rowRpm = sql("select est_requests||'|'||coalesce(requests,-1) from ai_requests order by created_at desc limit 1");
+  ok(r.status() === 200 && rowRpm === `2|${callsRpm}`, `pedidos do turno registrados: estimativa|reais = ${rowRpm} (provedor recebeu ${callsRpm})`);
   // Concorrência real pela aplicação: 6 turnos simultâneos do mesmo usuário (limite 2 abertos) → ≤ 2 atendidos,
   // os demais recusados com Retry-After, sem erro 5xx e sem chamada ao provedor por turno recusado.
   reset(); await fetch(F + "/reset"); await mode("delay"); sql("update ai_settings set user_concurrent=2 where id=1");

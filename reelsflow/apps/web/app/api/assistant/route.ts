@@ -184,6 +184,7 @@ export async function POST(request: NextRequest) {
     p_tier: tier,
     p_est_cost_micros: estCost,
     p_est_tokens: estTokens,
+    p_est_requests: steps,
   });
   if (beginErr) {
     console.error("[assistant] ai_begin", { code: beginErr.code });
@@ -200,6 +201,7 @@ export async function POST(request: NextRequest) {
   const used = { in: 0, out: 0 };
   let limits: RateLimits | null = null;
   let providerRetries = 0;
+  let requests = 0;
   const finish = async (status: "ok" | "error" | "timeout", inTok: number, outTok: number, code: string | null) => {
     if (finished) return;
     finished = true;
@@ -219,6 +221,7 @@ export async function POST(request: NextRequest) {
       p_rl_remaining_requests: limits?.remainingRequests ?? null,
       p_rl_limit_tokens: limits?.limitTokens ?? null,
       p_rl_remaining_tokens: limits?.remainingTokens ?? null,
+      p_requests: Math.min(requests, 20),
     });
     if (error) console.error("[assistant] ai_finish", { code: error.code });
   };
@@ -232,6 +235,7 @@ export async function POST(request: NextRequest) {
       deadline: started + TOTAL_MS,
       onLimits: (l) => (limits = l),
       onRetry: () => (providerRetries += 1),
+      onRequest: () => (requests += 1),
     }),
   });
   let errorCode: AiErrorCode = "provider_error";

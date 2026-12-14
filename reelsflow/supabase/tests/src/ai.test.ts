@@ -40,7 +40,7 @@ beforeEach(async () => {
   await pool.query("delete from public.ai_requests");
   await pool.query(`update public.ai_settings set enabled = true, user_per_minute = 6, user_concurrent = 2, user_daily_requests = 30,
     workspace_daily_requests = 80, workspace_monthly_requests = 800, global_daily_requests = 900,
-    global_daily_budget_micros = 2000000, global_tokens_per_minute = 6000, global_tokens_per_day = 180000,
+    global_daily_budget_micros = 2000000, global_tokens_per_minute = 6000, global_tokens_per_day = 180000, global_requests_per_minute = 1000,
     stale_after = interval '2 minutes' where id = 1`);
 });
 
@@ -318,3 +318,59 @@ describe("IA — orçamento global de tokens (migration 38)", () => {
   });
 });
 
+// Migration 40: pedidos por minuto ao provedor, por modelo (nível), somando todos.
+const beginReq = (uid: string, ws: string, tier: "fast" | "smart", estRequests: number): Promise<Begin & { retry_after?: number }> =>
+  asUser(uid, async (db) => (await db.query("select public.ai_begin($1, 'agent', $2, 10, 100, $3) as r", [ws, tier, estRequests])).rows[0].r, { commit: true });
+
+describe("IA — pedidos por minuto por modelo (migration 40)", () => {
+  it("conta a estimativa em andamento e os pedidos reais no fechamento; modelos separados; todos os usuários", async () => {
+    const s = await scenario();
+    await settings({ global_requests_per_minute: 3, user_concurrent: 10, user_per_minute: 60 });
+    const a = await beginReq(s.editor, s.ws, "fast", 2);
+    expect(a.ok).toBe(true);
+    const b = await beginReq(s.outsider, s.other, "fast", 2); // outra pessoa e outro workspace: 2 + 2 > 3
+    expect(b).toMatchObject({ ok: false, reason: "provider_busy" });
+    expect(b.retry_after).toBeGreaterThanOrEqual(2);
+    expect(b.retry_after).toBeLessThanOrEqual(60);
+    expect((await beginReq(s.outsider, s.other, "smart", 2)).ok).toBe(true); // o outro modelo tem contador próprio
+    // Fechamento com 1 pedido real: 1 + 2 = 3 cabe.
+    const fin = await asUser(s.editor, async (db) =>
+      (await db.query("select public.ai_finish($1, $2, 'ok', 'm', 10, 5, 1, 100, null, null, null, null, null, 1) as r", [a.id, a.token])).rows[0].r, { commit: true });
+    expect(fin).toBe("finished");
+    expect((await pool.query("select est_requests, requests from public.ai_requests where id = $1", [a.id])).rows[0]).toEqual({ est_requests: 2, requests: 1 });
+    expect((await beginReq(s.outsider, s.other, "fast", 2)).ok).toBe(true);
+  });
+
+  it("janela vazia deixa passar; zero desliga; estimativa e contagem inválidas são recusadas", async () => {
+    const s = await scenario();
+    await settings({ global_requests_per_minute: 1, user_concurrent: 10 });
+    expect((await beginReq(s.owner, s.ws, "fast", 3)).ok).toBe(true);
+    expect(await beginReq(s.owner, s.ws, "fast", 1)).toMatchObject({ ok: false, reason: "provider_busy" });
+    await settings({ global_requests_per_minute: 0 });
+    expect((await beginReq(s.owner, s.ws, "fast", 1)).ok).toBe(true);
+    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'agent', 'fast', 1, 1, 0)", [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'agent', 'fast', 1, 1, 21)", [s.ws])), ["22023"]);
+    const r = await beginReq(s.owner, s.ws, "fast", 1);
+    await expectPgError(
+      asUser(s.owner, (db) => db.query("select public.ai_finish($1, $2, 'ok', 'm', 1, 1, 1, 1, null, null, null, null, null, 21)", [r.id, r.token])),
+      ["22023"],
+    );
+  });
+
+  it("concorrência: 12 reservas simultâneas de 1 pedido com limite 8 → exatamente 8", async () => {
+    const s = await scenario();
+    await settings({ global_requests_per_minute: 8, user_concurrent: 20, user_per_minute: 100, user_daily_requests: 100 });
+    const who: [string, string][] = [[s.owner, s.ws], [s.editor, s.ws], [s.outsider, s.other]];
+    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => { const [u, w] = who[i % 3]!; return beginReq(u, w, "fast", 1); }));
+    expect(results.filter((r) => r.ok)).toHaveLength(8);
+    expect(results.filter((r) => r.reason === "provider_busy")).toHaveLength(4);
+  });
+
+  it("versão anterior do app (sem os parâmetros novos) continua funcionando", async () => {
+    const s = await scenario();
+    const r = await begin(s.owner, s.ws);
+    expect(r.ok).toBe(true);
+    expect(await finish(s.owner, r.id!, r.token!)).toBe("finished");
+    expect((await pool.query("select est_requests, requests from public.ai_requests where id = $1", [r.id])).rows[0]).toEqual({ est_requests: 1, requests: null });
+  });
+});
