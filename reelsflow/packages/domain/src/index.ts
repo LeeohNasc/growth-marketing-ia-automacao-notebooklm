@@ -10,5 +10,6 @@ export * from "./analytics";
 export * from "./studio/timeline";
 export * from "./studio/color";
 export * from "./studio/audio";
+export * from "./studio/transcript";
 export * from "./ai";
 export * from "./assistant";

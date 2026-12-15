@@ -240,6 +240,12 @@ export type Database = {
         Update: StudioProjectUpdate;
         Relationships: [];
       };
+      studio_transcripts: {
+        Row: { id: string; workspace_id: string; media_id: string; media_sha256: string; language: string; model: string; engine_version: number; duration_ms: number; segments: Json; job_id: string | null; created_by: string | null; created_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       media_assets: {
         Row: MediaAssetRow;
         Insert: never;
@@ -433,6 +439,18 @@ export type Database = {
       account_deletion_paid_periods: {
         Args: Record<string, never>;
         Returns: { workspace_id: string; workspace_name: string; paid_until: string | null }[];
+      };
+      transcribe_begin: {
+        Args: { p_workspace: string; p_media: string; p_language: string; p_audio_seconds: number };
+        Returns: Json;
+      };
+      transcribe_finish: {
+        Args: { p_job: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null };
+        Returns: Json;
+      };
+      transcribe_usage: {
+        Args: { p_workspace: string };
+        Returns: Json;
       };
     };
     Enums: { workspace_role: WorkspaceRole; media_status: MediaStatus; card_render_status: CardRenderStatus; social_platform: SocialPlatform; campaign_status: CampaignStatus; job_status: JobStatusDb };

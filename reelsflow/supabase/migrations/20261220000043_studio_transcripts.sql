@@ -10,6 +10,9 @@
 --   (studio_projects.config), em tempo do arquivo de origem, e não são sobrescritas por uma nova transcrição.
 -- * Limites em SEGUNDOS DE ÁUDIO (é o que o provedor cobra e limita): por pedido, usuário/dia, workspace/dia e mês,
 --   global/dia; pedidos por minuto e por dia (global), concorrência por usuário.
+-- * Teto ACUMULADO do ambiente (total_seconds_cap, padrão 600 s = 10 min na homologação): contador monotônico em
+--   transcribe_settings.total_seconds_used, reservado no início de cada pedido e NUNCA devolvido (nem em erro, nem
+--   quando o workspace/mídia/job é apagado) — apagar dados não libera cota. Só o service_role altera o teto.
 -- * Custo: US$ 0,04/h (whisper-large-v3-turbo, docs Groq "Speech to Text", lidas em 15/12/2026), mínimo cobrado de
 --   10 s por pedido. A reserva soma ao MESMO orçamento diário global da IA (ai_settings.global_daily_budget_micros).
 -- * Exclusão: cascata com workspace e mídia; mídia enviada à lixeira apaga as transcrições na hora (o texto falado
@@ -34,6 +37,9 @@ create table public.transcribe_settings (
   global_requests_per_minute  int not null default 8 check (global_requests_per_minute between 0 and 10000),
   global_daily_requests       int not null default 80 check (global_daily_requests between 0 and 1000000),
   global_daily_seconds        int not null default 3600 check (global_daily_seconds between 0 and 86400000),
+  -- teto acumulado de TODO o ambiente (não por dia nem por usuário); null = sem teto acumulado
+  total_seconds_cap           int default 600 check (total_seconds_cap is null or total_seconds_cap between 0 and 100000000),
+  total_seconds_used          bigint not null default 0 check (total_seconds_used >= 0),
   stale_after                 interval not null default interval '10 minutes',
   updated_at                  timestamptz not null default now()
 );
@@ -127,7 +133,7 @@ declare
   v_day timestamptz := app.ai_day_start();
   v_month timestamptz := app.ai_month_start();
   v_billed int; v_est bigint; v_n bigint; v_sec numeric; v_cost bigint; v_cap int;
-  v_cached uuid; v_id uuid; v_token text;
+  v_cached uuid; v_id uuid; v_token text; v_tcap int; v_tused bigint;
 begin
   if v_uid is null then raise exception 'not authenticated' using errcode = '28000'; end if;
   if p_language is null or p_language not in ('pt', 'en', 'es')
@@ -175,6 +181,12 @@ begin
   v_billed := greatest(s.min_billed_seconds, ceil(p_audio_seconds)::int);
   v_est := ceil(v_billed * s.price_micros_per_hour / 3600.0)::bigint;
 
+  -- teto acumulado do ambiente (relido sob o lock: o valor de s pode ser anterior a outro pedido concorrente)
+  select total_seconds_cap, total_seconds_used into v_tcap, v_tused from public.transcribe_settings where id = 1;
+  if v_tcap is not null and v_tused + v_billed > v_tcap then
+    return jsonb_build_object('ok', false, 'reason', 'total_limit', 'limit', v_tcap, 'used', v_tused);
+  end if;
+
   select count(*) into v_n from public.transcribe_jobs where user_id = v_uid and created_at > now() - interval '1 minute';
   if v_n >= s.user_per_minute then return jsonb_build_object('ok', false, 'reason', 'rate_limited', 'retry_after', 60); end if;
   select count(*) into v_n from public.transcribe_jobs where user_id = v_uid and status = 'running';
@@ -211,6 +223,7 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'budget_exhausted');
   end if;
 
+  update public.transcribe_settings set total_seconds_used = total_seconds_used + v_billed where id = 1;
   v_token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   insert into public.transcribe_jobs (workspace_id, user_id, media_id, language, model, audio_seconds, billed_seconds,
                                       est_cost_micros, finish_token_hash)
@@ -282,6 +295,7 @@ begin
   return jsonb_build_object(
     'ok', true, 'enabled', s.enabled and coalesce(w.enabled, true), 'max_request_seconds', s.max_request_seconds,
     'user_daily_seconds', s.user_daily_seconds,
+    'total_seconds_cap', s.total_seconds_cap, 'total_seconds_used', s.total_seconds_used,
     'user_used_seconds', (select coalesce(sum(billed_seconds), 0) from public.transcribe_jobs
                            where user_id = v_uid and created_at >= app.ai_day_start() and status in ('running', 'ok')),
     'workspace_daily_seconds', least(s.workspace_daily_seconds, coalesce(w.transcribe_daily_seconds_cap, s.workspace_daily_seconds)),

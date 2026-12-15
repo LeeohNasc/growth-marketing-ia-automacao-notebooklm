@@ -14,7 +14,7 @@ const SEG = JSON.stringify([{ s: 0, e: 2.5, t: "Olá" }, { s: 2.5, e: 5, t: "mun
 const finish = (uid: string, job: string, token: string, status = "ok", segs: string | null = SEG): Promise<R> =>
   asUser(uid, async (db) => (await db.query("select public.transcribe_finish($1, $2, $3, $4::jsonb, 5000, 800, null) as r", [job, token, status, segs])).rows[0].r, { commit: true });
 
-async function settings(patch: Record<string, number | boolean>) {
+async function settings(patch: Record<string, number | boolean | null>) {
   const cols = Object.keys(patch);
   await pool.query(`update public.transcribe_settings set ${cols.map((c, i) => `${c} = $${i + 1}`).join(", ")} where id = 1`, Object.values(patch));
 }
@@ -49,7 +49,8 @@ beforeEach(async () => {
   await pool.query("update public.ai_settings set enabled = true, global_daily_budget_micros = 2000000 where id = 1");
   await pool.query(`update public.transcribe_settings set enabled = true, max_request_seconds = 300, user_per_minute = 50, user_concurrent = 1,
     user_daily_seconds = 600, workspace_daily_seconds = 1200, workspace_monthly_seconds = 12000, global_requests_per_minute = 1000,
-    global_daily_requests = 80, global_daily_seconds = 3600, price_micros_per_hour = 40000, min_billed_seconds = 10, stale_after = interval '10 minutes' where id = 1`);
+    global_daily_requests = 80, global_daily_seconds = 3600, price_micros_per_hour = 40000, min_billed_seconds = 10, stale_after = interval '10 minutes',
+    total_seconds_cap = 600, total_seconds_used = 0 where id = 1`);
 });
 
 describe("Transcrição — permissões e isolamento", () => {
@@ -183,6 +184,38 @@ describe("Transcrição — limites e custo", () => {
     expect(await begin(s.outsider, s.other, s.mOther, "pt", 20)).toMatchObject({ ok: false, reason: "global_limit" });
     await settings({ global_daily_seconds: 3600, global_daily_requests: 1 });
     expect(await begin(s.outsider, s.other, s.mOther, "pt", 20)).toMatchObject({ ok: false, reason: "global_limit" });
+  });
+
+  it("teto ACUMULADO do ambiente (600 s padrão): soma todos os usuários/workspaces/dias, não devolve em erro nem ao apagar dados", async () => {
+    const { rows } = await pool.query("select column_default from information_schema.columns where table_name = 'transcribe_settings' and column_name = 'total_seconds_cap'");
+    expect(rows[0].column_default).toBe("600");
+    const s = await scenario();
+    await settings({ user_concurrent: 10, total_seconds_cap: 100 });
+    const e = await begin(s.editor, s.ws, s.m, "pt", 40);
+    await finish(s.editor, e.job_id!, e.token!, "error", null); // erro: o provedor pode ter cobrado — não devolve
+    const a = await begin(s.outsider, s.other, s.mOther, "pt", 40);
+    await finish(s.outsider, a.job_id!, a.token!);
+    expect(await begin(s.owner, s.ws, s.m, "en", 30)).toMatchObject({ ok: false, reason: "total_limit", limit: 100, used: 80 });
+    expect(await begin(s.outsider, s.other, s.mOther, "pt", 30)).toMatchObject({ ok: true, cached: true }); // cache: grátis
+    await pool.query("delete from public.workspaces where id = $1", [s.other]); // apagar dados não libera cota
+    expect(Number((await pool.query("select total_seconds_used from public.transcribe_settings")).rows[0].total_seconds_used)).toBe(80);
+    expect((await begin(s.owner, s.ws, s.m, "en", 20)).ok).toBe(true); // 80 + 20 = 100 (no limite)
+    expect(await begin(s.owner, s.ws, s.m, "es", 3)).toMatchObject({ ok: false, reason: "total_limit" }); // mínimo cobrado 10 s
+    await settings({ total_seconds_cap: null });
+    expect((await begin(s.owner, s.ws, s.m, "es", 3)).ok).toBe(true);
+    const u = await asUser(s.owner, async (db) => (await db.query("select public.transcribe_usage($1) as r", [s.ws])).rows[0].r);
+    expect(u).toMatchObject({ total_seconds_cap: null, total_seconds_used: 110 });
+  });
+
+  it("teto acumulado sob concorrência: pedidos simultâneos não ultrapassam", async () => {
+    const users = await Promise.all(Array.from({ length: 6 }, (_, i) => createUser({ email: uniqueEmail(`tr-c${i}`) })));
+    const wss = await Promise.all(users.map((u, i) => createWorkspaceAs(u, `TR C${i}`)));
+    const ms = await Promise.all(users.map((u, i) => media(wss[i].id, u)));
+    await settings({ total_seconds_cap: 100 });
+    const rs = await Promise.all(users.map((u, i) => begin(u, wss[i].id, ms[i], "pt", 30)));
+    expect(rs.filter((r) => r.ok).length).toBe(3);
+    expect(rs.filter((r) => r.reason === "total_limit").length).toBe(3);
+    expect(Number((await pool.query("select total_seconds_used from public.transcribe_settings")).rows[0].total_seconds_used)).toBe(90);
   });
 
   it("orçamento diário único da IA: chamadas de texto + transcrições", async () => {
