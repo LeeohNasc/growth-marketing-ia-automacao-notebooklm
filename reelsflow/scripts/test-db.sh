@@ -41,5 +41,7 @@ done
 export DATABASE_URL="$TEST_URL"
 echo "→ testes de RLS"
 (cd "$ROOT/supabase/tests" && pnpm exec vitest run "$@")
+echo "→ integração das rotas (provedores simulados)"
+(cd "$ROOT/supabase/tests" && pnpm exec vitest run -c vitest.route.config.ts)
 echo "→ testes de integração do worker"
 (cd "$ROOT/apps/worker" && pnpm exec vitest run "$@")
