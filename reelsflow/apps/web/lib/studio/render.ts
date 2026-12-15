@@ -24,6 +24,8 @@ import {
   colorKey,
   clipDuration,
   clipGain,
+  clipGainAt,
+  masterGain,
   clipStarts,
   coverCrop,
   musicGainAt,
@@ -42,8 +44,9 @@ import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/li
  * (WebCodecs + mediabunny), com as MESMAS funções da prévia (`clipStarts`, `coverCrop`, `musicGainAt`).
  *  - vídeo: H.264 vertical 9:16, 30 fps constantes, I420 BT.709 faixa limitada, faststart;
  *  - cor: a mesma tabela do domínio (`buildColorLut`/`applyColorLut`) que a prévia usa, aplicada no RGBA de cada quadro;
- *  - áudio: áudio de cada clipe × volume (0 quando mudo) + música × volume × fade, somados e
- *    limitados a [-1, 1], codificados em AAC 48 kHz estéreo (WASM quando o navegador não tem AAC).
+ *  - áudio: áudio de cada clipe × `clipGainAt` (volume, fade do clipe, normalização de loudness) + música ×
+ *    volume × fade, somados, × volume geral, limitados a [-1, 1] e codificados em AAC 48 kHz estéreo
+ *    (WASM quando o navegador não tem AAC). A prévia usa as mesmas funções de ganho.
  * Os arquivos de origem nunca são alterados.
  */
 export { SplitRenderError as StudioRenderError };
@@ -139,6 +142,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const musicEnd = win ? Math.round(win.to * RATE) : 0;
   const musicReader = musicTrack && cfg.music ? new PcmReader(musicTrack, cfg.music.inS, cfg.music.outS, false) : null;
 
+  const master = masterGain(cfg.audio);
   const pushAudio = async (target: number) => {
     if (!audio) return;
     while (audioDone < target) {
@@ -161,8 +165,9 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         }
         if (clipReader.reader) {
           const [a, b] = await clipReader.reader.read(len);
-          const g = clipGain(c);
+          const local0 = at - clipSampleStart[idx]!;
           for (let j = 0; j < len; j++) {
+            const g = clipGainAt(cfg, c, (local0 + j) / RATE);
             l[k + j] = a[j]! * g;
             r[k + j] = b[j]! * g;
           }
@@ -183,8 +188,8 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         }
       }
       for (let j = 0; j < n; j++) {
-        l[j] = Math.max(-1, Math.min(1, l[j]!));
-        r[j] = Math.max(-1, Math.min(1, r[j]!));
+        l[j] = Math.max(-1, Math.min(1, l[j]! * master));
+        r[j] = Math.max(-1, Math.min(1, r[j]! * master));
       }
       const data = new Float32Array(n * 2);
       data.set(l, 0);

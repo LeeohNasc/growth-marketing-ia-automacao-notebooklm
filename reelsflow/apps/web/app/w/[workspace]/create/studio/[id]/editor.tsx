@@ -40,8 +40,13 @@ import {
   applyColorLut,
   applyColorToAll,
   buildColorLut,
-  clipGain,
+  clipGainAt,
   colorKey,
+  NORMALIZE_TARGETS,
+  applyFadesToAll,
+  masterGain as mixMaster,
+  normalizeGain,
+  setStudioAudio,
   isNeutralColor,
   setClipColor,
   clipDuration,
@@ -77,6 +82,7 @@ import {
   maxStudioSecondsFor,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
+import { measureSourceLoudness } from "@/lib/studio/loudness";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -303,6 +309,47 @@ export function StudioEditor(props: Props) {
     histRef.current = nh;
     setHist(nh);
   }, []);
+  /** Grava um dado medido (não é uma edição): entra no estado atual sem criar etapa de desfazer. */
+  const applySilently = useCallback((fn: (c: StudioConfig) => StudioConfig) => {
+    const h = histRef.current;
+    const next = fn(h.present);
+    if (next === h.present) return;
+    histRef.current = { ...h, present: next };
+    setHist(histRef.current);
+  }, []);
+
+  // ------------------------------------------------------------ normalização: mede a loudness de cada vídeo (uma vez)
+  const [measuring, setMeasuring] = useState<string | null>(null);
+  const [lufsError, setLufsError] = useState<string | null>(null);
+  const measured = useRef(new Map<string, { lufs: number | null; peak: number }>());
+  useEffect(() => {
+    if (!cfg.audio?.normalize || measuring) return;
+    const pending = studioMediaIds({ ...cfg, music: null }).find((id) => !cfg.audio?.loudness[id] && sources[id]);
+    if (!pending) return;
+    const known = measured.current.get(pending);
+    if (known) {
+      applySilently((c) => setStudioAudio(c, { loudness: { [pending]: known } }));
+      return;
+    }
+    setMeasuring(pending);
+    setLufsError(null);
+    const t0 = performance.now();
+    void measureSourceLoudness(sources[pending]!.blob)
+      .then((r) => {
+        measured.current.set(pending, r);
+        // tempo de medição visível nas ferramentas de desempenho do navegador
+        performance.measure(`rf-lufs ${pending}`, { start: t0, end: performance.now() });
+        applySilently((c) => setStudioAudio(c, { loudness: { [pending]: r } }));
+      })
+      .catch(() => {
+        const fail = { lufs: null, peak: 0 };
+        measured.current.set(pending, fail);
+        setLufsError("Não foi possível medir o áudio de um dos vídeos; ele fica com o volume original.");
+        applySilently((c) => setStudioAudio(c, { loudness: { [pending]: fail } }));
+      })
+      .finally(() => setMeasuring(null));
+  }, [cfg, sources, measuring, applySilently]);
+
   const undo = useCallback(() => {
     lastGroup.current = null;
     histRef.current = undoHistory(histRef.current);
@@ -623,10 +670,12 @@ export function StudioEditor(props: Props) {
         }
         if (v) {
           const g = gainFor(v);
-          if (g) g.gain.value = clipGain(loc.clip); // 0–200%, igual à mixagem do arquivo final
+          // volume × fade × normalização (0–200% e além), a mesma função da mixagem do arquivo final
+          const cg = clipGainAt(conf, loc.clip, loc.localS);
+          if (g) g.gain.value = cg;
           else {
-            v.muted = loc.clip.muted || loc.clip.volume === 0;
-            v.volume = Math.min(1, loc.clip.volume);
+            v.muted = cg === 0;
+            v.volume = Math.min(1, cg * mixMaster(conf.audio));
           }
           if (Math.abs(v.currentTime - loc.sourceS) > 0.3) v.currentTime = loc.sourceS;
           if (v.paused) void v.play().catch(() => undefined);
@@ -639,11 +688,13 @@ export function StudioEditor(props: Props) {
         else {
           const g = gainFor(m);
           if (g) g.gain.value = musicGainAt(conf, tt);
-          else m.volume = Math.min(1, musicGainAt(conf, tt));
+          else m.volume = Math.min(1, musicGainAt(conf, tt) * mixMaster(conf.audio));
           if (Math.abs(m.currentTime - ms) > 0.3) m.currentTime = ms;
           if (m.paused) void m.play().catch(() => undefined);
         }
       }
+      // volume geral: depois da soma de clipes e música, como no arquivo final
+      if (masterGain.current) masterGain.current.gain.value = mixMaster(conf.audio);
       tRef.current = tt;
       setT(tt);
       draw();
@@ -1076,7 +1127,44 @@ export function StudioEditor(props: Props) {
               <p className="text-[11px] text-muted-foreground">
                 A música pode ser um MP3 ou M4A, ou o áudio de um vídeo da Biblioteca, e termina junto com o vídeo. Use apenas músicas que você tem direito de usar; o Zellon AI não oferece biblioteca de músicas.
               </p>
-              <p className="text-[11px] text-muted-foreground">O volume e o mudo de cada clipe ficam em Propriedades, ao selecionar o clipe.</p>
+              <section className="grid gap-2 rounded-lg border p-2" aria-label="Mistura do projeto">
+                <h3 className="text-xs font-semibold">Mistura do projeto</h3>
+                {slider("Volume geral", mixMaster(cfg.audio), 0, 2, 0.05, `${Math.round(mixMaster(cfg.audio) * 100)}%`, (v) => apply((c) => setStudioAudio(c, { master: v }), "a-master"))}
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={Boolean(cfg.audio?.normalize)} disabled={!edit} onChange={(e) => apply((c) => setStudioAudio(c, { normalize: e.target.checked }))} />
+                  <span>Igualar o volume dos clipes (normalização de loudness)</span>
+                </label>
+                {cfg.audio?.normalize && (
+                  <>
+                    <NativeSelect aria-label="Alvo de loudness" value={String(cfg.audio.targetLufs)} disabled={!edit} onChange={(e) => apply((c) => setStudioAudio(c, { targetLufs: Number(e.target.value) }))}>
+                      {NORMALIZE_TARGETS.map((v) => (
+                        <option key={v} value={v}>
+                          {v} LUFS{v === -14 ? " (padrão)" : ""}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                    <ul className="grid gap-0.5 text-[11px] text-muted-foreground" aria-label="Loudness medida" aria-live="polite">
+                      {studioMediaIds({ ...cfg, music: null }).map((id) => {
+                        const m = cfg.audio?.loudness[id];
+                        const gain = normalizeGain(cfg.audio, id);
+                        return (
+                          <li key={id} className="flex justify-between gap-2">
+                            <span className="truncate">{names[id] ?? "Vídeo"}</span>
+                            <span className="shrink-0 tabular-nums">
+                              {!m ? (measuring === id ? "medindo…" : sources[id] ? "na fila" : "carregando…") : m.lufs === null ? "sem áudio" : `${m.lufs.toFixed(1)} LUFS → ${gain >= 1 ? "+" : ""}${(20 * Math.log10(gain)).toFixed(1)} dB`}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {lufsError && <p className="text-xs text-destructive">{lufsError}</p>}
+                  </>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  A medição (ITU-R BS.1770) é feita no seu navegador sobre o áudio de cada vídeo, como ele toca na mistura estéreo; o ganho é limitado a +12 dB e a um pico de -1 dBFS. -14 LUFS é a referência usual de vídeos curtos. A música mantém o volume escolhido.
+                </p>
+              </section>
+              <p className="text-[11px] text-muted-foreground">O volume, o mudo e os fades de cada clipe ficam em Propriedades, ao selecionar o clipe.</p>
             </>
           )}
         </section>
@@ -1201,6 +1289,11 @@ export function StudioEditor(props: Props) {
                   <input type="checkbox" checked={sel.muted} onChange={(e) => apply((c) => updateClip(c, sel.id, { muted: e.target.checked }))} />
                   Silenciar este clipe
                 </label>
+                {slider("Fade entrada", sel.fadeInS ?? 0, 0, Math.min(10, clipDuration(sel)), 0.1, `${(sel.fadeInS ?? 0).toFixed(1)} s`, (v) => apply((c) => updateClip(c, sel.id, { fadeInS: v }), `fi-${sel.id}`))}
+                {slider("Fade saída", sel.fadeOutS ?? 0, 0, Math.min(10, clipDuration(sel)), 0.1, `${(sel.fadeOutS ?? 0).toFixed(1)} s`, (v) => apply((c) => updateClip(c, sel.id, { fadeOutS: v }), `fo-${sel.id}`))}
+                <Button type="button" size="sm" variant="ghost" className="justify-self-start" disabled={cfg.clips.length < 2} onClick={() => apply((c) => applyFadesToAll(c, sel.id))}>
+                  Aplicar fades a todos os clipes
+                </Button>
                 {slider("Zoom", sel.zoom, 1, 3, 0.05, `${Math.round(sel.zoom * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { zoom: v }), `z-${sel.id}`))}
                 {slider("Horizontal", sel.offsetX, -1, 1, 0.02, sel.offsetX === 0 ? "centro" : sel.offsetX < 0 ? "esquerda" : "direita", (v) => apply((c) => updateClip(c, sel.id, { offsetX: v }), `x-${sel.id}`))}
                 {slider("Vertical", sel.offsetY, -1, 1, 0.02, sel.offsetY === 0 ? "centro" : sel.offsetY < 0 ? "acima" : "abaixo", (v) => apply((c) => updateClip(c, sel.id, { offsetY: v }), `y-${sel.id}`))}

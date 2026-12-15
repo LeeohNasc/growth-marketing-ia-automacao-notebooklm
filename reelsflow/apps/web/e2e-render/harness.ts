@@ -11,6 +11,7 @@ import { normalizeSplit } from "@reelsflow/domain";
 import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
 import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
+import { measureSourceLoudness } from "../lib/studio/loudness";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -73,6 +74,13 @@ const api = {
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
     }
+  },
+
+  /** Loudness (BS.1770) medida no navegador, como o editor faz ao ligar a normalização. */
+  async loudness(url: string) {
+    const t0 = performance.now();
+    const r = await measureSourceLoudness(await fetchBlob(url));
+    return { ...r, ms: Math.round(performance.now() - t0) };
   },
 
   /**

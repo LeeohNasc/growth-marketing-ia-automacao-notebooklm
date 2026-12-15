@@ -8,6 +8,7 @@
  */
 
 import { normalizeColor, type ClipColor } from "./color";
+import { MAX_CLIP_FADE_S, fadeEnvelope, normalizeAudio, normalizeGain, type StudioAudio } from "./audio";
 
 export const STUDIO_OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
 /** Clipe mais curto permitido (s) — evita pedaços invisíveis ao cortar/dividir. */
@@ -61,6 +62,9 @@ export type StudioClip = {
   offsetY: number;
   /** Filtro/correção de cor (ausente = original). Aplicado igual na prévia e no arquivo final. */
   color?: ClipColor;
+  /** Fade de entrada/saída do áudio do clipe (s; ausente = sem fade). */
+  fadeInS?: number;
+  fadeOutS?: number;
 };
 
 export type StudioMusic = {
@@ -78,7 +82,8 @@ export type StudioMusic = {
   fadeOutS: number;
 };
 
-export type StudioConfig = { version: 1; clips: StudioClip[]; music: StudioMusic | null };
+/** `audio` ausente = volume geral 100%, sem normalização. */
+export type StudioConfig = { version: 1; clips: StudioClip[]; music: StudioMusic | null; audio?: StudioAudio };
 
 export const EMPTY_STUDIO: StudioConfig = { version: 1, clips: [], music: null };
 
@@ -150,7 +155,12 @@ export function splitAt(cfg: StudioConfig, t: number, newId: string): StudioConf
   const cut = ms(c.inS + (t - at.startAtS));
   if (cut - c.inS < MIN_CLIP_S || c.outS - cut < MIN_CLIP_S) return cfg;
   const clips = [...cfg.clips];
-  clips.splice(at.index, 1, { ...c, outS: cut }, { ...c, id: newId, inS: cut });
+  // O fade de entrada fica na primeira parte; o de saída, na segunda (o corte não cria fades no meio).
+  const { fadeOutS: _fo, ...first } = c;
+  const { fadeInS: _fi, ...second } = c;
+  void _fo;
+  void _fi;
+  clips.splice(at.index, 1, { ...first, outS: cut }, { ...second, id: newId, inS: cut });
   return replace(cfg, clips);
 }
 
@@ -197,13 +207,18 @@ export function removeClip(cfg: StudioConfig, id: string): StudioConfig {
 }
 
 /** Ajustes do clipe (volume, mudo, enquadramento), dentro das faixas válidas. */
-export function updateClip(cfg: StudioConfig, id: string, patch: Partial<Pick<StudioClip, "volume" | "muted" | "zoom" | "offsetX" | "offsetY">>): StudioConfig {
+export function updateClip(
+  cfg: StudioConfig,
+  id: string,
+  patch: Partial<Pick<StudioClip, "volume" | "muted" | "zoom" | "offsetX" | "offsetY" | "fadeInS" | "fadeOutS">>,
+): StudioConfig {
   const i = idx(cfg, id);
   if (i < 0) return cfg;
-  const c = cfg.clips[i]!;
+  const { fadeInS: fi0, fadeOutS: fo0, ...c } = cfg.clips[i]!;
   const clips = [...cfg.clips];
   clips[i] = {
     ...c,
+    ...fades(num(patch.fadeInS, fi0 ?? 0), num(patch.fadeOutS, fo0 ?? 0)),
     volume: clamp(num(patch.volume, c.volume), 0, 2),
     muted: typeof patch.muted === "boolean" ? patch.muted : c.muted,
     zoom: clamp(num(patch.zoom, c.zoom), 1, 3),
@@ -211,6 +226,36 @@ export function updateClip(cfg: StudioConfig, id: string, patch: Partial<Pick<St
     offsetY: clamp(num(patch.offsetY, c.offsetY), -1, 1),
   };
   return replace(cfg, clips);
+}
+
+/** Fades válidos; zero = chave ausente (config enxuta e igual à de projetos antigos). */
+const fades = (fi: number, fo: number) => {
+  const a = ms(clamp(fi, 0, MAX_CLIP_FADE_S));
+  const b = ms(clamp(fo, 0, MAX_CLIP_FADE_S));
+  return { ...(a > 0 ? { fadeInS: a } : {}), ...(b > 0 ? { fadeOutS: b } : {}) };
+};
+
+/** Volume geral, normalização e medições de loudness do projeto. */
+export function setStudioAudio(cfg: StudioConfig, patch: Partial<StudioAudio>): StudioConfig {
+  const cur = cfg.audio ?? { master: 1, normalize: false, targetLufs: -14, loudness: {} };
+  const next = normalizeAudio({ ...cur, ...patch, loudness: { ...cur.loudness, ...(patch.loudness ?? {}) } }, studioMediaIds(cfg));
+  const { audio: _old, ...rest } = cfg;
+  void _old;
+  return next ? { ...rest, audio: next } : rest;
+}
+
+/** Copia os fades de um clipe para todos. */
+export function applyFadesToAll(cfg: StudioConfig, fromId: string): StudioConfig {
+  const src = cfg.clips.find((c) => c.id === fromId);
+  if (!src) return cfg;
+  return replace(
+    cfg,
+    cfg.clips.map(({ fadeInS: _a, fadeOutS: _b, ...rest }) => {
+      void _a;
+      void _b;
+      return { ...rest, ...fades(src.fadeInS ?? 0, src.fadeOutS ?? 0) };
+    }),
+  );
 }
 
 /** Define (ou remove, com `null`/neutro) a cor de um clipe. */
@@ -307,6 +352,16 @@ export function musicGainAt(cfg: StudioConfig, t: number): number {
 /** Ganho do áudio original do clipe (0 se mudo). */
 export const clipGain = (c: Pick<StudioClip, "volume" | "muted">) => (c.muted ? 0 : c.volume);
 
+/**
+ * Ganho do áudio do clipe no instante `localS` do clipe: volume × fade × normalização (sem o volume geral,
+ * que vale para a mistura inteira — ver `masterGain`).
+ */
+export function clipGainAt(cfg: StudioConfig, c: StudioClip, localS: number): number {
+  const g = clipGain(c);
+  if (g === 0) return 0;
+  return g * fadeEnvelope(localS, clipDuration(c), c.fadeInS, c.fadeOutS) * normalizeGain(cfg.audio, c.mediaId);
+}
+
 // ---------------------------------------------------------------- validação e normalização
 
 export type StudioSourceInfo = { durationS: number; hasAudio: boolean; width: number; height: number };
@@ -369,6 +424,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
       offsetX: clamp(num(c.offsetX, 0), -1, 1),
       offsetY: clamp(num(c.offsetY, 0), -1, 1),
       ...(color ? { color } : {}),
+      ...fades(num(c.fadeInS, 0), num(c.fadeOutS, 0)),
     });
   }
   let music: StudioMusic | null = null;
@@ -391,7 +447,9 @@ export function normalizeStudio(raw: unknown): StudioConfig {
       };
     }
   }
-  return { version: 1, clips, music };
+  const base: StudioConfig = { version: 1, clips, music };
+  const audio = normalizeAudio(r.audio, studioMediaIds(base));
+  return audio ? { ...base, audio } : base;
 }
 
 /** IDs de mídia usados pelo projeto (vídeos e música), sem repetição. */
