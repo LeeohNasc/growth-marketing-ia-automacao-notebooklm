@@ -10,6 +10,8 @@ import { StudioEditor, type LibraryVideo } from "./editor";
 
 export const metadata: Metadata = { title: "Editor de vídeo" };
 
+// O link "Exportar" do topo leva [data-studio-export]: o editor o intercepta, abre Propriedades (se recolhido) e leva
+// até a exportação. Sem JavaScript, continua sendo uma âncora comum para #exportar.
 export default async function StudioProjectPage({ params }: { params: Promise<{ workspace: string; id: string }> }) {
   const { workspace: slug, id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
@@ -42,10 +44,11 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
       backHref={`/w/${slug}/create`}
       backLabel="Voltar para Studio"
       tool="Editor de vídeo"
+      fill
       description="Corte, divida e organize clipes; adicione música. A prévia segue as mesmas regras do arquivo final e os vídeos de origem nunca são alterados."
       actions={
         <Button asChild size="sm">
-          <a href="#exportar">
+          <a href="#exportar" data-studio-export>
             <Download aria-hidden /> Exportar
           </a>
         </Button>

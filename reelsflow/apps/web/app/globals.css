@@ -380,3 +380,22 @@
     min-width: 0;
   }
 }
+
+/*
+ * Studio em modo workspace (editor de vídeo): o <main> troca os respiros grandes (pensados para páginas que rolam)
+ * por 0,75rem, para que a moldura do editor use a altura e a largura úteis. Só a partir de 768 px; abaixo disso a
+ * página rola normalmente. Fora de camada: vence os utilitários de padding do <main>.
+ */
+@media (min-width: 768px) {
+  #conteudo:has(> [data-studio-fill]) {
+    padding: 0.75rem;
+  }
+}
+.studio-desc-tall {
+  display: none;
+}
+@media (min-width: 768px) and (min-height: 56rem) {
+  .studio-desc-tall {
+    display: block;
+  }
+}

@@ -75,7 +75,8 @@ export function Timeline({
 
   return (
     <div className="scrollbar-rf h-full overflow-x-auto overflow-y-hidden" data-testid="timeline">
-      <div className="relative grid content-start gap-1.5 pb-2" style={{ width }}>
+      {/* A faixa de clipes cresce com a altura da linha do tempo (alvos maiores ao ampliá-la). */}
+      <div className="relative grid h-full grid-rows-[1.5rem_minmax(2.5rem,1fr)_1.75rem] gap-1.5 pb-2" style={{ width }}>
         {/* régua */}
         <div
           ref={rulerRef}
@@ -96,7 +97,7 @@ export function Timeline({
         </div>
 
         {/* clipes */}
-        <ol className="relative flex h-14" aria-label="Clipes na linha do tempo">
+        <ol className="relative flex h-full max-h-28 min-h-10" aria-label="Clipes na linha do tempo">
           {cfg.clips.length === 0 && (
             <li className="grid h-full w-full place-items-center rounded-lg border border-dashed text-xs text-muted-foreground">
               Adicione vídeos da Biblioteca em “Mídia” para montar a sequência.

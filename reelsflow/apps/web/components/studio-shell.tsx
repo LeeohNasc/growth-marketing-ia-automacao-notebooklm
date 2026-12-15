@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StudioFrame } from "./studio-frame";
 
 /**
  * Ambiente escuro do Zellon AI Studio (redesign, protótipo studio-editor): barra compacta com voltar, trilha
@@ -14,6 +15,7 @@ export function StudioShell({
   tool,
   description,
   actions,
+  fill = false,
   children,
 }: {
   backHref: string;
@@ -21,18 +23,24 @@ export function StudioShell({
   tool: string;
   description?: string;
   actions?: React.ReactNode;
+  /**
+   * Modo workspace (editor de vídeo): a moldura ocupa a altura útil real da janela (medida no cliente), o <main>
+   * perde os respiros grandes (regra em globals.css via [data-studio-fill]) e a barra do topo fica mais baixa.
+   */
+  fill?: boolean;
   children: React.ReactNode;
 }) {
-  return (
-    <div
-      className={cn(
-        "dark flex w-full flex-col gap-3 rounded-2xl border bg-background p-3 text-foreground shadow-lg",
-        // Tablet: janela − barra do celular (3.5rem) − respiros do <main>; desktop: janela − barra superior (3.75rem)
+  const frame = cn(
+    "dark flex w-full flex-col rounded-2xl border bg-background text-foreground shadow-lg",
+    fill
+      ? "gap-2 p-2"
+      : // Tablet: janela − barra do celular (3.5rem) − respiros do <main>; desktop: janela − barra superior (3.75rem)
         // − respiros do <main> (1.25rem em cima, 3rem embaixo).
-        "md:h-[calc(100dvh-3.5rem-3rem)] lg:h-[calc(100dvh-3.75rem-4.25rem)]",
-      )}
-    >
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-3">
+        "gap-3 p-3 md:h-[calc(100dvh-3.5rem-3rem)] lg:h-[calc(100dvh-3.75rem-4.25rem)]",
+  );
+  const body = (
+    <>
+      <div className={cn("flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b", fill ? "pb-2" : "pb-3")}>
         <Link
           href={backHref}
           aria-label={backLabel}
@@ -49,11 +57,15 @@ export function StudioShell({
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <h1 className="truncate text-base font-semibold leading-tight">{tool}</h1>
           </div>
-          {description && <p className="truncate text-xs text-muted-foreground max-md:hidden">{description}</p>}
+          {description && (
+            // No modo workspace, a descrição só aparece em janelas altas (≥ 896 px): em 768 px cada linha é prévia.
+            <p className={cn("truncate text-xs text-muted-foreground max-md:hidden", fill && "studio-desc-tall")}>{description}</p>
+          )}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
       <div className="md:min-h-0 md:flex-1">{children}</div>
-    </div>
+    </>
   );
+  return fill ? <StudioFrame className={frame}>{body}</StudioFrame> : <div className={frame}>{body}</div>;
 }
