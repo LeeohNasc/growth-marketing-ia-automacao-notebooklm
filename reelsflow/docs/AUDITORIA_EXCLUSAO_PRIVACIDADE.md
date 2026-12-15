@@ -166,3 +166,39 @@ ao estado original (sem Stripe).
 mapeado e bloqueia (direção segura); sem reembolso automático; convites aceitos guardam o e-mail; o registro guarda hash
 do id e id da assinatura Stripe.
 
+
+## 9. Exclusão real autorizada na homologação (15/12/2026)
+
+Autorização expressa do responsável: excluir **somente** a conta descartável A (`exclusao-a-…@exemplo.test`) e o
+workspace "Teste exclusao A …", pela interface da homologação. Conta B e workspace "Anfitriao B …" preservados.
+
+**Antes (02:42 UTC).** Conta A sem Stripe (provider, assinatura e cliente nulos). Referência: 12 usuários, 11 workspaces,
+13 vínculos, 65 mídias, 209 publicações, 116 arquivos, `storage_gc` 0, `account_deletions` 0. Conta A: 1 identidade,
+4 sessões, 4 refresh tokens, perfil, 2 vínculos; workspace A: 1 mídia, 1 conta simulada, 1 publicação, 1 arquivo.
+
+**Execução.** Tela `/account` → e-mail digitado → "Excluir minha conta" → `/login?notice=account-deleted` ("Sua conta foi
+excluída.") em 3,2 s. Sem aviso de período pago (sem assinatura).
+
+| Verificação | Resultado |
+|---|---|
+| Auth: usuário (id e e-mail), identidade | removidos — PASS |
+| Sessões e refresh tokens no banco | 0 — PASS |
+| Token de acesso antigo (`/auth/v1/user`) | 403 — PASS |
+| Refresh token antigo | 400 — PASS |
+| Novo login com a mesma senha | 400 — PASS |
+| `/account` com o cookie antigo | redireciona para `/login` — PASS |
+| Perfil, vínculos, workspace A, assinatura, mídia, conta simulada, publicação agendada | removidos — PASS |
+| Storage do workspace A | entrou em `storage_gc` às 02:43:03; worker apagou às 02:44:01, sem erro; 116 → 115 arquivos — PASS |
+| Auditoria `app.account_deletions` | 1 linha: hash SHA-256 do id (confere), 2 vínculos, 1 workspace removido, `scheduled_cancellations` vazio; sem e-mail/nome — PASS |
+| Conta B, workspace B (agora 1 membro), mídia de B e arquivo | preservados — PASS |
+| Mídia que A enviou no workspace B | preservada com autor nulo — PASS |
+| Demais usuários / mídias / arquivos / publicações | 10 / 63 / 114 / 208, iguais à referência — PASS |
+| Vínculos órfãos | 0 — PASS |
+
+**Residuais identificados.** (1) Convite aceito no workspace B mantém o e-mail de A (`workspace_invitations`) — residual
+de dado pessoal conhecido; recomenda-se anonimizar o e-mail de convites aceitos/expirados na exclusão da conta (pendente).
+(2) Registro de auditoria com hash do id (pseudônimo, sem e-mail). (3) Logs da plataforma (Auth/Edge) seguem a retenção
+da Supabase. Nenhum recurso de Stripe existia para A.
+
+**Conclusão: PASS.** Recomendação para o beta: **GO com ressalva** — corrigir a retenção do e-mail em convites antes de
+abrir para usuários externos ou declará-la na Política de Privacidade.
