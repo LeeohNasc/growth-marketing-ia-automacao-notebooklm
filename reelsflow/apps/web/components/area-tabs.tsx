@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useI18n } from "@/components/i18n-provider";
 import { useShell } from "@/components/shell-context";
+import { itemLabel, sectionLabel } from "@/lib/i18n/nav";
 import { locate } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -12,10 +14,11 @@ import { cn } from "@/lib/utils";
 export function AreaTabs() {
   const pathname = usePathname();
   const shell = useShell();
+  const { t } = useI18n();
   const here = shell ? locate(pathname, shell.slug) : null;
   if (!shell || !here || here.item.sections.length < 2) return null;
   return (
-    <nav aria-label={`Seções de ${here.item.label}`} className="overflow-x-auto border-b">
+    <nav aria-label={t.nav.sectionsOf(itemLabel(t, here.item))} className="overflow-x-auto border-b">
       <ul className="flex min-w-max gap-1">
         {here.item.sections.map((s) => {
           const active = s.path === here.section.path;
@@ -29,7 +32,7 @@ export function AreaTabs() {
                   active ? "border-primary text-primary-on-tint" : "border-transparent text-muted-foreground hover:border-border-strong hover:text-foreground",
                 )}
               >
-                {s.label}
+                {sectionLabel(t, s)}
               </Link>
             </li>
           );

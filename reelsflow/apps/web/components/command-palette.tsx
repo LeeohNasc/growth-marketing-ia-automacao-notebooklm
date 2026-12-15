@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { ArrowRight, CornerDownLeft, Moon, Search, Sun, UserRound } from "lucide-react";
+import { useI18n } from "@/components/i18n-provider";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { itemDescription, itemLabel, sectionLabel } from "@/lib/i18n/nav";
 import { NAV_ITEMS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +23,8 @@ export function CommandPalette({ slug }: { slug: string }) {
   const [active, setActive] = useState(0);
   const router = useRouter();
   const { setTheme } = useTheme();
+  const { t: m } = useI18n();
+  const p = m.palette;
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -42,24 +46,28 @@ export function CommandPalette({ slug }: { slug: string }) {
   const commands = useMemo<Cmd[]>(() => {
     const go = (path: string) => () => router.push(`/w/${slug}/${path}`);
     const nav: Cmd[] = NAV_ITEMS.flatMap((item) =>
-      item.sections.map((s, i) => ({
+      item.sections.map((s, i) => {
+        const label = itemLabel(m, item), section = sectionLabel(m, s), description = itemDescription(m, item);
+        return {
         id: `nav:${s.path}`,
-        label: i === 0 || item.sections.length === 1 ? item.label : `${item.label} › ${s.label}`,
-        hint: i === 0 ? item.description : s.label,
-        group: "Ir para",
-        keywords: norm(`${item.label} ${s.label} ${item.description}`),
+        label: i === 0 || item.sections.length === 1 ? label : `${label} › ${section}`,
+        hint: i === 0 ? description : section,
+        group: p.goTo,
+        // Também os termos em português, para que a busca ache a tela qualquer que seja o idioma digitado.
+        keywords: norm(`${label} ${section} ${description} ${item.label} ${s.label}`),
         run: go(s.path),
         icon: <item.icon className="size-4" aria-hidden />,
-      })),
+        };
+      }),
     );
     return [
-      { id: "new", label: "Criar publicação", hint: "Publicação rápida", group: "Ações", keywords: "criar nova publicar post video agendar", run: go("create/quick"), icon: <ArrowRight className="size-4" aria-hidden /> },
+      { id: "new", label: p.newPost, hint: p.newPostHint, group: p.actions, keywords: "criar nova publicar post video agendar", run: go("create/quick"), icon: <ArrowRight className="size-4" aria-hidden /> },
       ...nav,
-      { id: "me", label: "Minha conta", hint: "Perfil, segurança, privacidade", group: "Ações", keywords: "conta perfil senha privacidade exportar", run: () => router.push("/account"), icon: <UserRound className="size-4" aria-hidden /> },
-      { id: "light", label: "Tema claro", hint: "Preferência deste navegador", group: "Preferências", keywords: "tema claro light", run: () => setTheme("light"), icon: <Sun className="size-4" aria-hidden /> },
-      { id: "dark", label: "Tema escuro", hint: "Preferência deste navegador", group: "Preferências", keywords: "tema escuro dark", run: () => setTheme("dark"), icon: <Moon className="size-4" aria-hidden /> },
+      { id: "me", label: p.me, hint: p.meHint, group: p.actions, keywords: "conta perfil senha privacidade exportar", run: () => router.push("/account"), icon: <UserRound className="size-4" aria-hidden /> },
+      { id: "light", label: p.light, hint: p.browserPref, group: p.preferences, keywords: "tema claro light", run: () => setTheme("light"), icon: <Sun className="size-4" aria-hidden /> },
+      { id: "dark", label: p.dark, hint: p.browserPref, group: p.preferences, keywords: "tema escuro dark", run: () => setTheme("dark"), icon: <Moon className="size-4" aria-hidden /> },
     ];
-  }, [router, setTheme, slug]);
+  }, [router, setTheme, slug, m, p]);
 
   const results = useMemo(() => {
     const t = norm(q.trim());
@@ -82,8 +90,8 @@ export function CommandPalette({ slug }: { slug: string }) {
   return (
     <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setQ(""); }}>
       <DialogContent hideClose className="top-[18vh] max-w-xl translate-y-0 gap-0 overflow-hidden p-0">
-        <DialogTitle className="sr-only">Paleta de comandos</DialogTitle>
-        <DialogDescription className="sr-only">Digite para filtrar. Use as setas para escolher e Enter para abrir.</DialogDescription>
+        <DialogTitle className="sr-only">{p.title}</DialogTitle>
+        <DialogDescription className="sr-only">{p.description}</DialogDescription>
         <div className="flex items-center gap-2 border-b px-4">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
@@ -93,8 +101,8 @@ export function CommandPalette({ slug }: { slug: string }) {
             aria-controls="cmd-list"
             aria-autocomplete="list"
             aria-activedescendant={results[active] ? `cmd-${results[active]!.id}` : undefined}
-            aria-label="Buscar tela ou ação"
-            placeholder="Buscar tela ou ação…"
+            aria-label={p.input}
+            placeholder={p.placeholder}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -109,8 +117,8 @@ export function CommandPalette({ slug }: { slug: string }) {
           />
           <kbd className="rounded border bg-muted px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground">Esc</kbd>
         </div>
-        <ul id="cmd-list" role="listbox" ref={listRef} aria-label="Resultados" className="scrollbar-rf max-h-[min(60vh,26rem)] overflow-y-auto p-2">
-          {results.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted-foreground">Nada encontrado para “{q}”.</li>}
+        <ul id="cmd-list" role="listbox" ref={listRef} aria-label={p.results} className="scrollbar-rf max-h-[min(60vh,26rem)] overflow-y-auto p-2">
+          {results.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted-foreground">{p.nothing(q)}</li>}
           {results.map((c, i) => {
             const header = c.group !== lastGroup ? ((lastGroup = c.group), c.group) : null;
             return (

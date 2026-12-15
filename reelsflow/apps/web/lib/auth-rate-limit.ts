@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import { createClient, visitorIp } from "@/lib/supabase/server";
+import ptBR, { type Messages } from "@/lib/i18n/messages/pt-BR";
 
 export type AuthBucket = "login" | "signup" | "forgot" | "resend";
 
@@ -48,7 +49,6 @@ export async function checkAuthRate(bucket: AuthBucket, email?: string): Promise
   }
 }
 
-export function rateLimitedMessage(retryAfter: number): string {
-  const min = Math.ceil(retryAfter / 60);
-  return `Muitas tentativas seguidas. Aguarde ${min <= 1 ? "1 minuto" : `${min} minutos`} e tente de novo.`;
+export function rateLimitedMessage(retryAfter: number, t: Messages = ptBR): string {
+  return t.auth.rateLimited(Math.ceil(retryAfter / 60));
 }

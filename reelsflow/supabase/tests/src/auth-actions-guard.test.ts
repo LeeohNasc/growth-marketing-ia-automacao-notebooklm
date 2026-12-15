@@ -35,7 +35,7 @@ describe("ações de autenticação passam pelo limitador antes do Auth", () => 
       expect(rate, `${name} não chama checkAuthRate("${bucket}")`).toBeGreaterThan(-1);
       expect(auth).toBeGreaterThan(-1);
       expect(rate, `${name}: o limite precisa vir ANTES da chamada ao Auth`).toBeLessThan(auth);
-      expect(body).toMatch(/if \(!rate\.allowed\) return \{ message: rateLimitedMessage\(rate\.retryAfter\)/);
+      expect(body).toMatch(/if \(!rate\.allowed\) return \{ message: rateLimitedMessage\(rate\.retryAfter(, t)?\)/);
     });
   }
 

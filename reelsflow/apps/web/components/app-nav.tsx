@@ -3,14 +3,16 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
+import { useI18n } from "@/components/i18n-provider";
 import { useShell } from "@/components/shell-context";
 import { Tooltip } from "@/components/ui/tooltip";
+import { itemLabel, shortcutLabel } from "@/lib/i18n/nav";
 import { NAV_ITEMS, locate, type NavItem } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
-const GROUPS: { key: NavItem["group"]; label: string | null }[] = [
-  { key: "main", label: null },
-  { key: "workspace", label: "Workspace" },
+const GROUPS: { key: NavItem["group"]; titled: boolean }[] = [
+  { key: "main", titled: false },
+  { key: "workspace", titled: true },
 ];
 
 /**
@@ -27,28 +29,30 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
   const loc = locate(pathname, slug);
   const here = loc?.item.key ?? null;
   const shell = useShell();
+  const { t } = useI18n();
   const badge = (key: string): { text?: string; label: string } | null => {
-    if (key === "queue" && (shell?.problems ?? 0) > 0) return { text: String(shell!.problems), label: `${shell!.problems} com problema` };
-    if (key === "accounts" && (shell?.accountsAttention ?? 0) > 0) return { label: `${shell!.accountsAttention} precisam de atenção` };
+    if (key === "queue" && (shell?.problems ?? 0) > 0) return { text: String(shell!.problems), label: t.nav.problems(shell!.problems) };
+    if (key === "accounts" && (shell?.accountsAttention ?? 0) > 0) return { label: t.nav.attention(shell!.accountsAttention) };
     return null;
   };
   return (
-    <nav aria-label="Navegação principal" className={cn("flex h-full flex-col gap-3", collapsed ? "px-3" : "px-3")}>
+    <nav aria-label={t.nav.mainLabel} className={cn("flex h-full flex-col gap-3", collapsed ? "px-3" : "px-3")}>
       {GROUPS.map((g, gi) => (
         <Fragment key={g.key}>
           {gi > 0 && <div aria-hidden className="flex-1" />}
           <div className="grid gap-0.5">
-            {g.label &&
+            {g.titled &&
               (collapsed ? (
                 <div aria-hidden className="mx-1 mb-2 h-px bg-sidebar-border" />
               ) : (
-                <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted/80">{g.label}</p>
+                <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted/80">{t.nav.workspaceGroup}</p>
               ))}
             {NAV_ITEMS.filter((i) => i.group === g.key).map((item) => {
               const href = `/w/${slug}/${item.sections[0]!.path}`;
               const atUrl = here === item.key;
               const active = pendingKey ? pendingKey === item.key : atUrl;
               const b = badge(item.key);
+              const label = itemLabel(t, item);
               const link = (
                 <Link
                   key={item.key}
@@ -58,14 +62,14 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
                     onNavigate?.();
                   }}
                   aria-current={atUrl ? "page" : undefined}
-                  aria-label={collapsed ? item.label + (b ? ` (${b.label})` : "") : undefined}
+                  aria-label={collapsed ? label + (b ? ` (${b.label})` : "") : undefined}
                   className={cn(
                     "relative flex h-[2.375rem] items-center gap-2.5 rounded-[9px] text-[0.9375rem] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     collapsed ? "justify-center px-0" : "px-2.5",
                     active ? "bg-sidebar-active font-medium text-white" : "text-sidebar-muted hover:bg-sidebar-hover hover:text-white",
                   )}
                 >
-                  <NavItemContent item={item} collapsed={collapsed} onSettled={() => setClicked((c) => (c?.key === item.key ? null : c))} />
+                  <NavItemContent item={item} label={label} collapsed={collapsed} onSettled={() => setClicked((c) => (c?.key === item.key ? null : c))} />
                   {b &&
                     (b.text ? (
                       <span className={cn("rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-[18px] text-white", collapsed && "absolute -right-1 -top-1")}>
@@ -93,13 +97,13 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
                   )}
                 >
                   <sc.icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-                  {sc.label}
+                  {shortcutLabel(t, sc)}
                 </Link>
               );
               return (
                 <Fragment key={item.key}>
                   {collapsed ? (
-                    <Tooltip content={item.label} side="right">
+                    <Tooltip content={label} side="right">
                       {link}
                     </Tooltip>
                   ) : (
@@ -116,8 +120,9 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
   );
 }
 
-function NavItemContent({ item, collapsed, onSettled }: { item: NavItem; collapsed: boolean; onSettled: () => void }) {
+function NavItemContent({ item, label, collapsed, onSettled }: { item: NavItem; label: string; collapsed: boolean; onSettled: () => void }) {
   const { pending } = useLinkStatus();
+  const { t } = useI18n();
   const was = useRef(false);
   useEffect(() => {
     if (was.current && !pending) onSettled();
@@ -131,8 +136,8 @@ function NavItemContent({ item, collapsed, onSettled }: { item: NavItem; collaps
       ) : (
         <Icon className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
       )}
-      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-      {pending && <span className="sr-only">(carregando)</span>}
+      {!collapsed && <span className="flex-1 truncate">{label}</span>}
+      {pending && <span className="sr-only">{t.nav.loading}</span>}
     </>
   );
 }

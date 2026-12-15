@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { AppNav } from "@/components/app-nav";
 import { CreateMenu } from "@/components/create-menu";
+import { useI18n } from "@/components/i18n-provider";
 import { Logo, LogoMark } from "@/components/logo";
 import { SidebarAccount, type Ws } from "@/components/sidebar-account";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -26,12 +27,13 @@ export type SidebarProps = {
  */
 export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialCollapsed: boolean }) {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const { t } = useI18n();
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
     document.cookie = `${SIDEBAR_COOKIE}=${next ? "collapsed" : "expanded"}; path=/; max-age=31536000; samesite=lax`;
   };
-  const label = collapsed ? "Expandir menu lateral" : "Recolher menu lateral";
+  const label = collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar;
   return (
     <aside
       data-collapsed={collapsed}
@@ -60,11 +62,12 @@ export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialC
 
 /** Conteúdo da barra (também usado na gaveta do celular). */
 export function SidebarBody({ slug, current, workspaces, planName, user, canCreate, collapsed = false, onNavigate }: SidebarProps & { collapsed?: boolean; onNavigate?: () => void }) {
+  const { t } = useI18n();
   return (
     <>
       <div className={cn("flex h-[3.75rem] shrink-0 items-center", collapsed ? "justify-center" : "pl-4 pr-4")}>
         {collapsed ? (
-          <Link href={`/w/${slug}/overview`} aria-label="Zellon AI, Início" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Link href={`/w/${slug}/overview`} aria-label={t.shell.homeLink} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <LogoMark className="size-8" />
           </Link>
         ) : (

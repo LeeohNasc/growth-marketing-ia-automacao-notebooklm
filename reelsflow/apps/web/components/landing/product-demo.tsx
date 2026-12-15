@@ -2,16 +2,13 @@
 import Image from "next/image";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const SCREENS = [
-  { id: "comando", label: "Central de comando", alt: "Visão geral do Zellon AI: pendências que precisam de atenção, agenda, publicações recentes e indicadores." },
-  { id: "compositor", label: "Compositor", alt: "Publicação rápida: escolha do vídeo na Biblioteca, legenda e prévia aproximada por rede." },
-  { id: "calendario", label: "Calendário", alt: "Calendário editorial com publicações agendadas por dia." },
-  { id: "estudio", label: "Estúdio", alt: "Editor de tela dividida com prévia vertical, divisão e enquadramento." },
-  { id: "resultados", label: "Resultados", alt: "Resultados com métricas sincronizadas das redes." },
-] as const;
+import type { Messages } from "@/lib/i18n";
+
+const IDS = ["comando", "compositor", "calendario", "estudio", "resultados"] as const;
 
 /** Demonstração com capturas da interface real (workspace de exemplo, dados fictícios). */
-export function ProductDemo() {
+export function ProductDemo({ screens }: { screens: Messages["landing"]["demoScreens"] }) {
+  const SCREENS = IDS.map((id) => ({ id, ...screens[id] }));
   return (
     <Tabs defaultValue="comando" className="grid gap-5">
       <TabsList className="mx-auto flex h-auto w-fit max-w-full flex-wrap justify-center">

@@ -3,7 +3,10 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, ChevronRight, Search } from "lucide-react";
+import { useI18n } from "@/components/i18n-provider";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { useShell } from "@/components/shell-context";
+import { itemLabel, sectionLabel } from "@/lib/i18n/nav";
 import { locate } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -16,16 +19,17 @@ const openPalette = () => window.dispatchEvent(new Event("cf:command-palette"));
 export function TopBar({ workspaceName, className }: { workspaceName: string; className?: string }) {
   const shell = useShell();
   const pathname = usePathname();
+  const { t } = useI18n();
   if (!shell) return null;
   const here = locate(pathname, shell.slug);
   const crumbs: { label: string; href?: string }[] = [{ label: workspaceName, href: `/w/${shell.slug}/overview` }];
   if (here) {
-    crumbs.push({ label: here.item.label, href: `/w/${shell.slug}/${here.item.sections[0]!.path}` });
-    if (here.section.path !== here.item.sections[0]!.path) crumbs.push({ label: here.section.label });
+    crumbs.push({ label: itemLabel(t, here.item), href: `/w/${shell.slug}/${here.item.sections[0]!.path}` });
+    if (here.section.path !== here.item.sections[0]!.path) crumbs.push({ label: sectionLabel(t, here.section) });
   }
   return (
     <header className={cn("sticky top-0 z-30 h-[3.75rem] items-center gap-3 border-b bg-background/85 px-7 backdrop-blur-md", className)}>
-      <nav aria-label="Você está em" className="min-w-0">
+      <nav aria-label={t.shell.youAreHere} className="min-w-0">
         <ol className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
           {crumbs.map((c, i) => {
             const last = i === crumbs.length - 1;
@@ -51,18 +55,19 @@ export function TopBar({ workspaceName, className }: { workspaceName: string; cl
       <button
         type="button"
         onClick={openPalette}
-        aria-label="Buscar telas e ações (Ctrl K)"
+        aria-label={t.shell.search}
         className="ml-auto flex h-9 w-80 max-w-[40vw] items-center gap-2 rounded-[10px] border bg-card px-2.5 text-sm text-muted-foreground shadow-xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Search className="size-4 shrink-0" aria-hidden />
-        <span className="truncate">Buscar telas e ações…</span>
+        <span className="truncate">{t.shell.searchPlaceholder}</span>
         <kbd className="ml-auto rounded-[5px] border px-1.5 font-mono text-[11px]" aria-hidden>
           Ctrl K
         </kbd>
       </button>
+      <LanguageSwitcher className="shrink-0" />
       <Link
         href={`/w/${shell.slug}/notifications`}
-        aria-label={shell.unread > 0 ? `Avisos: ${shell.unread} não ${shell.unread === 1 ? "lido" : "lidos"}` : "Avisos"}
+        aria-label={shell.unread > 0 ? t.shell.noticesUnread(shell.unread) : t.shell.notices}
         className="relative grid size-9 shrink-0 place-items-center rounded-[10px] border bg-card text-foreground shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Bell className="size-[1.125rem]" aria-hidden />

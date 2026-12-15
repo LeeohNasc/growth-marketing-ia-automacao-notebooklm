@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/providers";
+import { getT } from "@/lib/i18n/server";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: { default: "Zellon AI", template: "%s · Zellon AI" },
-  description: "Da ideia à publicação. Tudo sob seu controle.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: { default: "Zellon AI", template: "%s · Zellon AI" }, description: t.meta.tagline };
+}
 
 export const viewport: Viewport = {
   themeColor: [
@@ -14,11 +15,12 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const { locale } = await getT();
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <body className="min-h-dvh font-sans">
-        <Providers>{children}</Providers>
+        <Providers locale={locale}>{children}</Providers>
       </body>
     </html>
   );

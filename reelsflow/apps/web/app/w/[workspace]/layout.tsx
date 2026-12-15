@@ -10,6 +10,7 @@ import { MobileTabBar } from "@/components/mobile-tab-bar";
 import { ShellProvider } from "@/components/shell-context";
 import { TopBar } from "@/components/top-bar";
 import { Badge } from "@/components/ui/badge";
+import { getT } from "@/lib/i18n/server";
 import { getProfile, listMyWorkspaces, requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
@@ -27,6 +28,7 @@ export default async function WorkspaceLayout({
   const { workspace: slug } = await params;
   const { user, workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
+  const { t } = await getT();
   const [workspaces, profile, jar, ent, unread, problems, accounts] = await Promise.all([
     listMyWorkspaces(user.id),
     getProfile(user.id),
@@ -48,7 +50,7 @@ export default async function WorkspaceLayout({
     <ShellProvider value={{ slug, canCreate, unread: unread.count ?? 0, problems: problems.count ?? 0, accountsAttention }}>
       <div className="flex min-h-dvh">
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
-          Pular para o conteúdo
+          {t.common.skipToContent}
         </a>
         <AppSidebar {...sidebar} initialCollapsed={collapsed} />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -60,8 +62,8 @@ export default async function WorkspaceLayout({
           </header>
           {workspace.is_demo && (
             <div className="px-4 pt-3 sm:px-6 lg:pl-7 lg:pr-4">
-              <Badge variant="warning" dot title="Os dados deste workspace são demonstrativos">
-                Demonstrativo
+              <Badge variant="warning" dot title={t.shell.demoTitle}>
+                {t.shell.demo}
               </Badge>
             </div>
           )}

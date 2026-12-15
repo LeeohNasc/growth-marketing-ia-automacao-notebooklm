@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 import { DEFAULT_TIMEZONE } from "@reelsflow/domain";
 import { Logo } from "@/components/logo";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +26,7 @@ export default async function AccountPage() {
       <header className="flex items-center justify-between px-4 py-4 sm:px-6">
         <Logo href="/w" />
         <div className="flex items-center gap-2">
+          <LanguageSwitcher />
           <ThemeToggle />
           <Button asChild variant="ghost" size="sm">
             <Link href="/w">Voltar ao painel</Link>
