@@ -40,6 +40,9 @@ export default async function setup() {
     ff("-f", "lavfi", "-i", `color=c=${color}:s=720x1280:rate=30`, "-f", "lavfi", "-i", `aevalsrc=${amp}*sin(2*PI*1000*t):s=48000`, "-t", "3",
        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-shortest", path.join(fx, `${name}.mp4`));
   }
+  // Studio Pro M3 (textos): fundo liso 1080×1920 (mesma resolução do arquivo, sem reescala) para comparar a prévia
+  // com o MP4 pixel a pixel na região do texto.
+  ff("-f", "lavfi", "-i", "color=c=0x1e293b:s=1080x1920:rate=30", "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "text-bg.mp4"));
   // Música só de áudio (migration 28): MP3 44,1 kHz com etiqueta ID3 e M4A AAC 48 kHz, 6 s, 550 Hz.
   ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=44100", "-t", "6", "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", "title=Trilha", path.join(fx, "music.mp3"));
   ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "6", "-c:a", "aac", "-ac", "2", path.join(fx, "music.m4a"));

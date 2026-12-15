@@ -25,6 +25,7 @@ import {
   RotateCcw,
   Scissors,
   Trash2,
+  Type,
   Undo2,
   Upload,
   ZoomIn,
@@ -80,6 +81,12 @@ import {
   isStaleStudioRender,
   estimateStudioExportBytes,
   maxStudioSecondsFor,
+  addText,
+  duplicateText,
+  makeText,
+  moveTextLayer,
+  removeText,
+  updateText,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { measureSourceLoudness } from "@/lib/studio/loudness";
@@ -96,6 +103,8 @@ import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../../library/actions";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
+import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio/text-draw";
+import { TextPanel } from "./text-panel";
 import { Timeline } from "./timeline";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
@@ -107,7 +116,7 @@ type Props = {
   project: { id: string; title: string; config: StudioConfig; renderStatus: CardRenderStatus; renderError: string | null; renderedMediaId: string | null; renderStartedAt: string | null };
   library: LibraryVideo[];
 };
-type Tool = "media" | "audio";
+type Tool = "media" | "audio" | "text";
 type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; mediaStatus?: string };
 
 const OUT_RATIO = STUDIO_OUTPUT.width / STUDIO_OUTPUT.height; // 9:16, igual ao arquivo exportado
@@ -195,6 +204,10 @@ export function StudioEditor(props: Props) {
   const [loadError, setLoadError] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("media");
+  const [selectedText, setSelectedText] = useState<string | null>(null);
+  const selectedTextRef = useRef<string | null>(null);
+  selectedTextRef.current = selectedText;
+  const [fontError, setFontError] = useState<string | null>(null);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [zoomPx, setZoomPx] = useState<number | null>(null); // null = ajustar à largura
@@ -486,7 +499,7 @@ export function StudioEditor(props: Props) {
   }, [cfg, title, props.canEdit, props.project.id, supabase]);
 
   // ------------------------------------------------------------ prévia: mesmo tempo e enquadramento do arquivo final
-  const draw = useCallback(() => {
+  const drawFrame = useCallback(() => {
     const c = canvasRef.current;
     const ctx = c?.getContext("2d");
     if (!c || !ctx) return;
@@ -562,6 +575,26 @@ export function StudioEditor(props: Props) {
       ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", STUDIO_OUTPUT.width / 2, STUDIO_OUTPUT.height / 2);
     }
   }, [loading, loadError]);
+  /** Quadro + textos (mesma função de desenho da exportação) + contorno do texto selecionado (só na prévia). */
+  const draw = useCallback(() => {
+    drawFrame();
+    const ctx = canvasRef.current?.getContext("2d");
+    const texts = cfgRef.current.texts;
+    if (!ctx || !texts?.length) return;
+    const W = STUDIO_OUTPUT.width;
+    const H = STUDIO_OUTPUT.height;
+    drawTexts(ctx, texts, tRef.current, W, H);
+    const sx = texts.find((x) => x.id === selectedTextRef.current);
+    if (sx && tRef.current >= sx.startS && tRef.current < sx.endS && !playingRef.current) {
+      const b = textBox(ctx, sx, W, H);
+      ctx.save();
+      ctx.setLineDash([12, 8]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(167,139,250,0.95)";
+      ctx.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12);
+      ctx.restore();
+    }
+  }, [drawFrame]);
   const tRef = useRef(0);
   tRef.current = t;
 
@@ -712,6 +745,25 @@ export function StudioEditor(props: Props) {
     if (!playing) draw();
   }, [playing, compare, draw]);
 
+  // Textos: carrega as fontes usadas (as mesmas da exportação) e redesenha ao editar ou selecionar.
+  const fontKey = (cfg.texts ?? []).map((x) => `${x.font}:${x.weight}`).sort().join(",");
+  useEffect(() => {
+    let alive = true;
+    ensureStudioFonts(cfgRef.current.texts)
+      .then(() => {
+        if (!alive) return;
+        setFontError(null);
+        draw();
+      })
+      .catch((e: unknown) => alive && setFontError(e instanceof Error ? e.message : "Não foi possível carregar a fonte."));
+    return () => {
+      alive = false;
+    };
+  }, [fontKey, draw]);
+  useEffect(() => {
+    if (!playingRef.current) draw();
+  }, [cfg.texts, selectedText, draw]);
+
   const togglePlay = useCallback(() => {
     if (total <= 0) return;
     ensureAudio(); // gesto da pessoa: libera o áudio da prévia
@@ -731,6 +783,72 @@ export function StudioEditor(props: Props) {
     apply((c) => removeClip(c, selected));
     setSelected(null);
   }, [apply, selected]);
+
+  // ------------------------------------------------------------ textos sobrepostos (M3)
+  const selectText = useCallback((id: string | null) => {
+    setSelectedText(id);
+    if (id) setSelected(null);
+  }, []);
+  const addTextHere = useCallback(() => {
+    const id = newId();
+    const before = cfgRef.current;
+    apply((c) => addText(c, makeText(id, tRef.current, totalDuration(c))));
+    if (cfgRef.current !== before || histRef.current.present !== before) selectText(id);
+  }, [apply, selectText]);
+  const removeSelectedText = useCallback(() => {
+    const id = selectedTextRef.current;
+    if (!id) return;
+    apply((c) => removeText(c, id));
+    setSelectedText(null);
+  }, [apply]);
+  /** Arrastar o texto na prévia: posição em fração do quadro (o mesmo sistema da exportação). */
+  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = canvasRef.current;
+    const ctx = c?.getContext("2d");
+    const texts = cfgRef.current.texts;
+    if (!c || !ctx || !texts?.length) return;
+    const r = c.getBoundingClientRect();
+    const W = STUDIO_OUTPUT.width;
+    const H = STUDIO_OUTPUT.height;
+    const px = ((e.clientX - r.left) / r.width) * W;
+    const py = ((e.clientY - r.top) / r.height) * H;
+    const hit = textAtPoint(ctx, texts, tRef.current, px, py, W, H);
+    if (!hit) {
+      if (selectedTextRef.current) setSelectedText(null);
+      return;
+    }
+    selectText(hit);
+    setTool("text");
+    if (!libOpen) toggleLib(true);
+    if (!edit) return;
+    const x0 = texts.find((x) => x.id === hit)!;
+    const start = { px, py, x: x0.x, y: x0.y };
+    c.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const nx = start.x + (((ev.clientX - r.left) / r.width) * W - start.px) / W;
+      const ny = start.y + (((ev.clientY - r.top) / r.height) * H - start.py) / H;
+      apply((cf) => updateText(cf, hit, { x: Math.round(nx * 1000) / 1000, y: Math.round(ny * 1000) / 1000 }), `text-drag-${hit}`);
+    };
+    const up = () => {
+      c.removeEventListener("pointermove", move);
+      c.removeEventListener("pointerup", up);
+      c.removeEventListener("pointercancel", up);
+    };
+    c.addEventListener("pointermove", move);
+    c.addEventListener("pointerup", up);
+    c.addEventListener("pointercancel", up);
+  };
+  const onCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const id = selectedTextRef.current;
+    const x = cfgRef.current.texts?.find((s) => s.id === id);
+    if (!x || !edit) return;
+    const d = e.shiftKey ? 0.05 : 0.01;
+    const dir = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    apply((c) => updateText(c, x.id, { x: Math.round((x.x + dir[0]!) * 1000) / 1000, y: Math.round((x.y + dir[1]!) * 1000) / 1000 }), `text-key-${x.id}`);
+  };
 
   // Painéis recolhíveis e modo foco (definidos antes do atalho de teclado que os usa).
   const toggleLib = (open = !libOpen) => {
@@ -787,6 +905,9 @@ export function StudioEditor(props: Props) {
         e.preventDefault();
         setPlaying(false);
         splitHere();
+      } else if (!mod && (e.key === "Delete" || e.key === "Backspace") && selectedTextRef.current) {
+        e.preventDefault();
+        removeSelectedText();
       } else if (!mod && (e.key === "Delete" || e.key === "Backspace") && selected) {
         e.preventDefault();
         removeSelected();
@@ -794,7 +915,7 @@ export function StudioEditor(props: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props.canEdit, busy, undo, redo, togglePlay, splitHere, removeSelected, selected, focus, enterFocus, exitFocus]);
+  }, [props.canEdit, busy, undo, redo, togglePlay, splitHere, removeSelected, removeSelectedText, selected, focus, enterFocus, exitFocus]);
 
   useEffect(() => {
     const el = tlRef.current;
@@ -994,6 +1115,7 @@ export function StudioEditor(props: Props) {
           <div role="tablist" aria-label="Ferramentas" className="flex flex-1 gap-1 lg:flex-none lg:flex-col">
             {toolBtn("media", Film, "Mídia")}
             {toolBtn("audio", Music, "Áudio")}
+            {toolBtn("text", Type, "Texto")}
           </div>
           <button
             type="button"
@@ -1018,7 +1140,36 @@ export function StudioEditor(props: Props) {
             focus && "max-lg:hidden",
           )}
         >
-          {tool === "media" ? (
+          {tool === "text" ? (
+            <TextPanel
+              texts={cfg.texts ?? []}
+              selectedId={selectedText}
+              t={t}
+              total={total}
+              edit={edit}
+              fontError={fontError}
+              onAdd={addTextHere}
+              onSelect={(id) => {
+                selectText(id);
+                const x = cfgRef.current.texts?.find((s) => s.id === id);
+                if (x && (tRef.current < x.startS || tRef.current >= x.endS)) {
+                  setPlaying(false);
+                  seek(x.startS);
+                }
+              }}
+              onUpdate={(id, patch, group) => apply((c) => updateText(c, id, patch), group)}
+              onRemove={(id) => {
+                apply((c) => removeText(c, id));
+                if (selectedTextRef.current === id) setSelectedText(null);
+              }}
+              onDuplicate={(id) => {
+                const nid = newId();
+                apply((c) => duplicateText(c, id, nid));
+                selectText(nid);
+              }}
+              onLayer={(id, dir) => apply((c) => moveTextLayer(c, id, dir))}
+            />
+          ) : tool === "media" ? (
             <>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">Biblioteca</h2>
@@ -1178,6 +1329,9 @@ export function StudioEditor(props: Props) {
               role="img"
               aria-label="Prévia do vídeo (9:16)"
               data-testid="studio-preview"
+              tabIndex={0}
+              onPointerDown={onCanvasPointerDown}
+              onKeyDown={onCanvasKeyDown}
               className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "aspect-[9/16] h-full")}
               style={view.w ? { width: view.w, height: view.h } : undefined}
             />
@@ -1560,6 +1714,13 @@ export function StudioEditor(props: Props) {
           onSeek={(x) => (setPlaying(false), seek(x))}
           onTrim={(id, patch) => apply((c) => trimClip(c, id, patch), `trim-${id}-${"inS" in patch ? "in" : "out"}`)}
           onMove={(id, to) => apply((c) => moveClip(c, id, to))}
+          selectedText={selectedText}
+          onSelectText={(id) => {
+            selectText(id);
+            setTool("text");
+            if (!libOpen) toggleLib(true);
+          }}
+          onMoveText={(id, startS) => apply((c) => updateText(c, id, { startS }), `text-time-${id}`)}
         />
       </section>
     </div>

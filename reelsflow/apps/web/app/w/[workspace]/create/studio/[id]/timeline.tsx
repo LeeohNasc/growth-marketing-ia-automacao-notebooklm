@@ -1,6 +1,6 @@
 "use client";
 import { useRef } from "react";
-import { Music, VolumeX } from "lucide-react";
+import { Music, Type, VolumeX } from "lucide-react";
 import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, totalDuration, type StudioConfig } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,9 @@ export function Timeline({
   onSeek,
   onTrim,
   onMove,
+  selectedText = null,
+  onSelectText,
+  onMoveText,
 }: {
   cfg: StudioConfig;
   t: number;
@@ -33,6 +36,9 @@ export function Timeline({
   onSeek: (t: number) => void;
   onTrim: (id: string, patch: { inS?: number; outS?: number }) => void;
   onMove: (id: string, to: number) => void;
+  selectedText?: string | null;
+  onSelectText?: (id: string) => void;
+  onMoveText?: (id: string, startS: number) => void;
 }) {
   const total = totalDuration(cfg);
   const starts = clipStarts(cfg);
@@ -166,6 +172,54 @@ export function Timeline({
             );
           })}
         </ol>
+
+        {/* textos: uma linha por sobreposição (até 3); arrastar move o texto no tempo mantendo a duração */}
+        {(cfg.texts?.length ?? 0) > 0 && (() => {
+          const rows: number[] = [];
+          const placed = cfg.texts!.map((x) => {
+            let r = rows.findIndex((end) => end <= x.startS + 1e-6);
+            if (r < 0) r = rows.length;
+            rows[r] = x.endS;
+            return { x, r: Math.min(r, 2) };
+          });
+          const n = Math.min(3, Math.max(1, rows.length));
+          return (
+            <ul className="relative" style={{ height: n * 22 }} aria-label="Faixa de textos">
+              {placed.map(({ x, r }) => (
+                <li
+                  key={x.id}
+                  className={cn(
+                    "absolute flex h-5 cursor-grab items-center gap-1 overflow-hidden rounded-md border px-1.5 text-[11px] active:cursor-grabbing",
+                    selectedText === x.id ? "border-primary bg-primary/30" : "border-chart-2/60 bg-chart-2/20",
+                    x.startS >= total && "opacity-50",
+                  )}
+                  style={{ left: x.startS * pxPerS, width: Math.max((x.endS - x.startS) * pxPerS, 16), top: r * 22 }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectText?.(x.id);
+                    if (!canEdit || !onMoveText) return;
+                    const x0 = e.clientX;
+                    const s0 = x.startS;
+                    const el = e.currentTarget as HTMLElement;
+                    el.setPointerCapture(e.pointerId);
+                    const move = (ev: PointerEvent) => onMoveText(x.id, Math.max(0, Math.round((s0 + (ev.clientX - x0) / pxPerS) * 10) / 10));
+                    const up = () => {
+                      el.removeEventListener("pointermove", move);
+                      el.removeEventListener("pointerup", up);
+                    };
+                    el.addEventListener("pointermove", move);
+                    el.addEventListener("pointerup", up);
+                  }}
+                >
+                  <Type className="size-3 shrink-0" aria-hidden />
+                  <button type="button" className="truncate text-left focus-visible:outline-none" aria-label={`Texto: ${x.text}`} onClick={() => onSelectText?.(x.id)}>
+                    {x.text.replace(/\n/g, " ")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
 
         {/* música */}
         <div className="relative h-7" aria-label="Faixa da música">

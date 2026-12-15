@@ -7,6 +7,7 @@
  * Saída: 1080×1920 (9:16), 30 fps. Clipes tocam em sequência, na ordem da lista.
  */
 
+import { MAX_TEXTS, normalizeText, normalizeTexts, type StudioText } from "./text";
 import { normalizeColor, type ClipColor } from "./color";
 import { MAX_CLIP_FADE_S, fadeEnvelope, normalizeAudio, normalizeGain, type StudioAudio } from "./audio";
 
@@ -83,7 +84,7 @@ export type StudioMusic = {
 };
 
 /** `audio` ausente = volume geral 100%, sem normalização. */
-export type StudioConfig = { version: 1; clips: StudioClip[]; music: StudioMusic | null; audio?: StudioAudio };
+export type StudioConfig = { version: 1; clips: StudioClip[]; music: StudioMusic | null; audio?: StudioAudio; texts?: StudioText[] };
 
 export const EMPTY_STUDIO: StudioConfig = { version: 1, clips: [], music: null };
 
@@ -449,7 +450,55 @@ export function normalizeStudio(raw: unknown): StudioConfig {
   }
   const base: StudioConfig = { version: 1, clips, music };
   const audio = normalizeAudio(r.audio, studioMediaIds(base));
-  return audio ? { ...base, audio } : base;
+  const texts = normalizeTexts(r.texts);
+  return { ...base, ...(audio ? { audio } : {}), ...(texts.length ? { texts } : {}) };
+}
+
+// ---------------------------------------------------------------- textos (M3)
+
+const withTexts = (cfg: StudioConfig, texts: StudioText[]): StudioConfig => {
+  const { texts: _old, ...rest } = cfg;
+  return texts.length ? { ...rest, texts } : rest;
+};
+
+export function addText(cfg: StudioConfig, text: StudioText): StudioConfig {
+  const list = cfg.texts ?? [];
+  if (list.length >= MAX_TEXTS || list.some((x) => x.id === text.id)) return cfg;
+  const t = normalizeText(text);
+  return t ? withTexts(cfg, [...list, t]) : cfg;
+}
+
+/** Atualiza campos de um texto; texto vazio depois da limpeza é recusado (use removeText). */
+export function updateText(cfg: StudioConfig, id: string, patch: Partial<Omit<StudioText, "id">>): StudioConfig {
+  const list = cfg.texts ?? [];
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) return cfg;
+  const cur = list[i]!;
+  // mover o início preserva a duração quando só startS muda
+  const merged = { ...cur, ...patch };
+  if (patch.startS !== undefined && patch.endS === undefined) merged.endS = patch.startS + (cur.endS - cur.startS);
+  const t = normalizeText(merged);
+  if (!t) return cfg;
+  const next = list.slice();
+  next[i] = t;
+  return withTexts(cfg, next);
+}
+
+export const removeText = (cfg: StudioConfig, id: string): StudioConfig => withTexts(cfg, (cfg.texts ?? []).filter((x) => x.id !== id));
+
+export function duplicateText(cfg: StudioConfig, id: string, newId: string): StudioConfig {
+  const src = (cfg.texts ?? []).find((x) => x.id === id);
+  return src ? addText(cfg, { ...src, id: newId, y: Math.min(1, src.y + 0.05) }) : cfg;
+}
+
+/** Muda a camada: +1 traz para frente, -1 manda para trás. */
+export function moveTextLayer(cfg: StudioConfig, id: string, dir: 1 | -1): StudioConfig {
+  const list = (cfg.texts ?? []).slice();
+  const i = list.findIndex((x) => x.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return cfg;
+  [list[i], list[j]] = [list[j]!, list[i]!];
+  return withTexts(cfg, list);
 }
 
 /** IDs de mídia usados pelo projeto (vídeos e música), sem repetição. */

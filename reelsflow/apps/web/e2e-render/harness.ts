@@ -12,6 +12,8 @@ import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } fro
 import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
 import { measureSourceLoudness } from "../lib/studio/loudness";
+import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
+import type { StudioText } from "@reelsflow/domain";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -188,6 +190,55 @@ const api = {
       }
     }
     return sum / n;
+  },
+
+  /**
+   * M3: o MESMO desenho que a prévia do editor faz (fundo liso + drawTexts em coordenadas 1080×1920) no instante t.
+   * Devolve PNG em base64 para comparar com o quadro do MP4.
+   */
+  async textPreview(texts: StudioText[], t: number, bg: string) {
+    try {
+      await ensureStudioFonts(texts);
+    } catch (e) {
+      return { error: "font", message: String(e) };
+    }
+    const c = document.createElement("canvas");
+    c.width = 1080;
+    c.height = 1920;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1080, 1920);
+    const n = drawTexts(ctx, texts, t, 1080, 1920);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return { data: await b64(blob), drawn: n };
+  },
+  /** Largura do texto com a fonte pedida e com a fonte genérica de reserva (prova de que a fonte certa foi usada). */
+  textWidths(text: string, font: string, fallback: string) {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = font;
+    const real = ctx.measureText(text).width;
+    ctx.font = fallback;
+    return { real, fallback: ctx.measureText(text).width };
+  },
+  /** Custo do desenho dos textos por quadro da prévia (1080×1920), média de n quadros com animação variando. */
+  async textDrawCost(texts: StudioText[], n: number, from: number, to: number) {
+    await ensureStudioFonts(texts);
+    const c = document.createElement("canvas");
+    c.width = 1080;
+    c.height = 1920;
+    const ctx = c.getContext("2d")!;
+    const times: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = from + ((to - from) * i) / n;
+      const t0 = performance.now();
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, 1080, 1920);
+      drawTexts(ctx, texts, t, 1080, 1920);
+      ctx.getImageData(0, 0, 1, 1); // força a GPU/rasterização terminar antes de medir
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return { avg: times.reduce((a, b) => a + b, 0) / n, p95: times[Math.floor(n * 0.95)]! };
   },
 };
 (window as unknown as { rf: typeof api }).rf = api;

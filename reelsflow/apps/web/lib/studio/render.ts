@@ -1,4 +1,5 @@
 "use client";
+import { drawTexts, ensureStudioFonts } from "./text-draw";
 import {
   ALL_FORMATS,
   AudioSample,
@@ -31,6 +32,7 @@ import {
   musicGainAt,
   musicWindow,
   rgbaToI420Limited,
+  textsAt,
   totalDuration,
   validateStudio,
   type ColorLut,
@@ -103,6 +105,11 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   }
   const blocking = validateStudio(cfg, info).filter((i) => i.blocking);
   if (blocking.length) throw new SplitRenderError("blocked", blocking.map((b) => b.message).join(" "));
+  try {
+    await ensureStudioFonts(cfg.texts);
+  } catch (e) {
+    throw new SplitRenderError("font", e instanceof Error ? e.message : "Uma fonte dos textos não carregou.");
+  }
 
   const total = totalDuration(cfg);
   const frames = Math.max(1, Math.round(total * fps));
@@ -252,12 +259,27 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
         sample.close();
       }
-      const img = ctx.getImageData(0, 0, W, H);
-      const rgba = img.data;
       const lut = sample ? lutFor(c) : null;
-      if (lut) applyColorLut(rgba, W, lut);
+      // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
+      // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
+      const hasText = Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length);
+      let withText = false;
+      if (hasText && !lut) withText = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0;
+      let img = ctx.getImageData(0, 0, W, H);
+      let rgba = img.data;
+      if (lut) {
+        applyColorLut(rgba, W, lut);
+        if (hasText) {
+          ctx.putImageData(img, 0, 0);
+          withText = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0;
+          if (withText) {
+            img = ctx.getImageData(0, 0, W, H);
+            rgba = img.data;
+          }
+        }
+      }
       if (i === thumbAt) {
-        if (lut) ctx.putImageData(img, 0, 0); // a miniatura mostra a mesma cor do vídeo
+        if (lut && !withText) ctx.putImageData(img, 0, 0); // a miniatura mostra a mesma cor (e os textos) do vídeo
         thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
       }
       const frame = new VideoSample(rgbaToI420Limited(rgba, W, H, yuv), {
