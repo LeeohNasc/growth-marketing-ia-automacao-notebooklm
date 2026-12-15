@@ -13,7 +13,7 @@ import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
 import { measureSourceLoudness } from "../lib/studio/loudness";
 import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
-import type { StudioText } from "@reelsflow/domain";
+import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -196,7 +196,7 @@ const api = {
    * M3: o MESMO desenho que a prévia do editor faz (fundo liso + drawTexts em coordenadas 1080×1920) no instante t.
    * Devolve PNG em base64 para comparar com o quadro do MP4.
    */
-  async textPreview(texts: StudioText[], t: number, bg: string) {
+  async textPreview(texts: StudioText[], t: number, bg: string, color?: unknown) {
     try {
       await ensureStudioFonts(texts);
     } catch (e) {
@@ -208,6 +208,13 @@ const api = {
     const ctx = c.getContext("2d")!;
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1080, 1920);
+    // Mesma ordem do editor e da exportação: cor do clipe nos pixels do vídeo, depois o texto (sem filtro).
+    const lut = color ? buildColorLut(normalizeColor(color)) : null;
+    if (lut) {
+      const img = ctx.getImageData(0, 0, 1080, 1920);
+      applyColorLut(img.data, 1080, lut);
+      ctx.putImageData(img, 0, 0);
+    }
     const n = drawTexts(ctx, texts, t, 1080, 1920);
     const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
     return { data: await b64(blob), drawn: n };

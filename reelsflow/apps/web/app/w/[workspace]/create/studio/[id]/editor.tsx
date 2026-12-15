@@ -1073,7 +1073,8 @@ export function StudioEditor(props: Props) {
         }
       }}
       className={cn(
-        "flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        // celular: as abas dividem a largura (alvo de toque largo); desktop: coluna estreita
+        "flex flex-1 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex-none",
         tool === k ? "bg-primary/20 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
       )}
     >
@@ -1133,7 +1134,7 @@ export function StudioEditor(props: Props) {
         <section
           id="studio-tool-panel"
           role="tabpanel"
-          aria-label={tool === "media" ? "Mídia" : "Áudio"}
+          aria-label={tool === "media" ? "Mídia" : tool === "audio" ? "Áudio" : "Texto"}
           className={cn(
             "scrollbar-rf order-4 grid max-h-[60dvh] content-start gap-3 overflow-y-auto rounded-xl border p-3 lg:order-none lg:max-h-none lg:min-h-0",
             !libOpen && "lg:hidden",
@@ -1332,7 +1333,9 @@ export function StudioEditor(props: Props) {
               tabIndex={0}
               onPointerDown={onCanvasPointerDown}
               onKeyDown={onCanvasKeyDown}
-              className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "aspect-[9/16] h-full")}
+              // Com a ferramenta Texto, o toque na prévia arrasta o texto (sem isto o navegador assume o gesto como
+              // rolagem e cancela o arraste no celular); nas outras ferramentas a prévia continua rolando a página.
+              className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "aspect-[9/16] h-full", tool === "text" && (cfg.texts?.length ?? 0) > 0 && "touch-none")}
               style={view.w ? { width: view.w, height: view.h } : undefined}
             />
           </div>
