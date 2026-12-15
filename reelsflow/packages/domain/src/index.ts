@@ -8,5 +8,6 @@ export * from "./privacy/export";
 export * from "./split/layout";
 export * from "./analytics";
 export * from "./studio/timeline";
+export * from "./studio/color";
 export * from "./ai";
 export * from "./assistant";

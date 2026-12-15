@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarPlus,
+  Columns2,
   Copy,
   Download,
   Film,
@@ -12,6 +13,7 @@ import {
   Maximize2,
   Minimize2,
   Music,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -29,8 +31,19 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  COLOR_ADJUST_KEYS,
+  COLOR_PRESETS,
+  COLOR_PRESET_IDS,
+  NEUTRAL_COLOR,
   STUDIO_OUTPUT,
   addClip,
+  applyColorLut,
+  applyColorToAll,
+  buildColorLut,
+  clipGain,
+  colorKey,
+  isNeutralColor,
+  setClipColor,
   clipDuration,
   clipStarts,
   coverCrop,
@@ -53,7 +66,10 @@ import {
   updateClip,
   updateMusic,
   validateStudio,
+  type ClipColor,
+  type ColorLut,
   type History,
+  type StudioClip,
   type StudioConfig,
   type StudioSourceInfo,
   isStaleStudioRender,
@@ -89,6 +105,15 @@ type Tool = "media" | "audio";
 type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; mediaStatus?: string };
 
 const OUT_RATIO = STUDIO_OUTPUT.width / STUDIO_OUTPUT.height; // 9:16, igual ao arquivo exportado
+/** Largura máxima do quadro processado com cor DURANTE a reprodução (pausado, usa o buffer inteiro). */
+const COLOR_PLAY_W = 540;
+const COLOR_LABELS: Record<(typeof COLOR_ADJUST_KEYS)[number], string> = {
+  exposure: "Exposição",
+  brightness: "Brilho",
+  contrast: "Contraste",
+  saturation: "Saturação",
+  temperature: "Temperatura",
+};
 const TL_MIN = 152;
 const TL_MAX = 360;
 const TL_DEFAULT = 160;
@@ -179,6 +204,17 @@ export function StudioEditor(props: Props) {
   const [rootH, setRootH] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
+  // Cor: comparação antes/depois na prévia e cache de tabelas (as mesmas funções do arquivo final).
+  const [compare, setCompare] = useState(false);
+  const compareRef = useRef(false);
+  compareRef.current = compare;
+  const playingRef = useRef(false);
+  const lutCache = useRef(new Map<string, ColorLut | null>());
+  const workCanvas = useRef<HTMLCanvasElement | null>(null);
+  // Áudio da prévia (M0): Web Audio com um ganho por elemento, para tocar volumes acima de 100% como no arquivo.
+  const audioCtx = useRef<AudioContext | null>(null);
+  const masterGain = useRef<GainNode | null>(null);
+  const elementGains = useRef(new WeakMap<HTMLMediaElement, GainNode>());
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [audioMsg, setAudioMsg] = useState<string | null>(null);
   const [rights, setRights] = useState(false);
@@ -437,7 +473,41 @@ export function StudioEditor(props: Props) {
     const frame = lastFrame.current[id];
     if (frame) {
       const crop = coverCrop({ width: frame.width, height: frame.height }, { w: STUDIO_OUTPUT.width, h: STUDIO_OUTPUT.height }, loc.clip);
-      ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+      const key = colorKey(loc.clip.color);
+      if (!lutCache.current.has(key)) lutCache.current.set(key, buildColorLut(loc.clip.color));
+      const lut = lutCache.current.get(key)!;
+      if (!lut) {
+        ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+      } else {
+        // Mesma tabela do arquivo final, aplicada nos pixels. Reproduzindo: quadro de até 540 px de largura
+        // (mantém a fluidez); pausado: no tamanho do buffer.
+        const ww = playingRef.current ? Math.min(c.width, COLOR_PLAY_W) : c.width;
+        const wh = Math.round(ww / OUT_RATIO);
+        const work = (workCanvas.current ??= document.createElement("canvas"));
+        if (work.width !== ww || work.height !== wh) {
+          work.width = ww;
+          work.height = wh;
+        }
+        const wctx = work.getContext("2d", { willReadFrequently: true })!;
+        wctx.imageSmoothingQuality = "high";
+        wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, ww, wh);
+        const img = wctx.getImageData(0, 0, ww, wh);
+        applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww);
+        wctx.putImageData(img, 0, 0);
+        ctx.drawImage(work, 0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+        if (compareRef.current) {
+          ctx.fillStyle = "rgba(255,255,255,0.9)";
+          ctx.fillRect(STUDIO_OUTPUT.width / 2 - 2, 0, 4, STUDIO_OUTPUT.height);
+          ctx.font = "700 40px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          for (const [txt, x] of [["Antes", STUDIO_OUTPUT.width / 4], ["Depois", (STUDIO_OUTPUT.width * 3) / 4]] as const) {
+            ctx.fillStyle = "rgba(0,0,0,0.6)";
+            ctx.fillRect(x - 100, 36, 200, 64);
+            ctx.fillStyle = "#fff";
+            ctx.fillText(txt, x, 82);
+          }
+        }
+      }
     } else {
       ctx.fillStyle = "#8b8b99";
       ctx.font = "600 44px system-ui, sans-serif";
@@ -479,6 +549,48 @@ export function StudioEditor(props: Props) {
     return () => els.forEach((v) => (v.removeEventListener("seeked", draw), v.removeEventListener("loadeddata", draw)));
   }, [draw, sources]);
 
+  /** Contexto de áudio criado/retomado num gesto da pessoa (política de reprodução automática dos navegadores). */
+  const ensureAudio = useCallback(() => {
+    if (typeof window === "undefined") return null;
+    if (!audioCtx.current) {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return null;
+      try {
+        const ac = new AC();
+        const master = ac.createGain();
+        master.connect(ac.destination);
+        audioCtx.current = ac;
+        masterGain.current = master;
+      } catch {
+        return null;
+      }
+    }
+    if (audioCtx.current.state === "suspended") void audioCtx.current.resume().catch(() => undefined);
+    return audioCtx.current;
+  }, []);
+  /** Ganho do elemento (criado uma vez por elemento). `null` = sem Web Audio: cai no volume do elemento (máx. 100%). */
+  const gainFor = useCallback(
+    (el: HTMLMediaElement) => {
+      const known = elementGains.current.get(el);
+      if (known) return known;
+      const ac = ensureAudio();
+      if (!ac || !masterGain.current) return null;
+      try {
+        const g = ac.createGain();
+        ac.createMediaElementSource(el).connect(g).connect(masterGain.current);
+        el.volume = 1;
+        el.muted = false;
+        elementGains.current.set(el, g);
+        return g;
+      } catch {
+        return null;
+      }
+    },
+    [ensureAudio],
+  );
+  useEffect(() => () => void audioCtx.current?.close().catch(() => undefined), []);
+  playingRef.current = playing;
+
   // reprodução: relógio próprio; o vídeo do clipe ativo é ressincronizado se desviar; a música segue o fade
   useEffect(() => {
     if (!playing) return;
@@ -510,8 +622,12 @@ export function StudioEditor(props: Props) {
           active = id;
         }
         if (v) {
-          v.muted = loc.clip.muted || loc.clip.volume === 0;
-          v.volume = Math.min(1, loc.clip.volume);
+          const g = gainFor(v);
+          if (g) g.gain.value = clipGain(loc.clip); // 0–200%, igual à mixagem do arquivo final
+          else {
+            v.muted = loc.clip.muted || loc.clip.volume === 0;
+            v.volume = Math.min(1, loc.clip.volume);
+          }
           if (Math.abs(v.currentTime - loc.sourceS) > 0.3) v.currentTime = loc.sourceS;
           if (v.paused) void v.play().catch(() => undefined);
         }
@@ -521,7 +637,9 @@ export function StudioEditor(props: Props) {
       if (m) {
         if (ms === null) m.pause();
         else {
-          m.volume = Math.min(1, musicGainAt(conf, tt));
+          const g = gainFor(m);
+          if (g) g.gain.value = musicGainAt(conf, tt);
+          else m.volume = Math.min(1, musicGainAt(conf, tt));
           if (Math.abs(m.currentTime - ms) > 0.3) m.currentTime = ms;
           if (m.paused) void m.play().catch(() => undefined);
         }
@@ -536,13 +654,19 @@ export function StudioEditor(props: Props) {
       cancelAnimationFrame(raf);
       stopAll();
     };
-  }, [playing, draw]);
+  }, [playing, draw, gainFor]);
+
+  // Ao pausar ou ligar/desligar a comparação, redesenha no tamanho cheio do buffer.
+  useEffect(() => {
+    if (!playing) draw();
+  }, [playing, compare, draw]);
 
   const togglePlay = useCallback(() => {
     if (total <= 0) return;
+    ensureAudio(); // gesto da pessoa: libera o áudio da prévia
     if (!playing && tRef.current >= total - 0.05) seek(0);
     setPlaying((p) => !p);
-  }, [playing, total, seek]);
+  }, [playing, total, seek, ensureAudio]);
 
   // ------------------------------------------------------------ comandos de edição
   const splitHere = useCallback(() => {
@@ -793,6 +917,11 @@ export function StudioEditor(props: Props) {
     </label>
   );
   const music = cfg.music;
+  // Cor do clipe selecionado e do clipe sob o cursor (a comparação só aparece quando há cor para comparar).
+  const selColor: ClipColor = sel?.color ?? NEUTRAL_COLOR;
+  const setColor = (clip: StudioClip, next: ClipColor, group?: string) => apply((c) => setClipColor(c, clip.id, next), group);
+  const atCursor = locate(cfg, t)?.clip ?? null;
+  const canCompare = Boolean(atCursor && !isNeutralColor(atCursor.color));
   // Colunas do desktop: trilho de ferramentas, Biblioteca (recolhível), prévia (o que sobra), Propriedades (recolhível).
   const cols = ["3.5rem", libOpen && "minmax(13rem,15rem)", "minmax(0,1fr)", propsOpen && "minmax(16rem,18rem)"].filter(Boolean).join(" ");
   const PanelIcon = propsOpen ? PanelRightClose : PanelRightOpen;
@@ -1001,6 +1130,19 @@ export function StudioEditor(props: Props) {
               </Button>
             </div>
             <div className="flex items-center justify-center gap-1 @md:justify-end">
+              {(canCompare || compare) && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={compare ? "secondary" : "ghost"}
+                  onClick={() => setCompare((x) => !x)}
+                  aria-pressed={compare}
+                  aria-label={compare ? "Desligar comparação antes/depois da cor" : "Comparar antes/depois da cor"}
+                  title="Comparar antes/depois da cor"
+                >
+                  <Columns2 />
+                </Button>
+              )}
               <Button
                 type="button"
                 size="icon"
@@ -1091,6 +1233,50 @@ export function StudioEditor(props: Props) {
               </fieldset>
             )}
           </section>
+
+          {sel && (
+            <section className="grid gap-3 rounded-xl border p-3" aria-label="Cor do clipe">
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                <Palette className="size-4" aria-hidden /> Cor do clipe {selIndex + 1}
+              </h2>
+              <fieldset className="grid gap-3" disabled={!edit}>
+                <legend className="sr-only">Filtro e correção de cor</legend>
+                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtro">
+                  {COLOR_PRESET_IDS.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={selColor.preset === id}
+                      onClick={() => setColor(sel, { ...selColor, preset: id, intensity: id === "none" ? 1 : selColor.preset === "none" ? 1 : selColor.intensity })}
+                      className={cn(
+                        "rounded-lg border px-1.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                        selColor.preset === id ? "border-primary bg-primary/20 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
+                    >
+                      {COLOR_PRESETS[id].label}
+                    </button>
+                  ))}
+                </div>
+                {slider("Intensidade", selColor.intensity, 0, 1, 0.01, `${Math.round(selColor.intensity * 100)}%`, (v) => setColor(sel, { ...selColor, intensity: v }, `ci-${sel.id}`), !edit || selColor.preset === "none")}
+                {COLOR_ADJUST_KEYS.map((k) => (
+                  <div key={k} className="contents">
+                    {slider(COLOR_LABELS[k], selColor.adjust[k], -1, 1, 0.01, `${selColor.adjust[k] > 0 ? "+" : ""}${Math.round(selColor.adjust[k] * 100)}`, (v) =>
+                      setColor(sel, { ...selColor, adjust: { ...selColor.adjust, [k]: v } }, `c-${k}-${sel.id}`),
+                    )}
+                  </div>
+                ))}
+                <div className="flex flex-wrap gap-1.5">
+                  <Button type="button" size="sm" variant="ghost" disabled={!edit || isNeutralColor(sel.color)} onClick={() => apply((c) => setClipColor(c, sel.id, null))}>
+                    <RotateCcw /> Zerar cor
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" disabled={!edit || cfg.clips.length < 2} onClick={() => apply((c) => applyColorToAll(c, sel.id))}>
+                    Aplicar a todos os clipes
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">A prévia usa o mesmo cálculo de cor do arquivo exportado. Os vídeos originais não são alterados.</p>
+              </fieldset>
+            </section>
+          )}
 
           <section id="exportar" tabIndex={-1} className="grid scroll-mt-4 gap-3 rounded-xl border p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <h2 className="text-sm font-semibold">Exportar</h2>

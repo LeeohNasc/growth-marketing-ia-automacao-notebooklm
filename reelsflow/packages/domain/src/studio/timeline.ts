@@ -7,6 +7,8 @@
  * Saída: 1080×1920 (9:16), 30 fps. Clipes tocam em sequência, na ordem da lista.
  */
 
+import { normalizeColor, type ClipColor } from "./color";
+
 export const STUDIO_OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
 /** Clipe mais curto permitido (s) — evita pedaços invisíveis ao cortar/dividir. */
 export const MIN_CLIP_S = 0.2;
@@ -57,6 +59,8 @@ export type StudioClip = {
   zoom: number;
   offsetX: number;
   offsetY: number;
+  /** Filtro/correção de cor (ausente = original). Aplicado igual na prévia e no arquivo final. */
+  color?: ClipColor;
 };
 
 export type StudioMusic = {
@@ -209,6 +213,32 @@ export function updateClip(cfg: StudioConfig, id: string, patch: Partial<Pick<St
   return replace(cfg, clips);
 }
 
+/** Define (ou remove, com `null`/neutro) a cor de um clipe. */
+export function setClipColor(cfg: StudioConfig, id: string, color: ClipColor | null): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0) return cfg;
+  const clips = [...cfg.clips];
+  const { color: _old, ...rest } = cfg.clips[i]!;
+  void _old;
+  const c = normalizeColor(color);
+  clips[i] = c ? { ...rest, color: c } : rest;
+  return replace(cfg, clips);
+}
+
+/** Copia a cor de um clipe para todos os clipes. */
+export function applyColorToAll(cfg: StudioConfig, fromId: string): StudioConfig {
+  const src = cfg.clips.find((c) => c.id === fromId);
+  if (!src) return cfg;
+  const c = normalizeColor(src.color);
+  return replace(
+    cfg,
+    cfg.clips.map(({ color: _old, ...rest }) => {
+      void _old;
+      return c ? { ...rest, color: c } : rest;
+    }),
+  );
+}
+
 // ---------------------------------------------------------------- música de fundo
 
 export function makeMusic(mediaId: string, name: string | null, sourceDurationS: number): StudioMusic {
@@ -326,6 +356,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
     const outS = clamp(num(c.outS, dur), inS, dur);
     if (outS - inS < MIN_CLIP_S - 1e-9) continue;
     ids.add(c.id);
+    const color = normalizeColor(c.color);
     clips.push({
       id: c.id,
       mediaId: c.mediaId,
@@ -337,6 +368,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
       zoom: clamp(num(c.zoom, 1), 1, 3),
       offsetX: clamp(num(c.offsetX, 0), -1, 1),
       offsetY: clamp(num(c.offsetY, 0), -1, 1),
+      ...(color ? { color } : {}),
     });
   }
   let music: StudioMusic | null = null;

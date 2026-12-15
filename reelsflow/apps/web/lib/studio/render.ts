@@ -19,6 +19,9 @@ import {
 import {
   BT709_LIMITED,
   STUDIO_OUTPUT,
+  applyColorLut,
+  buildColorLut,
+  colorKey,
   clipDuration,
   clipGain,
   clipStarts,
@@ -28,6 +31,7 @@ import {
   rgbaToI420Limited,
   totalDuration,
   validateStudio,
+  type ColorLut,
   type StudioConfig,
   type StudioSourceInfo,
 } from "@reelsflow/domain";
@@ -37,6 +41,7 @@ import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/li
  * Renderização do ARQUIVO FINAL do Studio (vários clipes em sequência + música), no navegador
  * (WebCodecs + mediabunny), com as MESMAS funções da prévia (`clipStarts`, `coverCrop`, `musicGainAt`).
  *  - vídeo: H.264 vertical 9:16, 30 fps constantes, I420 BT.709 faixa limitada, faststart;
+ *  - cor: a mesma tabela do domínio (`buildColorLut`/`applyColorLut`) que a prévia usa, aplicada no RGBA de cada quadro;
  *  - áudio: áudio de cada clipe × volume (0 quando mudo) + música × volume × fade, somados e
  *    limitados a [-1, 1], codificados em AAC 48 kHz estéreo (WASM quando o navegador não tem AAC).
  * Os arquivos de origem nunca são alterados.
@@ -199,6 +204,12 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     const yuv = new Uint8Array(W * H * 1.5);
     let thumbnail: Blob | null = null;
     const thumbAt = Math.min(frames - 1, fps);
+    const luts = new Map<string, ColorLut | null>();
+    const lutFor = (cl: (typeof cfg.clips)[number]) => {
+      const k = colorKey(cl.color);
+      if (!luts.has(k)) luts.set(k, buildColorLut(cl.color));
+      return luts.get(k)!;
+    };
 
     // Quadro i → clipe e tempo da origem; um iterador por clipe (tempos crescentes dentro do clipe).
     const frameClip = (i: number) => {
@@ -236,8 +247,14 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
         sample.close();
       }
-      if (i === thumbAt) thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
-      const rgba = ctx.getImageData(0, 0, W, H).data;
+      const img = ctx.getImageData(0, 0, W, H);
+      const rgba = img.data;
+      const lut = sample ? lutFor(c) : null;
+      if (lut) applyColorLut(rgba, W, lut);
+      if (i === thumbAt) {
+        if (lut) ctx.putImageData(img, 0, 0); // a miniatura mostra a mesma cor do vídeo
+        thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
+      }
       const frame = new VideoSample(rgbaToI420Limited(rgba, W, H, yuv), {
         format: "I420",
         codedWidth: W,
