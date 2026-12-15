@@ -134,3 +134,35 @@ excluir o workspace ou sair dele.
 excluir contas: sem login → 401; GET autenticado → 405 (código da função rodando); verificações prévias → vazias para a
 conta demo; anônimo na RPC nova → 401. A exclusão real em homologação deve ser feita **pelo responsável** com uma conta
 de teste criada para isso.
+
+## 8. Assinatura "em cancelamento" × exclusão antecipada (15/12/2026) — migration 42
+
+**Fato (código).** Com `cancel_at_period_end=true` a assinatura continua `active` e o plano pago vale até
+`current_period_end` (`billing_apply_subscription`). Webhooks de um workspace já apagado são ignorados (HTTP 200).
+
+**Riscos encontrados na regra da 41.**
+1. Excluir antes do fim do período encerrava o acesso pago sem aviso (sem reembolso automático).
+2. `past_due`/`unpaid` com cancelamento programado eram liberados, mas a Stripe ainda tenta cobrar a fatura em aberto;
+   `incomplete` não bloqueava.
+3. Estado salvo desatualizado: reativação feita no portal, com webhook atrasado, deixaria a assinatura renovando sem conta.
+
+**Correção (migration 42 + `delete-account` v2 + app).** `past_due`/`unpaid`/`incomplete` bloqueiam sempre; "em
+cancelamento" só libera em dia e confirmado com a Stripe há ≤ 15 min (o app relê a assinatura na Stripe, só leitura,
+antes de excluir; sem Stripe configurada vale o horário do último webhook); aviso do período pago e confirmação
+obrigatória (tela e função, 409 `paid_period_ack_required`); registro de conciliação com id da assinatura e fim do período.
+
+**Testes locais.** Banco + worker (cenários M–P novos), função 2/2, tela 21/21, E2E do repositório 82/4 pulados,
+rollback da 42 testado.
+
+**Homologação (15/12, sem exclusão real).** Migration 42 aplicada; `delete-account` v2 publicada (`verify_jwt` ligado);
+app em `0a86b88` (READY). Conta descartável A com assinatura **simulada** ativa (sem Stripe real): a tela recusou com
+"Há uma assinatura ativa ou com pagamento pendente em: Teste exclusao A … Nenhum dado foi apagado."; chamada direta à
+função com o token da própria conta A → 409 `active_subscription`; conta, workspace, mídia e publicação de A intactos;
+`account_deletions` = 0. Assinatura simulada em cancelamento: aviso "acesso pago até 03/01/2027 … não há reembolso
+automático … Não haverá novas cobranças" e caixa de confirmação exibidos (sem clicar em excluir). Assinatura restaurada
+ao estado original (sem Stripe).
+
+**Residuais conhecidos.** Cliente Stripe mantém o e-mail (residual LGPD, remoção manual); `cancel_at` (data) não é
+mapeado e bloqueia (direção segura); sem reembolso automático; convites aceitos guardam o e-mail; o registro guarda hash
+do id e id da assinatura Stripe.
+

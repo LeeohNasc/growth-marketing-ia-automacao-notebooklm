@@ -78,11 +78,13 @@ Não existe migration 18 nesta linha do repositório. Rollback de cada uma em `d
 | 39 | `20261216000039_ai_token_bucket.sql` | Tokens/min como balde que reabastece aos poucos (como a Groq); só reescreve `ai_begin`, mesma assinatura e permissões | aplicada em 14/12 |
 | 40 | `20261217000040_ai_requests_per_minute.sql` | Pedidos por minuto por modelo (`global_requests_per_minute`, padrão 8; Groq: 10). Novas colunas `est_requests`/`requests`; `ai_begin` e `ai_finish` ganham parâmetro opcional (app antigo continua funcionando) | aplicada em 14/12 |
 | 41 | `20261218000041_account_deletion_safety.sql` | Exclusão de conta segura: workspace com assinatura Stripe vigente não pode ser apagado (direto, por saída ou em cascata da conta); RPC `account_deletion_subscription_blockers()`; registro `app.account_deletions` sem dados pessoais (hash do id + contagens) | aplicada em 14/12 |
+| 42 | `20261219000042_account_deletion_billing_rules.sql` | Exclusão × assinatura: `past_due`/`unpaid`/`incomplete` bloqueiam sempre; "em cancelamento" só libera se em dia e confirmado com a Stripe há ≤ 15 min (`subscription_unconfirmed`); RPC `account_deletion_paid_periods()`; `account_deletions.scheduled_cancellations` (id da assinatura + fim do período, sem dados pessoais) | aplicada em 15/12 |
 
-Homologação (leitura de `supabase_migrations.schema_migrations` em 14/12): **36** = 1–11, 15, 17, 19–41.
-Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–41 = 23**.
+Homologação: **37** = 1–11, 15, 17, 19–42 (42 aplicada em 15/12).
+Produção: última leitura em 12/12 (13 migrations: 1–11, 15, 17); **não relida em 14/12**. Pendentes: **19–42 = 24**.
 Rollback da 38: recriar `ai_begin(uuid,text,text,bigint)` e `ai_finish(... 9 parâmetros)` da migration 37/36 e remover
 as colunas novas (`est_tokens`, `rl_*`, `global_tokens_per_*`); nenhuma outra tabela depende delas.
 Rollback da 39: reaplicar o corpo de `ai_begin` da migration 38 (mesma assinatura; nada mais muda).
 Rollback da 40: `docs/rollback/20261217000040_down.sql` (recria `ai_begin` da 39 e `ai_finish` da 38).
 Rollback da 41: `docs/rollback/20261218000041_down.sql` (remove guarda, RPC e registro; perde só os hashes do registro).
+Rollback da 42: `docs/rollback/20261219000042_down.sql` (volta às regras da 41; remove a RPC de períodos pagos e a coluna `scheduled_cancellations`). Testado localmente: aplicar → desfazer → reaplicar.
