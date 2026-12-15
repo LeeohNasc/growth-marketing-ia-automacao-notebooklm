@@ -1,8 +1,10 @@
 -- 43. Transcrição (legendas automáticas do Studio) — cota "transcribe" e cache de transcrições.  ADITIVA.
 --
--- Fluxo previsto (M5): o navegador extrai só o áudio (mono, comprimido) do vídeo da Biblioteca e envia à rota do
--- servidor; a rota chama transcribe_begin (permissão, cache, cotas, orçamento), envia o áudio à Groq com a chave do
--- servidor, descarta o áudio e chama transcribe_finish com os segmentos. Nada roda sem ação do usuário.
+-- Fluxo previsto (M5): o usuário pede a transcrição de um vídeo da Biblioteca; a rota do servidor chama
+-- transcribe_begin com a sessão do usuário (permissão, cache, cotas, orçamento), LÊ O ARQUIVO DIRETO DO STORAGE (o
+-- navegador não envia áudio), confere o sha256 dos bytes com o da mídia, envia à Groq com a chave do servidor, descarta
+-- os bytes e chama transcribe_finish — que SÓ o service_role executa: um usuário não consegue gravar texto no cache
+-- chamando a RPC diretamente. Nada roda sem ação do usuário.
 --
 -- * Desligada por padrão (transcribe_settings.enabled = false): ligar é uma decisão explícita por ambiente.
 -- * Cache por mídia + versão do arquivo (sha256) + idioma + modelo + versão do motor: o mesmo vídeo não é cobrado duas
@@ -117,7 +119,7 @@ begin
   end if;
   return new;
 end $$;
-revoke all on function app.media_trash_drop_transcripts() from public;
+revoke all on function app.media_trash_drop_transcripts() from public, anon, authenticated;
 create trigger media_trash_drop_transcripts after update of deleted_at on public.media_assets
   for each row execute function app.media_trash_drop_transcripts();
 
@@ -235,17 +237,18 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- fechamento (grava o resultado no cache)
+-- Só service_role (rota do servidor). p_user é o usuário autenticado pela rota e precisa ser o dono do pedido.
 create or replace function public.transcribe_finish(
-  p_job uuid, p_token text, p_status text, p_segments jsonb, p_duration_ms int, p_latency_ms int, p_error_code text)
+  p_job uuid, p_user uuid, p_token text, p_status text, p_segments jsonb, p_duration_ms int, p_latency_ms int, p_error_code text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  v_uid uuid := auth.uid();
+  v_uid uuid := p_user;
   j public.transcribe_jobs;
   m public.media_assets;
   s public.transcribe_settings;
   v_tid uuid;
 begin
-  if v_uid is null then raise exception 'not authenticated' using errcode = '28000'; end if;
+  if v_uid is null then raise exception 'invalid transcribe request' using errcode = '22023'; end if;
   if p_status is null or p_status not in ('ok', 'error') or p_token is null then
     raise exception 'invalid transcribe request' using errcode = '22023';
   end if;
@@ -303,9 +306,10 @@ begin
                                 where workspace_id = p_workspace and created_at >= app.ai_day_start() and status in ('running', 'ok')));
 end $$;
 
-revoke all on function public.transcribe_begin(uuid, uuid, text, numeric) from public, anon;
-revoke all on function public.transcribe_finish(uuid, text, text, jsonb, int, int, text) from public, anon;
-revoke all on function public.transcribe_usage(uuid) from public, anon;
+revoke all on function public.transcribe_begin(uuid, uuid, text, numeric) from public, anon, authenticated;
+-- os privilégios padrão do Supabase dão EXECUTE a anon/authenticated em funções novas: revogar explicitamente
+revoke all on function public.transcribe_finish(uuid, uuid, text, text, jsonb, int, int, text) from public, anon, authenticated;
+revoke all on function public.transcribe_usage(uuid) from public, anon, authenticated;
 grant execute on function public.transcribe_begin(uuid, uuid, text, numeric) to authenticated;
-grant execute on function public.transcribe_finish(uuid, text, text, jsonb, int, int, text) to authenticated;
+grant execute on function public.transcribe_finish(uuid, uuid, text, text, jsonb, int, int, text) to service_role;
 grant execute on function public.transcribe_usage(uuid) to authenticated;

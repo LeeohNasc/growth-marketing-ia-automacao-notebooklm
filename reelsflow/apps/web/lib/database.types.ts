@@ -445,7 +445,7 @@ export type Database = {
         Returns: Json;
       };
       transcribe_finish: {
-        Args: { p_job: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null };
+        Args: { p_job: string; p_user: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null };
         Returns: Json;
       };
       transcribe_usage: {

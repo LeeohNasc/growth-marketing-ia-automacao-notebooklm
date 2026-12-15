@@ -11,8 +11,22 @@ type R = { ok: boolean; cached?: boolean; job_id?: string; token?: string; reaso
 const begin = (uid: string | null, ws: string, media: string, lang = "pt", secs = 30): Promise<R> =>
   asUser(uid, async (db) => (await db.query("select public.transcribe_begin($1, $2, $3, $4) as r", [ws, media, lang, secs])).rows[0].r, { commit: true });
 const SEG = JSON.stringify([{ s: 0, e: 2.5, t: "Olá" }, { s: 2.5, e: 5, t: "mundo" }]);
-const finish = (uid: string, job: string, token: string, status = "ok", segs: string | null = SEG): Promise<R> =>
-  asUser(uid, async (db) => (await db.query("select public.transcribe_finish($1, $2, $3, $4::jsonb, 5000, 800, null) as r", [job, token, status, segs])).rows[0].r, { commit: true });
+// transcribe_finish só roda como service_role (a rota do servidor), informando o usuário autenticado.
+async function finish(uid: string, job: string, token: string, status = "ok", segs: string | null = SEG): Promise<R> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local role service_role");
+    const r = (await c.query("select public.transcribe_finish($1, $2, $3, $4, $5::jsonb, 5000, 800, null) as r", [job, uid, token, status, segs])).rows[0].r;
+    await c.query("commit");
+    return r;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
 
 async function settings(patch: Record<string, number | boolean | null>) {
   const cols = Object.keys(patch);
@@ -115,6 +129,22 @@ describe("Transcrição — permissões e isolamento", () => {
     expect(await finish(s.owner, r.job_id!, r.token!)).toMatchObject({ ok: false, reason: "invalid_job" });
     expect((await finish(s.editor, r.job_id!, r.token!)).ok).toBe(true);
     expect(await finish(s.editor, r.job_id!, r.token!)).toMatchObject({ ok: false, reason: "invalid_job" });
+  });
+
+  it("usuário não grava no cache chamando a RPC: fechamento é exclusivo do service_role", async () => {
+    const s = await scenario();
+    const r = await begin(s.editor, s.ws, s.m);
+    const call = (role: string | null) =>
+      asUser(role, (db) => db.query("select public.transcribe_finish($1, $2, $3, 'ok', $4::jsonb, 5000, 800, null)", [r.job_id, s.editor, r.token, SEG]));
+    await expectPgError(call(s.editor), DENIED);
+    await expectPgError(call(null), DENIED);
+    expect(Number((await pool.query("select count(*) from public.studio_transcripts")).rows[0].count)).toBe(0);
+    const priv = await pool.query(
+      `select r.rolname, has_function_privilege(r.rolname, p.oid, 'execute') as can
+         from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        where p.proname in ('transcribe_begin', 'transcribe_finish', 'transcribe_usage') order by p.proname, r.rolname`,
+    );
+    expect(priv.rows.map((x) => x.can)).toEqual([false, true, true, false, false, true, false, true, true]);
   });
 });
 

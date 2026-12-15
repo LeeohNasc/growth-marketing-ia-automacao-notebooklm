@@ -5,7 +5,7 @@ begin;
 drop trigger if exists media_trash_drop_transcripts on public.media_assets;
 drop function if exists app.media_trash_drop_transcripts();
 drop function if exists public.transcribe_begin(uuid, uuid, text, numeric);
-drop function if exists public.transcribe_finish(uuid, text, text, jsonb, int, int, text);
+drop function if exists public.transcribe_finish(uuid, uuid, text, text, jsonb, int, int, text);
 drop function if exists public.transcribe_usage(uuid);
 drop table if exists public.studio_transcripts;
 drop table if exists public.transcribe_jobs;
