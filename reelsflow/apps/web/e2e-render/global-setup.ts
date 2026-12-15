@@ -1,11 +1,28 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { build } from "esbuild";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Compila app/globals.css com o mesmo plugin do build do Next (postcss.config.mjs → @tailwindcss/postcss),
+ * com base no app web, então a varredura de classes é a mesma do build. O `postcss` é o que o próprio plugin
+ * usa (dependência dele), resolvido a partir do pacote do plugin para não exigir dependência nova.
+ */
+async function compileAppCss(web: string): Promise<string> {
+  const req = createRequire(path.join(web, "package.json"));
+  const pluginPath = req.resolve("@tailwindcss/postcss");
+  type Postcss = (plugins: unknown[]) => { process: (css: string, o: { from: string }) => Promise<{ css: string }> };
+  const postcss = (await import(createRequire(pluginPath).resolve("postcss"))).default as Postcss;
+  const tailwind = (await import(pluginPath)).default as (o: { base: string }) => unknown;
+  const from = path.join(web, "app", "globals.css");
+  const out = await postcss([tailwind({ base: web })]).process(readFileSync(from, "utf8"), { from });
+  return out.css;
+}
 
 /** Gera as mídias de teste com ffmpeg (nada é baixado da internet) e empacota o harness. */
 export default async function setup() {
@@ -80,30 +97,31 @@ export default async function setup() {
       },
     ],
   });
-  // CSS do próprio app (Tailwind compilado no build do Next) para as capturas terem o visual real.
-  // Turbopack grava o CSS em .next/static/chunks/*.css (webpack usava .next/static/css).
-  const css = ["css", "chunks"]
-    .map((d) => path.join(web, ".next", "static", d))
-    .filter((d) => existsSync(d))
-    .flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".css")).map((f) => readFileSync(path.join(d, f), "utf8")))
-    .join("\n");
+  // CSS do próprio app compilado AGORA a partir de app/globals.css (o mesmo plugin @tailwindcss/postcss do
+  // build do Next, varrendo as mesmas fontes). Antes o CSS era copiado de .next/static: sem `next build`
+  // (ou com só `next dev`, que grava em .next/dev) o app.css saía vazio em silêncio, o editor ficava sem
+  // nenhum estilo, a página rolava ~3.200 px e os testes de layout falhavam como se o produto tivesse quebrado;
+  // com um build antigo, mediam o CSS de outra versão.
+  const css = await compileAppCss(web);
+  // Guarda: sem as utilidades de layout que os testes medem, a falha seria enganosa. Pare com a causa.
+  for (const needle of [".md\\:flex-1", ".lg\\:block", ".max-md\\:sticky", "--background"]) {
+    if (!css.includes(needle)) throw new Error(`app.css do harness sem "${needle}": a compilação do Tailwind não gerou o CSS do app.`);
+  }
   writeFileSync(path.join(site, "app.css"), css);
-  // Mesma "casca" do app (sidebar, cabeçalho h-14, <main> py-6 e o contêiner da página do editor),
-  // para os testes de layout medirem o editor como na aplicação real.
+  // Mesma "casca" do app (app/w/[workspace]/layout.tsx): barra lateral com a largura real, barra superior
+  // de 3.75rem (desktop) ou cabeçalho h-14 (abaixo de lg), <main id="conteudo"> com os mesmos respiros e a
+  // barra inferior fixa do celular. O StudioShell REAL envolve o editor (montado em editor-harness.tsx).
   writeFileSync(
     path.join(site, "editor.html"),
-    `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head>
+    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head>
 <body class="bg-background text-foreground antialiased">
 <div class="flex min-h-dvh">
-  <aside class="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex"><div class="flex h-14 items-center px-6 font-semibold">Zellon AI</div></aside>
+  <aside class="cf-sidebar relative z-40 hidden w-[var(--sidebar-width)] shrink-0 lg:block"><div class="sticky top-0 flex h-dvh flex-col"><div class="flex h-[3.75rem] shrink-0 items-center pl-4 pr-4 font-semibold">Zellon AI</div></div></aside>
   <div class="flex min-w-0 flex-1 flex-col">
-    <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur sm:px-6"><span class="text-sm">Workspace</span></header>
-    <main id="conteudo" class="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-      <div class="mx-auto flex max-w-7xl flex-col gap-4 md:h-[calc(100dvh-3.5rem-3rem)]">
-        <div class="flex shrink-0 flex-wrap items-end justify-between gap-2"><div><a class="text-sm text-muted-foreground">← Criar publicação</a><h1 class="text-2xl font-semibold tracking-tight">Card Editorial</h1></div></div>
-        <div class="md:min-h-0 md:flex-1"><div id="root" class="md:h-full"></div></div>
-      </div>
-    </main>
+    <header class="sticky top-0 z-30 hidden h-[3.75rem] items-center gap-3 border-b bg-background/85 px-7 backdrop-blur-md lg:flex"><span class="text-sm">Workspace</span></header>
+    <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:hidden"><span class="text-sm">Zellon AI</span></header>
+    <main id="conteudo" class="flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pb-12 lg:pl-7 lg:pr-4 lg:pt-5"><div id="root" class="contents"></div></main>
+    <nav class="fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-5 items-center border-t bg-background/95 px-1 pt-1.5 backdrop-blur-md lg:hidden" aria-label="Barra inferior"></nav>
   </div>
 </div>
 <script type="module" src="/editor.js"></script></body></html>`,

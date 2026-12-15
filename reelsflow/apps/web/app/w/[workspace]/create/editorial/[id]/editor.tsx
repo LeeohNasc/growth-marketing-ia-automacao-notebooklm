@@ -239,6 +239,9 @@ export function EditorialEditor(props: {
   const isTextField = (el: EventTarget | null) =>
     el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && ["text", "search", "url", "email", ""].includes(el.type));
   const onFormFocus = (e: React.FocusEvent) => {
+    // Tablet/desktop: ao focar um campo de texto, o Chromium só traz o CURSOR para a área visível; uma caixa de
+    // várias linhas no pé do painel (ex.: Legenda em 1366×768) ficava cortada. Mostra o campo inteiro no painel.
+    if (!isSmall() && isTextField(e.target)) (e.target as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest" });
     if (!isSmall() || !isTextField(e.target) || previewMode === "collapsed") return;
     modeBeforeTyping.current = previewMode;
     setPreviewMode("collapsed");
