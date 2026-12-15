@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { TRANSCRIBE_LANGUAGES, parseWhisperVerbose, type TranscribeLanguage } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { aiServerKey } from "@/lib/ai/server-key";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -18,17 +18,20 @@ export const maxDuration = 60;
  * IDENTIDADE DO CONTEÚDO: o navegador NÃO envia áudio. A rota lê o arquivo da mídia direto do Storage, pelo
  * storage_path registrado no banco e com a sessão do usuário (RLS do Storage), e confere o sha256 dos bytes com
  * media_assets.sha256 — a mesma versão que entra na chave do cache. Divergência → recusa, nada é enviado nem gravado.
- * O fechamento (transcribe_finish) só é executável pelo service_role: o usuário não grava texto no cache pela RPC.
+ * PRIVILÉGIO MÍNIMO (migration 44): begin e finish rodam com a sessão do usuário + AI_SERVER_KEY (prova de que o pedido
+ * veio deste servidor). Sem service_role. Um usuário chamando as RPCs direto pela API não tem a chave: não gasta o teto
+ * acumulado nem grava texto no cache. O dono do job no fechamento é auth.uid(), não um parâmetro.
  *
  * Fluxo: sessão + mesma origem → mídia (RLS) → transcribe_begin com a sessão do usuário (papel de editor, cache, teto
  * acumulado, cotas, orçamento, com trava) → download + sha256 → Groq com a chave do servidor, sem nova tentativa (o
- * provedor pode já ter cobrado) → transcribe_finish (service_role). Os bytes só existem na memória deste pedido.
+ * provedor pode já ter cobrado) → transcribe_finish (sessão + chave). Os bytes só existem na memória deste pedido.
  * Só roda por clique do usuário.
  */
 
 const MAX_FILE = 24 * 1024 * 1024; // abaixo dos 25 MB do plano gratuito do provedor
 const MAX_BODY = 4 * 1024;
-const PROVIDER_TIMEOUT_MS = 45_000;
+// Tempo limite do provedor: 45 s; pode ser REDUZIDO por ambiente (testes), nunca aumentado.
+const providerTimeoutMs = () => Math.min(45_000, Math.max(100, Number(process.env.TRANSCRIBE_PROVIDER_TIMEOUT_MS) || 45_000));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // formatos aceitos pelo provedor (docs Groq Speech to Text): flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm
 const EXT: Record<string, string> = {
@@ -107,8 +110,8 @@ export async function POST(request: NextRequest) {
   if (!UUID.test(workspace) || !UUID.test(mediaId) || !TRANSCRIBE_LANGUAGES.includes(language)) return fail("invalid_input");
 
   const { apiKey, url } = providerConfig();
-  const admin = createAdminClient();
-  if (!apiKey || !admin) return fail("not_configured");
+  const serverKey = aiServerKey();
+  if (!apiKey || !serverKey) return fail("not_configured");
 
   const supabase = await createClient();
   const {
@@ -135,6 +138,7 @@ export async function POST(request: NextRequest) {
     p_media: mediaId,
     p_language: language,
     p_audio_seconds: mediaSeconds,
+    p_server_key: serverKey,
   });
   if (beginErr || !begin) return fail("provider_error");
   const b = begin as unknown as { ok: boolean; reason?: string; cached?: boolean; transcript_id?: string; job_id?: string; token?: string; model?: string; limit?: number; used?: number; retry_after?: number };
@@ -148,15 +152,15 @@ export async function POST(request: NextRequest) {
 
   const started = Date.now();
   const finish = (status: "ok" | "error", extra: { segments?: unknown; durationMs?: number; code?: string }) =>
-    admin.rpc("transcribe_finish", {
+    supabase.rpc("transcribe_finish", {
       p_job: b.job_id!,
-      p_user: user.id,
       p_token: b.token!,
       p_status: status,
       p_segments: (extra.segments ?? null) as never,
       p_duration_ms: extra.durationMs ?? null,
       p_latency_ms: Math.min(600_000, Date.now() - started),
       p_error_code: extra.code ?? null,
+      p_server_key: serverKey,
     });
 
   // Bytes do Storage com a sessão do usuário (RLS do bucket) + conferência da versão. Nada chegou ao provedor ainda.
@@ -179,7 +183,7 @@ export async function POST(request: NextRequest) {
     fd.append("language", language);
     fd.append("response_format", "verbose_json");
     fd.append("temperature", "0");
-    const res = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: fd, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+    const res = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: fd, signal: AbortSignal.timeout(providerTimeoutMs()) });
     if (!res.ok) {
       await finish("error", { code: `http_${res.status}` });
       return fail(res.status === 429 ? "provider_busy" : "provider_error");

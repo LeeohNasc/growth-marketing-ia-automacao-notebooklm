@@ -351,10 +351,10 @@ export type Database = {
     Views: Record<string, never>;
     Functions: {
       // migration 36 (IA)
-      ai_begin: { Args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens?: number; p_est_requests?: number }; Returns: Json };
+      ai_begin: { Args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens?: number; p_est_requests?: number; p_server_key?: string }; Returns: Json };
       ai_finish: {
         Args: { p_id: string; p_token: string; p_status: "ok" | "error" | "timeout"; p_model: string; p_input_tokens: number; p_output_tokens: number; p_cost_micros: number; p_latency_ms: number; p_error_code: string | null;
-          p_rl_limit_requests?: number | null; p_rl_remaining_requests?: number | null; p_rl_limit_tokens?: number | null; p_rl_remaining_tokens?: number | null; p_requests?: number | null };
+          p_rl_limit_requests?: number | null; p_rl_remaining_requests?: number | null; p_rl_limit_tokens?: number | null; p_rl_remaining_tokens?: number | null; p_requests?: number | null; p_server_key?: string };
         Returns: string;
       };
       ai_action_prepare: { Args: { p_workspace: string; p_kind: string; p_level: "B" | "C"; p_params: Json; p_summary: Json }; Returns: Json };
@@ -441,11 +441,11 @@ export type Database = {
         Returns: { workspace_id: string; workspace_name: string; paid_until: string | null }[];
       };
       transcribe_begin: {
-        Args: { p_workspace: string; p_media: string; p_language: string; p_audio_seconds: number };
+        Args: { p_workspace: string; p_media: string; p_language: string; p_audio_seconds: number; p_server_key: string };
         Returns: Json;
       };
       transcribe_finish: {
-        Args: { p_job: string; p_user: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null };
+        Args: { p_job: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null; p_server_key: string };
         Returns: Json;
       };
       transcribe_usage: {

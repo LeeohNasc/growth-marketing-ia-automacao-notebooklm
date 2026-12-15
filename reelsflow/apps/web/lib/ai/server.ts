@@ -1,4 +1,5 @@
 import "server-only";
+import { serverKeyArg } from "@/lib/ai/server-key";
 import { createHash } from "node:crypto";
 import { createGroq } from "@ai-sdk/groq";
 import { APICallError, generateText, Output, RetryError } from "ai";
@@ -149,11 +150,12 @@ export async function aiBegin(
   args: { p_workspace: string; p_feature: string; p_tier: "fast" | "smart"; p_est_cost_micros: number; p_est_tokens: number; p_est_requests?: number },
   maxWaitSec = 10,
 ) {
-  let res = await supabase.rpc("ai_begin", args);
+  const full = { ...args, ...serverKeyArg() };
+  let res = await supabase.rpc("ai_begin", full);
   const b = res.data as { ok?: boolean; reason?: string; retry_after?: number } | null;
   if (!res.error && b && b.ok === false && b.reason === "provider_busy" && (b.retry_after ?? Infinity) <= maxWaitSec) {
     await new Promise((r) => setTimeout(r, b.retry_after! * 1000 + 200 + Math.floor(Math.random() * 400)));
-    res = await supabase.rpc("ai_begin", args);
+    res = await supabase.rpc("ai_begin", full);
   }
   return res;
 }
@@ -233,6 +235,7 @@ export async function runAi<F extends AiFeature>(
       p_rl_limit_tokens: limits?.limitTokens ?? null,
       p_rl_remaining_tokens: limits?.remainingTokens ?? null,
       p_requests: Math.min(requests, 20),
+      ...serverKeyArg(),
     });
 
   try {

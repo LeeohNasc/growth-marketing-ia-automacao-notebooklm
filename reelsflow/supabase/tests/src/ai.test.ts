@@ -1,7 +1,8 @@
 // IA (migration 36): permissões, isolamento, ritmo, concorrência, cotas, orçamento e fechamento seguro.
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { DENIED, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, uniqueEmail } from "./helpers";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { DENIED, KEY, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, seedServerKey, uniqueEmail } from "./helpers";
 
+beforeAll(seedServerKey);
 afterAll(async () => {
   await pool.end();
 });
@@ -9,13 +10,13 @@ afterAll(async () => {
 type Begin = { ok: boolean; id?: string; token?: string; reason?: string; limit?: number };
 
 const begin = (uid: string, ws: string, feature = "caption", tier = "fast", est = 100): Promise<Begin> =>
-  asUser(uid, async (db) => (await db.query("select public.ai_begin($1, $2, $3, $4) as r", [ws, feature, tier, est])).rows[0].r, { commit: true });
+  asUser(uid, async (db) => (await db.query(`select public.ai_begin($1, $2, $3, $4, ${KEY}) as r`, [ws, feature, tier, est])).rows[0].r, { commit: true });
 
 const finish = (uid: string, id: string, token: string, status = "ok", cost = 50) =>
   asUser(
     uid,
     async (db) =>
-      (await db.query("select public.ai_finish($1, $2, $3, 'openai/gpt-oss-20b', 120, 80, $4, 900, null) as r", [id, token, status, cost])).rows[0].r as string,
+      (await db.query(`select public.ai_finish($1, $2, $3, 'openai/gpt-oss-20b', 120, 80, $4, 900, null, ${KEY}) as r`, [id, token, status, cost])).rows[0].r as string,
     { commit: true },
   );
 
@@ -47,7 +48,7 @@ beforeEach(async () => {
 describe("IA — permissões e isolamento", () => {
   it("anon não executa as funções; viewer e quem é de fora recebem forbidden; editor e owner reservam", async () => {
     const s = await scenario();
-    await expectPgError(asUser(null, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 1)", [s.ws])), DENIED);
+    await expectPgError(asUser(null, (db) => db.query(`select public.ai_begin($1, 'caption', 'fast', 1, ${KEY})`, [s.ws])), DENIED);
     expect(await begin(s.viewer, s.ws)).toMatchObject({ ok: false, reason: "forbidden" });
     expect(await begin(s.outsider, s.ws)).toMatchObject({ ok: false, reason: "forbidden" });
     expect((await begin(s.editor, s.ws)).ok).toBe(true);
@@ -56,9 +57,9 @@ describe("IA — permissões e isolamento", () => {
 
   it("entrada inválida é recusada (função, nível, custo estimado)", async () => {
     const s = await scenario();
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'delete_all', 'fast', 1)", [s.ws])), ["22023"]);
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'caption', 'huge', 1)", [s.ws])), ["22023"]);
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', -5)", [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'delete_all', 'fast', 1, ${KEY})`, [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'caption', 'huge', 1, ${KEY})`, [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'caption', 'fast', -5, ${KEY})`, [s.ws])), ["22023"]);
   });
 
   it("registro visível só para membros do workspace; hash do token não é legível; sem escrita direta", async () => {
@@ -214,7 +215,7 @@ describe("IA — limites", () => {
 
 // Migration 38: capacidade do provedor somando TODOS os usuários e funções (tokens/min e tokens em 24 h).
 const beginTok = (uid: string, ws: string, estTokens: number): Promise<Begin & { retry_after?: number }> =>
-  asUser(uid, async (db) => (await db.query("select public.ai_begin($1, 'caption', 'fast', 10, $2) as r", [ws, estTokens])).rows[0].r, { commit: true });
+  asUser(uid, async (db) => (await db.query(`select public.ai_begin($1, 'caption', 'fast', 10, $2, ${KEY}) as r`, [ws, estTokens])).rows[0].r, { commit: true });
 
 describe("IA — orçamento global de tokens (migration 38)", () => {
   it("tokens/min: chamadas em andamento contam pela estimativa, de pessoas e workspaces diferentes", async () => {
@@ -299,20 +300,20 @@ describe("IA — orçamento global de tokens (migration 38)", () => {
 
   it("estimativa inválida é recusada; limites do provedor ficam registrados no fechamento", async () => {
     const s = await scenario();
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 1, -1)", [s.ws])), ["22023"]);
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 1, 999999)", [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'caption', 'fast', 1, -1, ${KEY})`, [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'caption', 'fast', 1, 999999, ${KEY})`, [s.ws])), ["22023"]);
     const r = await beginTok(s.owner, s.ws, 700);
     const out = await asUser(
       s.owner,
       async (db) =>
-        (await db.query("select public.ai_finish($1, $2, 'ok', 'm', 10, 5, 1, 100, null, 1000, 990, 8000, 7000) as r", [r.id, r.token])).rows[0].r,
+        (await db.query(`select public.ai_finish($1, $2, 'ok', 'm', 10, 5, 1, 100, null, 1000, 990, 8000, 7000, ${KEY}) as r`, [r.id, r.token])).rows[0].r,
       { commit: true },
     );
     expect(out).toBe("finished");
     const row = (await pool.query("select est_tokens, rl_limit_requests, rl_remaining_requests, rl_limit_tokens, rl_remaining_tokens from public.ai_requests where id = $1", [r.id])).rows[0];
     expect(row).toEqual({ est_tokens: 700, rl_limit_requests: 1000, rl_remaining_requests: 990, rl_limit_tokens: 8000, rl_remaining_tokens: 7000 });
     await expectPgError(
-      asUser(s.owner, (db) => db.query("select public.ai_finish($1, $2, 'ok', 'm', 1, 1, 1, 1, null, -1, null, null, null)", [r.id, r.token])),
+      asUser(s.owner, (db) => db.query(`select public.ai_finish($1, $2, 'ok', 'm', 1, 1, 1, 1, null, -1, null, null, null, ${KEY})`, [r.id, r.token])),
       ["22023"],
     );
   });
@@ -320,7 +321,7 @@ describe("IA — orçamento global de tokens (migration 38)", () => {
 
 // Migration 40: pedidos por minuto ao provedor, por modelo (nível), somando todos.
 const beginReq = (uid: string, ws: string, tier: "fast" | "smart", estRequests: number): Promise<Begin & { retry_after?: number }> =>
-  asUser(uid, async (db) => (await db.query("select public.ai_begin($1, 'agent', $2, 10, 100, $3) as r", [ws, tier, estRequests])).rows[0].r, { commit: true });
+  asUser(uid, async (db) => (await db.query(`select public.ai_begin($1, 'agent', $2, 10, 100, $3, ${KEY}) as r`, [ws, tier, estRequests])).rows[0].r, { commit: true });
 
 describe("IA — pedidos por minuto por modelo (migration 40)", () => {
   it("conta a estimativa em andamento e os pedidos reais no fechamento; modelos separados; todos os usuários", async () => {
@@ -335,7 +336,7 @@ describe("IA — pedidos por minuto por modelo (migration 40)", () => {
     expect((await beginReq(s.outsider, s.other, "smart", 2)).ok).toBe(true); // o outro modelo tem contador próprio
     // Fechamento com 1 pedido real: 1 + 2 = 3 cabe.
     const fin = await asUser(s.editor, async (db) =>
-      (await db.query("select public.ai_finish($1, $2, 'ok', 'm', 10, 5, 1, 100, null, null, null, null, null, 1) as r", [a.id, a.token])).rows[0].r, { commit: true });
+      (await db.query(`select public.ai_finish($1, $2, 'ok', 'm', 10, 5, 1, 100, null, null, null, null, null, 1, ${KEY}) as r`, [a.id, a.token])).rows[0].r, { commit: true });
     expect(fin).toBe("finished");
     expect((await pool.query("select est_requests, requests from public.ai_requests where id = $1", [a.id])).rows[0]).toEqual({ est_requests: 2, requests: 1 });
     expect((await beginReq(s.outsider, s.other, "fast", 2)).ok).toBe(true);
@@ -348,11 +349,11 @@ describe("IA — pedidos por minuto por modelo (migration 40)", () => {
     expect(await beginReq(s.owner, s.ws, "fast", 1)).toMatchObject({ ok: false, reason: "provider_busy" });
     await settings({ global_requests_per_minute: 0 });
     expect((await beginReq(s.owner, s.ws, "fast", 1)).ok).toBe(true);
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'agent', 'fast', 1, 1, 0)", [s.ws])), ["22023"]);
-    await expectPgError(asUser(s.owner, (db) => db.query("select public.ai_begin($1, 'agent', 'fast', 1, 1, 21)", [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'agent', 'fast', 1, 1, 0, ${KEY})`, [s.ws])), ["22023"]);
+    await expectPgError(asUser(s.owner, (db) => db.query(`select public.ai_begin($1, 'agent', 'fast', 1, 1, 21, ${KEY})`, [s.ws])), ["22023"]);
     const r = await beginReq(s.owner, s.ws, "fast", 1);
     await expectPgError(
-      asUser(s.owner, (db) => db.query("select public.ai_finish($1, $2, 'ok', 'm', 1, 1, 1, 1, null, null, null, null, null, 21)", [r.id, r.token])),
+      asUser(s.owner, (db) => db.query(`select public.ai_finish($1, $2, 'ok', 'm', 1, 1, 1, 1, null, null, null, null, null, 21, ${KEY})`, [r.id, r.token])),
       ["22023"],
     );
   });

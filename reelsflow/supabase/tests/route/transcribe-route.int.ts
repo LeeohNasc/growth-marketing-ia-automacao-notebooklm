@@ -1,13 +1,13 @@
 // Integração da rota POST /api/studio/transcribe: rota real + funções SQL reais (migration 43, Postgres local) +
 // Groq SIMULADA (servidor HTTP local). Nenhuma chamada à Groq real; nenhuma chave real (valor fictício).
 // O cliente Supabase é substituído por um adaptador que executa as mesmas consultas no Postgres com o papel do usuário
-// (RLS ativa) e as RPCs com o papel correto (authenticated para begin, service_role para finish). O Storage é simulado
+// (RLS ativa) e as RPCs como authenticated + chave do servidor (migration 44; sem service_role). O Storage é simulado
 // por um mapa caminho → bytes (a RLS do bucket NÃO é exercitada aqui).
 import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { addMember, asUser, createUser, createWorkspaceAs, pool, uniqueEmail } from "../src/helpers";
+import { TEST_SERVER_KEY, addMember, asUser, createUser, createWorkspaceAs, pool, seedServerKey, uniqueEmail } from "../src/helpers";
 
 // ---------------------------------------------------------------- estado do "mundo"
 let currentUser: string | null = null;
@@ -44,19 +44,15 @@ function builder(table: string) {
   };
   return b;
 }
-async function rpcAs(role: "authenticated" | "service_role", name: string, args: Record<string, unknown>) {
+async function rpcAs(role: "authenticated", name: string, args: Record<string, unknown>) {
   const keys = Object.keys(args);
   const sql = `select public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as r`;
   const vals = keys.map((k) => (k === "p_segments" && args[k] != null ? JSON.stringify(args[k]) : args[k]));
   const c = await pool.connect();
   try {
     await c.query("begin");
-    if (role === "authenticated") {
-      await c.query("select set_config('request.jwt.claim.sub', $1, true)", [currentUser]);
-      await c.query("set local role authenticated");
-    } else {
-      await c.query("set local role service_role");
-    }
+    await c.query("select set_config('request.jwt.claim.sub', $1, true)", [currentUser]);
+    await c.query(`set local role ${role}`);
     const r = (await c.query(sql, vals)).rows[0].r;
     await c.query("commit");
     return { data: r, error: null };
@@ -84,14 +80,17 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+// A rota NÃO usa mais o cliente admin (service_role): se tentar, o teste falha.
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: (n: string, a: Record<string, unknown>) => rpcAs("service_role", n, a) }),
+  createAdminClient: () => {
+    throw new Error("service_role não deve ser usado pela rota de transcrição");
+  },
 }));
 
 // ---------------------------------------------------------------- Groq simulada
 type Seen = { auth: string | undefined; model: string; language: string; format: string; fileSha: string; fileName: string };
 const seen: Seen[] = [];
-let reply: { status: number; body: unknown } = { status: 200, body: {} };
+let reply: { status: number; body: unknown; hang?: boolean; drop?: boolean } = { status: 200, body: {} };
 const groq = http.createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
@@ -105,6 +104,8 @@ const groq = http.createServer(async (req, res) => {
     fileSha: createHash("sha256").update(new Uint8Array(await file.arrayBuffer())).digest("hex"),
     fileName: file.name,
   });
+  if (reply.hang) return; // nunca responde: a rota precisa abortar pelo tempo limite
+  if (reply.drop) return void req.socket.destroy(); // conexão cai sem resposta
   res.writeHead(reply.status, { "content-type": "application/json" });
   res.end(JSON.stringify(reply.body));
 });
@@ -126,10 +127,14 @@ beforeAll(async () => {
   process.env.TRANSCRIBE_ENABLED = "1";
   process.env.GROQ_API_KEY = "gsk_test_dummy_not_a_real_key";
   process.env.TRANSCRIBE_PROVIDER_BASE_URL = `http://127.0.0.1:${(groq.address() as AddressInfo).port}/openai/v1`;
+  process.env.AI_SERVER_KEY = TEST_SERVER_KEY;
+  process.env.TRANSCRIBE_PROVIDER_TIMEOUT_MS = "800";
   delete process.env.VERCEL_ENV;
+  await seedServerKey();
   POST = (await import("@/app/api/studio/transcribe/route")).POST as never;
 });
 afterAll(async () => {
+  groq.closeAllConnections();
   groq.close();
   await pool.end();
 });
@@ -274,5 +279,79 @@ describe("rota de transcrição × Groq simulada", () => {
     expect(await call(ws, mov.id)).toMatchObject({ status: 415, body: { code: "unsupported_format" } });
     expect(seen).toHaveLength(0);
     expect(await counter()).toBe(0);
+  });
+
+  // ------------------------------------------------ B4 (auditoria M5): casos que faltavam
+  it("sem AI_SERVER_KEY no servidor: not_configured, sem reservar e sem chamar o provedor", async () => {
+    const saved = process.env.AI_SERVER_KEY;
+    delete process.env.AI_SERVER_KEY;
+    try {
+      const m = await media(ws, owner);
+      expect(await call(ws, m.id)).toMatchObject({ body: { code: "not_configured" } });
+      expect(seen).toHaveLength(0);
+      expect(await counter()).toBe(0);
+    } finally {
+      process.env.AI_SERVER_KEY = saved;
+    }
+  });
+
+  it("chave do servidor errada: o banco recusa, nada reservado, provedor não chamado", async () => {
+    const saved = process.env.AI_SERVER_KEY;
+    process.env.AI_SERVER_KEY = "chave-errada-chave-errada-chave-errada-000";
+    try {
+      const m = await media(ws, owner);
+      expect(await call(ws, m.id)).toMatchObject({ body: { ok: false } });
+      expect(seen).toHaveLength(0);
+      expect(await counter()).toBe(0);
+      expect(await job(m.id)).toBeUndefined();
+    } finally {
+      process.env.AI_SERVER_KEY = saved;
+    }
+  });
+
+  it("tempo limite do provedor: aborta, registra timeout, nada no cache", async () => {
+    const m = await media(ws, owner);
+    reply = { status: 200, body: {}, hang: true };
+    const t0 = Date.now();
+    expect(await call(ws, m.id)).toMatchObject({ body: { ok: false, code: "timeout" } });
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(await job(m.id)).toMatchObject({ status: "error", error_code: "timeout" });
+    expect(Number((await pool.query("select count(*) from public.studio_transcripts")).rows[0].count)).toBe(0);
+  });
+
+  it("conexão com o provedor cai sem resposta: erro registrado, sem nova tentativa", async () => {
+    const m = await media(ws, owner);
+    reply = { status: 200, body: {}, drop: true };
+    expect(await call(ws, m.id)).toMatchObject({ body: { ok: false, code: "provider_error" } });
+    expect(seen).toHaveLength(1);
+    expect(await job(m.id)).toMatchObject({ status: "error", error_code: "provider_error" });
+  });
+
+  it("arquivo ausente no Storage: recusa sem chamar o provedor; job fechado com erro", async () => {
+    const m = await media(ws, owner);
+    for (const [k] of storage) if (k.includes(`route-${seq}-`)) storage.delete(k);
+    expect(await call(ws, m.id)).toMatchObject({ body: { ok: false, code: "media_unavailable" } });
+    expect(seen).toHaveLength(0);
+    expect(await job(m.id)).toMatchObject({ status: "error", error_code: "storage_read" });
+  });
+
+  it("pedidos simultâneos do mesmo usuário: só 1 chega ao provedor (concorrência 1)", async () => {
+    const ms = await Promise.all([media(ws, owner), media(ws, owner), media(ws, owner), media(ws, owner)]);
+    reply = { status: 200, body: VERBOSE() };
+    const rs = await Promise.all(ms.map((m) => call(ws, m.id)));
+    const ok = rs.filter((r) => r.body.ok === true).length;
+    const busy = rs.filter((r) => r.body.code === "busy").length;
+    expect(ok).toBeGreaterThanOrEqual(1);
+    expect(ok + busy).toBe(4);
+    expect(seen.length).toBe(ok);
+    expect(await counter()).toBe(10 * ok);
+  });
+
+  it("teto acumulado já atingido (600/600): recusa sem provedor e sem mudar o contador", async () => {
+    await pool.query("update public.transcribe_settings set total_seconds_used = 600 where id = 1");
+    const m = await media(ws, owner);
+    expect(await call(ws, m.id)).toMatchObject({ status: 429, body: { code: "total_limit", limit: 600, used: 600 } });
+    expect(seen).toHaveLength(0);
+    expect(await counter()).toBe(600);
   });
 });

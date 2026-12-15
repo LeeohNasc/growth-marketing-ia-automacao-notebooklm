@@ -19,6 +19,7 @@ import { AI_ERROR_TEXT, aiBegin, aiConfig, classify, errorCodeWithStatus, type A
 import { modelAvailable } from "@/lib/ai/models";
 import { providerFetch, type RateLimits } from "@/lib/ai/provider";
 import { loadAssistantCtx, type AssistantCtx } from "@/lib/assistant/context";
+import { serverKeyArg } from "@/lib/ai/server-key";
 import { buildTools } from "@/lib/assistant/tools";
 import { sameOrigin } from "@/lib/billing/server";
 import { createClient } from "@/lib/supabase/server";
@@ -222,6 +223,7 @@ export async function POST(request: NextRequest) {
       p_rl_limit_tokens: limits?.limitTokens ?? null,
       p_rl_remaining_tokens: limits?.remainingTokens ?? null,
       p_requests: Math.min(requests, 20),
+      ...serverKeyArg(),
     });
     if (error) console.error("[assistant] ai_finish", { code: error.code });
   };

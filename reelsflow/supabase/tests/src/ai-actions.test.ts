@@ -1,7 +1,8 @@
 // Zellon Assistant (migration 37): ações preparadas pela IA só executam com confirmação vinculada do próprio usuário.
-import { afterAll, describe, expect, it } from "vitest";
-import { DENIED, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, uniqueEmail } from "./helpers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DENIED, KEY, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, seedServerKey, uniqueEmail } from "./helpers";
 
+beforeAll(seedServerKey);
 afterAll(async () => {
   await pool.end();
 });
@@ -147,14 +148,14 @@ describe("Assistente — visibilidade, auditoria e registro de uso", () => {
 
   it("ai_begin aceita a função 'agent' do assistente; limpeza geral só para service_role", async () => {
     const s = await scenario();
-    const r = await asUser(s.editor, async (db) => (await db.query("select public.ai_begin($1, 'agent', 'fast', 100) as r", [s.ws])).rows[0].r, { commit: true });
+    const r = await asUser(s.editor, async (db) => (await db.query(`select public.ai_begin($1, 'agent', 'fast', 100, ${KEY}) as r`, [s.ws])).rows[0].r, { commit: true });
     expect(r.ok).toBe(true);
     // Leitor pode consultar pelo assistente ('agent'), mas não usar as demais funções de IA.
-    const rv = await asUser(s.viewer, async (db) => (await db.query("select public.ai_begin($1, 'agent', 'fast', 100) as r", [s.ws])).rows[0].r, { commit: true });
+    const rv = await asUser(s.viewer, async (db) => (await db.query(`select public.ai_begin($1, 'agent', 'fast', 100, ${KEY}) as r`, [s.ws])).rows[0].r, { commit: true });
     expect(rv.ok).toBe(true);
-    const rc = await asUser(s.viewer, async (db) => (await db.query("select public.ai_begin($1, 'caption', 'fast', 100) as r", [s.ws])).rows[0].r);
+    const rc = await asUser(s.viewer, async (db) => (await db.query(`select public.ai_begin($1, 'caption', 'fast', 100, ${KEY}) as r`, [s.ws])).rows[0].r);
     expect(rc).toMatchObject({ ok: false, reason: "forbidden" });
-    const ro = await asUser(s.outsider, async (db) => (await db.query("select public.ai_begin($1, 'agent', 'fast', 100) as r", [s.ws])).rows[0].r);
+    const ro = await asUser(s.outsider, async (db) => (await db.query(`select public.ai_begin($1, 'agent', 'fast', 100, ${KEY}) as r`, [s.ws])).rows[0].r);
     expect(ro).toMatchObject({ ok: false, reason: "forbidden" });
     await expectPgError(asUser(s.editor, (db) => db.query("select app.ai_purge()")), DENIED);
     await pool.query("delete from public.ai_requests");

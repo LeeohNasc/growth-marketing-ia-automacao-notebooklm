@@ -1,7 +1,8 @@
 // Transcrição (migration 43): permissões, isolamento, cache, cotas em segundos, orçamento único e exclusão.
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { DENIED, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, uniqueEmail } from "./helpers";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { DENIED, KEY, addMember, asUser, createUser, createWorkspaceAs, expectPgError, pool, seedServerKey, uniqueEmail } from "./helpers";
 
+beforeAll(seedServerKey);
 afterAll(async () => {
   await pool.end();
 });
@@ -9,24 +10,11 @@ afterAll(async () => {
 type R = { ok: boolean; cached?: boolean; job_id?: string; token?: string; reason?: string; transcript_id?: string | null; billed_seconds?: number; est_cost_micros?: number };
 
 const begin = (uid: string | null, ws: string, media: string, lang = "pt", secs = 30): Promise<R> =>
-  asUser(uid, async (db) => (await db.query("select public.transcribe_begin($1, $2, $3, $4) as r", [ws, media, lang, secs])).rows[0].r, { commit: true });
+  asUser(uid, async (db) => (await db.query(`select public.transcribe_begin($1, $2, $3, $4, ${KEY}) as r`, [ws, media, lang, secs])).rows[0].r, { commit: true });
 const SEG = JSON.stringify([{ s: 0, e: 2.5, t: "Olá" }, { s: 2.5, e: 5, t: "mundo" }]);
-// transcribe_finish só roda como service_role (a rota do servidor), informando o usuário autenticado.
-async function finish(uid: string, job: string, token: string, status = "ok", segs: string | null = SEG): Promise<R> {
-  const c = await pool.connect();
-  try {
-    await c.query("begin");
-    await c.query("set local role service_role");
-    const r = (await c.query("select public.transcribe_finish($1, $2, $3, $4, $5::jsonb, 5000, 800, null) as r", [job, uid, token, status, segs])).rows[0].r;
-    await c.query("commit");
-    return r;
-  } catch (e) {
-    await c.query("rollback");
-    throw e;
-  } finally {
-    c.release();
-  }
-}
+// transcribe_finish (migration 44): sessão do próprio usuário + chave do servidor; o dono do job é auth.uid().
+const finish = (uid: string, job: string, token: string, status = "ok", segs: string | null = SEG): Promise<R> =>
+  asUser(uid, async (db) => (await db.query(`select public.transcribe_finish($1, $2, $3, $4::jsonb, 5000, 800, null, ${KEY}) as r`, [job, token, status, segs])).rows[0].r, { commit: true });
 
 async function settings(patch: Record<string, number | boolean | null>) {
   const cols = Object.keys(patch);
@@ -75,7 +63,7 @@ describe("Transcrição — permissões e isolamento", () => {
 
   it("anon não executa; viewer e quem é de fora recebem forbidden; mídia de outro workspace é indisponível", async () => {
     const s = await scenario();
-    await expectPgError(asUser(null, (db) => db.query("select public.transcribe_begin($1, $2, 'pt', 10)", [s.ws, s.m])), DENIED);
+    await expectPgError(asUser(null, (db) => db.query(`select public.transcribe_begin($1, $2, 'pt', 10, ${KEY})`, [s.ws, s.m])), DENIED);
     expect(await begin(s.viewer, s.ws, s.m)).toMatchObject({ ok: false, reason: "forbidden" });
     expect(await begin(s.outsider, s.ws, s.m)).toMatchObject({ ok: false, reason: "forbidden" });
     expect(await begin(s.editor, s.ws, s.mOther)).toMatchObject({ ok: false, reason: "media_unavailable" });
@@ -131,20 +119,35 @@ describe("Transcrição — permissões e isolamento", () => {
     expect(await finish(s.editor, r.job_id!, r.token!)).toMatchObject({ ok: false, reason: "invalid_job" });
   });
 
-  it("usuário não grava no cache chamando a RPC: fechamento é exclusivo do service_role", async () => {
+  it("usuário não grava no cache chamando a RPC: fechamento exige a chave do servidor e o dono do job (migration 44)", async () => {
     const s = await scenario();
     const r = await begin(s.editor, s.ws, s.m);
-    const call = (role: string | null) =>
-      asUser(role, (db) => db.query("select public.transcribe_finish($1, $2, $3, 'ok', $4::jsonb, 5000, 800, null)", [r.job_id, s.editor, r.token, SEG]));
-    await expectPgError(call(s.editor), DENIED);
-    await expectPgError(call(null), DENIED);
+    // sem a chave (o que um usuário tem pela API REST): recusado
+    await expectPgError(
+      asUser(s.editor, (db) => db.query("select public.transcribe_finish($1, $2, 'ok', $3::jsonb, 5000, 800, null)", [r.job_id, r.token, SEG])),
+      DENIED,
+    );
+    await expectPgError(
+      asUser(s.editor, (db) => db.query("select public.transcribe_finish($1, $2, 'ok', $3::jsonb, 5000, 800, null, p_server_key => 'chave-errada-chave-errada-chave-errada')", [r.job_id, r.token, SEG])),
+      DENIED,
+    );
+    await expectPgError(asUser(null, (db) => db.query(`select public.transcribe_finish($1, $2, 'ok', $3::jsonb, 5000, 800, null, ${KEY})`, [r.job_id, r.token, SEG])), DENIED);
+    // com a chave, mas outro membro tentando fechar o job do editor: o dono é auth.uid(), não um parâmetro
+    expect((await finish(s.owner, r.job_id!, r.token!)).ok).toBe(false);
     expect(Number((await pool.query("select count(*) from public.studio_transcripts")).rows[0].count)).toBe(0);
     const priv = await pool.query(
-      `select r.rolname, has_function_privilege(r.rolname, p.oid, 'execute') as can
-         from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
-        where p.proname in ('transcribe_begin', 'transcribe_finish', 'transcribe_usage') order by p.proname, r.rolname`,
+      `select n.nspname, p.proname, r.rolname, has_function_privilege(r.rolname, p.oid, 'execute') as can
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        where p.proname in ('transcribe_begin', 'transcribe_finish') order by 1, 2, 3`,
     );
-    expect(priv.rows.map((x) => x.can)).toEqual([false, true, true, false, false, true, false, true, true]);
+    // app.* (lógica interna): ninguém executa direto; public.* (wrappers com chave): só authenticated
+    expect(priv.rows.map((x) => `${x.nspname}.${x.proname}:${x.rolname}=${x.can}`)).toEqual([
+      "app.transcribe_begin:anon=false", "app.transcribe_begin:authenticated=false", "app.transcribe_begin:service_role=false",
+      "app.transcribe_finish:anon=false", "app.transcribe_finish:authenticated=false", "app.transcribe_finish:service_role=false",
+      "public.transcribe_begin:anon=false", "public.transcribe_begin:authenticated=true", "public.transcribe_begin:service_role=false",
+      "public.transcribe_finish:anon=false", "public.transcribe_finish:authenticated=true", "public.transcribe_finish:service_role=false",
+    ]);
   });
 });
 
