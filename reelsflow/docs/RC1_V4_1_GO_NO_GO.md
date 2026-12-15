@@ -1,6 +1,8 @@
 # RC1 V4.1 — GO/NO-GO
 
-**Decisão: NO-GO para beta controlada no estado atual de homologação. GO condicionado** aos itens da seção "Para virar GO".
+**Atualização 15/12 (após a Migration 44 em homolog): GO para iniciar o beta controlado com as 5 contas descartáveis, sem cobrança.** Ainda **não** liberado para pessoas reais — ver "Antes de pessoas reais". Evidências: `RC1_V4_1_M44_HOMOLOG.md`.
+
+Decisão anterior (mantida para histórico): NO-GO até a correção chegar a homolog.
 
 ## Critérios mínimos
 
@@ -26,3 +28,18 @@ Não declaro GO com base em testes unitários: o bloqueio principal é uma falha
 5. Decidir: beta **sem** cobrança (Stripe permanece BLOCKED e registrado) ou configurar Test Mode.
 
 Produção continua **fora de escopo** até haver leitura autorizada do estado das migrations de produção.
+
+## Atualização após a Migration 44
+
+| Critério | Estado |
+|---|---|
+| Vulnerabilidade Alta (DoS de IA / teto de transcrição) | ✅ corrigida em homolog; abuso 10/10 recusado |
+| Personificação com a chave | ✅ impossível (dono = `auth.uid()` + token) |
+| Contas de beta | ✅ prontas (5), papéis e isolamento verificados |
+| Regressão | ✅ |
+
+### Antes de pessoas reais
+1. Executar o roteiro completo de `RC1_V4_1_BETA5.md` com as 5 contas (upload, celular, agendamento simulado, exclusão da conta 5).
+2. Ligar a proteção contra senhas vazadas no Auth (configuração de painel — aprovação).
+3. 1 chamada real de IA autorizada para confirmar a geração ponta a ponta.
+4. Cobrança: beta sem Stripe, ou configurar Test Mode.
