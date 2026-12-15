@@ -1,4 +1,3 @@
--- STATUS 15/12/2026: NÃO APLICADA em nenhum ambiente remoto (só Postgres local). Aplicar em homolog exige aprovação.
 -- 44. Chave do servidor para as funções que reservam e fecham chamadas pagas (IA e transcrição).
 --
 -- PROBLEMA (auditoria RC1 V4.1): ai_begin/ai_finish (36–40) e transcribe_begin (43) eram executáveis por qualquer
@@ -27,14 +26,14 @@ create table app.server_keys (
   rotated_at timestamptz not null default now()
 );
 alter table app.server_keys enable row level security;
-revoke all on app.server_keys from public, anon, authenticated;
+revoke all on app.server_keys from public, anon, authenticated, service_role;
 
 create function app.server_key_ok(p_key text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select p_key is not null and char_length(p_key) between 32 and 200 and exists (
     select 1 from app.server_keys where name = 'ai' and key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex'));
 $$;
-revoke all on function app.server_key_ok(text) from public, anon, authenticated;
+revoke all on function app.server_key_ok(text) from public, anon, authenticated, service_role;
 
 -- corpos atuais → schema interno (mantêm search_path = '' e as referências qualificadas)
 alter function public.ai_begin(uuid, text, text, bigint, int, int) set schema app;
