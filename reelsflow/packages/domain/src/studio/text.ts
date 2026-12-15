@@ -65,16 +65,28 @@ const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3F
 const CONTROL = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029]/g;
 
 /** Limpa o texto: sem emoji, sem controles, quebras normalizadas, no máximo 6 linhas e 300 caracteres. */
+const MARK = String.fromCharCode(1);
+const MARK_RUN = new RegExp(`( *)${MARK}[${MARK} ]*`, "g");
+
 export function sanitizeText(raw: string): { text: string; removedEmoji: boolean } {
   const s = raw.replace(/\r\n?/g, "\n");
-  const noEmoji = s.replace(EMOJI, "");
+  // Emoji removido: a sequência (com os espaços em volta) vira UM espaço entre palavras; nada no fim da linha
+  // ou antes de pontuação ("Oi 👋 time 🔥!" → "Oi time!").
+  const marked = s.replace(EMOJI, MARK);
+  const noEmoji = marked.replace(MARK_RUN, (m: string, _lead: string, at: number, all: string) => {
+    const next = all[at + m.length];
+    const prev = at > 0 ? all[at - 1] : undefined;
+    const spaced = m.includes(" ");
+    if (!spaced || next === undefined || next === "\n" || /[.,;:!?)]/.test(next) || prev === undefined || prev === "\n") return "";
+    return " ";
+  });
   const text = noEmoji
     .replace(CONTROL, "")
     .split("\n")
     .slice(0, MAX_TEXT_LINES)
     .join("\n")
     .slice(0, MAX_TEXT_CHARS);
-  return { text, removedEmoji: noEmoji !== s };
+  return { text, removedEmoji: marked !== s };
 }
 
 function weightFor(font: StudioFontId, w: unknown): number {

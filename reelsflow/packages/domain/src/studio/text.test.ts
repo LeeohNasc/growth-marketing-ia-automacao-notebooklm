@@ -8,7 +8,10 @@ const base = (p: Partial<StudioText> = {}) => normalizeText({ id: "t1", text: "O
 
 describe("textos — limpeza e normalização", () => {
   it("remove emoji (inclusive compostos e bandeiras) e controles; limita linhas e caracteres", () => {
-    expect(sanitizeText("Oi 👋🏽 time 👨‍👩‍👧 🇧🇷!")).toEqual({ text: "Oi  time  !", removedEmoji: true });
+    expect(sanitizeText("Oi 👋🏽 time 👨‍👩‍👧 🇧🇷!")).toEqual({ text: "Oi time!", removedEmoji: true });
+    expect(sanitizeText("OFERTA 🔥 AÇÃO").text).toBe("OFERTA AÇÃO");
+    expect(sanitizeText("🔥 início\nfim 🔥").text).toBe("início\nfim");
+    expect(sanitizeText("colado🔥junto").text).toBe("coladojunto");
     expect(sanitizeText("a\u0007b\r\nc").text).toBe("ab\nc");
     expect(sanitizeText("1\n2\n3\n4\n5\n6\n7\n8").text).toBe("1\n2\n3\n4\n5\n6");
     expect(sanitizeText("x".repeat(400)).text).toHaveLength(300);
@@ -88,7 +91,7 @@ describe("textos — no projeto", () => {
     let cfg = addText(EMPTY_STUDIO, makeText("a", 0, 10));
     expect(cfg.texts).toHaveLength(1);
     cfg = updateText(cfg, "a", { text: "Novo 🎉", startS: 5 });
-    expect(cfg.texts![0]).toMatchObject({ text: "Novo ", startS: 5, endS: 8 }); // mover início mantém a duração
+    expect(cfg.texts![0]).toMatchObject({ text: "Novo", startS: 5, endS: 8 }); // mover início mantém a duração
     expect(updateText(cfg, "a", { text: "🎉" })).toBe(cfg); // ficaria vazio: recusado
     cfg = duplicateText(cfg, "a", "b");
     cfg = moveTextLayer(cfg, "b", -1);
