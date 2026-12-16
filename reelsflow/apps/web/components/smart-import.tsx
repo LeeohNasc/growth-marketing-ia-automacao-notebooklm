@@ -162,7 +162,9 @@ export function SmartImport({
   };
   const reset = () => changeUrl("");
 
-  const pct = row?.bytes_total ? Math.min(100, Math.round((row.bytes_done / row.bytes_total) * 100)) : null;
+  // o Google Drive não envia o tamanho no download: usa o tamanho medido na prévia
+  const total = row?.bytes_total ?? (inspect && inspect.source !== "youtube" && inspect.ok ? inspect.size : null);
+  const pct = row && total ? Math.min(100, Math.round((row.bytes_done / total) * 100)) : null;
 
   return (
     <div className="grid gap-2" data-testid="smart-import">
