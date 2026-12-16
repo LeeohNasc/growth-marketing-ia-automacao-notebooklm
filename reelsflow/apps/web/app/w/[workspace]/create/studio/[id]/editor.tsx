@@ -31,6 +31,7 @@ import {
   Upload,
   ZoomIn,
   ZoomOut,
+  PictureInPicture2,
 } from "lucide-react";
 import {
   COLOR_ADJUST_KEYS,
@@ -70,6 +71,12 @@ import {
   splitAt,
   startHistory,
   studioMediaIds,
+  addOverlay,
+  overlayGainAt,
+  frameLayout,
+  overlayAt,
+  removeOverlay,
+  updateOverlay,
   totalDuration,
   trimClip,
   undoHistory,
@@ -114,6 +121,7 @@ import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../../library/actions";
 import { WatermarkPanel, type LibraryImage } from "./watermark-panel";
+import { OverlayPanel } from "./overlay-panel";
 import { drawWatermark, loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
 import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio/text-draw";
@@ -317,6 +325,11 @@ export function StudioEditor(props: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoEls = useRef<Record<string, HTMLVideoElement | null>>({});
   const musicEl = useRef<HTMLVideoElement | null>(null);
+  // 2ª trilha: elementos próprios (a mesma mídia pode estar nas duas trilhas, em tempos diferentes)
+  const ovEls = useRef<Record<string, HTMLVideoElement | null>>({});
+  const [selectedOverlay, setSelectedOverlay] = useState<string | null>(null);
+  const selectedOverlayRef = useRef<string | null>(null);
+  selectedOverlayRef.current = selectedOverlay;
   const lastFrame = useRef<Record<string, HTMLCanvasElement>>({});
   const abortRef = useRef<AbortController | null>(null);
   const lastGroup = useRef<{ g: string; at: number } | null>(null);
@@ -574,6 +587,20 @@ export function StudioEditor(props: Props) {
     setSelected(clip.id);
   }
 
+  /** Coloca o vídeo na 2ª trilha a partir do cursor (no primeiro espaço livre), como PiP. */
+  async function overlayFromLibrary(mediaId: string) {
+    const info = await ensureSource(mediaId);
+    if (!info) return;
+    const id = newId();
+    const next = addOverlay(cfgRef.current, { id, mediaId, sourceDurationS: info.durationS, atS: tRef.current });
+    if (!next) {
+      setLoadError((x) => ({ ...x, [mediaId]: "Sem espaço livre na 2ª trilha a partir do cursor. Mova o cursor ou encurte outra sobreposição." }));
+      return;
+    }
+    apply(() => next);
+    setSelectedOverlay(id);
+  }
+
   async function chooseMusic(mediaId: string | null) {
     if (!mediaId) return apply((c) => ({ ...c, music: null }));
     const info = await ensureSource(mediaId);
@@ -682,13 +709,33 @@ export function StudioEditor(props: Props) {
       cache.getContext("2d")!.drawImage(v, 0, 0);
     }
     const frame = lastFrame.current[id];
+    // 2ª trilha ativa neste instante: quadro do elemento próprio + geometria (a mesma do arquivo final)
+    const ovNow = overlayAt(conf, tRef.current);
+    let ovFrame: HTMLCanvasElement | null = null;
+    if (ovNow) {
+      const key = `ov:${ovNow.overlay.mediaId}`;
+      const ve = ovEls.current[ovNow.overlay.mediaId];
+      if (ve && ve.readyState >= 2 && !ve.seeking && ve.videoWidth) {
+        let cache = lastFrame.current[key];
+        if (!cache || cache.width !== ve.videoWidth || cache.height !== ve.videoHeight) {
+          cache = document.createElement("canvas");
+          cache.width = ve.videoWidth;
+          cache.height = ve.videoHeight;
+          lastFrame.current[key] = cache;
+        }
+        cache.getContext("2d")!.drawImage(ve, 0, 0);
+      }
+      ovFrame = lastFrame.current[key] ?? null;
+    }
+    const lay = frameLayout(ovNow?.overlay ?? null, OUT.width, OUT.height, ovFrame ? ovFrame.width / ovFrame.height : 16 / 9);
+    const M = lay.main;
     if (frame) {
-      const crop = coverCrop({ width: frame.width, height: frame.height }, { w: OUT.width, h: OUT.height }, loc.clip);
+      const crop = coverCrop({ width: frame.width, height: frame.height }, { w: M.w, h: M.h }, loc.clip);
       const key = colorKey(loc.clip.color);
       if (!lutCache.current.has(key)) lutCache.current.set(key, buildColorLut(loc.clip.color));
       const lut = lutCache.current.get(key)!;
       if (!lut) {
-        ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, OUT.width, OUT.height);
+        ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, M.x, M.y, M.w, M.h);
       } else {
         // Mesma tabela do arquivo final, aplicada nos pixels. Reproduzindo: quadro de até 540 px de largura
         // (mantém a fluidez); pausado: no tamanho do buffer.
@@ -701,7 +748,10 @@ export function StudioEditor(props: Props) {
         }
         const wctx = work.getContext("2d", { willReadFrequently: true })!;
         wctx.imageSmoothingQuality = "high";
-        wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, ww, wh);
+        const sk = ww / OUT.width;
+        wctx.fillStyle = "#000";
+        wctx.fillRect(0, 0, ww, wh);
+        wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, M.x * sk, M.y * sk, M.w * sk, M.h * sk);
         const img = wctx.getImageData(0, 0, ww, wh);
         applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww);
         wctx.putImageData(img, 0, 0);
@@ -724,6 +774,25 @@ export function StudioEditor(props: Props) {
       ctx.font = "600 44px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", OUT.width / 2, OUT.height / 2);
+    }
+    // 2ª trilha: depois da cor do clipe principal, antes da marca d'água, dos textos e da legenda (como no arquivo)
+    if (ovNow && lay.overlay) {
+      const R = lay.overlay;
+      if (ovFrame) {
+        const oc = coverCrop({ width: ovFrame.width, height: ovFrame.height }, { w: R.w, h: R.h }, ovNow.overlay);
+        ctx.drawImage(ovFrame, oc.x, oc.y, oc.w, oc.h, R.x, R.y, R.w, R.h);
+      } else {
+        ctx.fillStyle = "#1f1f29";
+        ctx.fillRect(R.x, R.y, R.w, R.h);
+      }
+      if (ovNow.overlay.id === selectedOverlayRef.current && !playingRef.current) {
+        ctx.save();
+        ctx.setLineDash([12, 8]);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "rgba(167,139,250,0.95)";
+        ctx.strokeRect(R.x + 2, R.y + 2, R.w - 4, R.h - 4);
+        ctx.restore();
+      }
     }
   }, [loading, loadError]);
   /** Quadro + textos (mesma função de desenho da exportação) + contorno do texto selecionado (só na prévia). */
@@ -774,6 +843,9 @@ export function StudioEditor(props: Props) {
       const m = musicEl.current;
       const ms = musicSourceTime(conf, tt);
       if (m && ms !== null) m.currentTime = ms;
+      const on = overlayAt(conf, tt);
+      const ve = on ? ovEls.current[on.overlay.mediaId] : null;
+      if (on && ve && Math.abs(ve.currentTime - on.sourceS) > 0.01) ve.currentTime = on.sourceS;
       draw();
     },
     [draw],
@@ -784,7 +856,7 @@ export function StudioEditor(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg, sources]);
   useEffect(() => {
-    const els = Object.values(videoEls.current).filter(Boolean) as HTMLVideoElement[];
+    const els = [...Object.values(videoEls.current), ...Object.values(ovEls.current)].filter(Boolean) as HTMLVideoElement[];
     els.forEach((v) => (v.addEventListener("seeked", draw), v.addEventListener("loadeddata", draw)));
     draw();
     return () => els.forEach((v) => (v.removeEventListener("seeked", draw), v.removeEventListener("loadeddata", draw)));
@@ -840,8 +912,10 @@ export function StudioEditor(props: Props) {
     const t0 = performance.now() - tRef.current * 1000;
     let raf = 0;
     let active: string | null = null;
+    let ovActive: string | null = null;
     const stopAll = () => {
       Object.values(videoEls.current).forEach((v) => v?.pause());
+      Object.values(ovEls.current).forEach((v) => v?.pause());
       musicEl.current?.pause();
     };
     const tick = () => {
@@ -885,6 +959,25 @@ export function StudioEditor(props: Props) {
           else m.volume = Math.min(1, musicGainAt(conf, tt) * mixMaster(conf.audio));
           if (Math.abs(m.currentTime - ms) > 0.3) m.currentTime = ms;
           if (m.paused) void m.play().catch(() => undefined);
+        }
+      }
+      // 2ª trilha: elemento próprio, ressincronizado como o principal; ganho = volume × rampa (mesma função do arquivo)
+      const on = overlayAt(conf, tt);
+      const oid = on && tt < end ? on.overlay.mediaId : null;
+      if (ovActive && ovActive !== oid) ovEls.current[ovActive]?.pause();
+      ovActive = oid;
+      if (on && oid) {
+        const ve = ovEls.current[oid];
+        if (ve) {
+          const og = overlayGainAt(on.overlay, on.localS);
+          const g = gainFor(ve);
+          if (g) g.gain.value = og;
+          else {
+            ve.muted = og === 0;
+            ve.volume = Math.min(1, og * mixMaster(conf.audio));
+          }
+          if (Math.abs(ve.currentTime - on.sourceS) > 0.3) ve.currentTime = on.sourceS;
+          if (ve.paused) void ve.play().catch(() => undefined);
         }
       }
       // volume geral: depois da soma de clipes e música, como no arquivo final
@@ -1478,11 +1571,46 @@ export function StudioEditor(props: Props) {
                       <Button type="button" size="icon" variant="outline" className="size-8" onClick={() => void addFromLibrary(m.id)} disabled={!edit || Boolean(loading[m.id])} aria-label={`Adicionar ${m.name} à linha do tempo`}>
                         {loading[m.id] ? <Loader2 className="animate-spin" /> : <Plus />}
                       </Button>
+                      {m.kind !== "audio" && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          className="size-8"
+                          onClick={() => void overlayFromLibrary(m.id)}
+                          disabled={!edit || Boolean(loading[m.id]) || cfg.clips.length === 0}
+                          aria-label={`Sobrepor ${m.name} (2ª trilha, a partir do cursor)`}
+                          title="Sobrepor (PiP / tela dividida)"
+                          data-testid="overlay-add"
+                        >
+                          <PictureInPicture2 />
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
               <p className="text-[11px] text-muted-foreground">Use só vídeos seus ou que você tem autorização para usar.</p>
+              <OverlayPanel
+                overlays={cfg.overlays ?? []}
+                selectedId={selectedOverlay}
+                names={names}
+                edit={edit}
+                total={total}
+                onSelect={(id) => {
+                  setSelectedOverlay(id);
+                  const o = cfgRef.current.overlays?.find((x) => x.id === id);
+                  if (o && (tRef.current < o.startAtS || tRef.current >= o.startAtS + (o.outS - o.inS))) {
+                    setPlaying(false);
+                    seek(o.startAtS);
+                  }
+                }}
+                onUpdate={(id, patch, group) => apply((c) => updateOverlay(c, id, patch), group)}
+                onRemove={(id) => {
+                  apply((c) => removeOverlay(c, id));
+                  if (selectedOverlay === id) setSelectedOverlay(null);
+                }}
+              />
             </>
           ) : (
             <>
@@ -1622,6 +1750,22 @@ export function StudioEditor(props: Props) {
               tabIndex={-1}
             />
           ))}
+          {[...new Set((cfg.overlays ?? []).map((o) => o.mediaId))]
+            .filter((id) => sources[id])
+            .map((id) => (
+              <video
+                key={`ov-${id}`}
+                ref={(el) => {
+                  ovEls.current[id] = el;
+                }}
+                src={sources[id]!.url}
+                playsInline
+                preload="auto"
+                className="pointer-events-none fixed left-0 top-0 size-px opacity-0"
+                aria-hidden
+                tabIndex={-1}
+              />
+            ))}
           {music && sources[music.mediaId] && <video ref={musicEl} src={sources[music.mediaId]!.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" aria-hidden tabIndex={-1} />}
           {/* Controles: em 3 colunas quando a prévia é larga; empilhados quando a coluna central é estreita. */}
           <div className="flex w-full flex-wrap items-center justify-center gap-1.5 @md:grid @md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
@@ -2017,6 +2161,13 @@ export function StudioEditor(props: Props) {
             if (!libOpen) toggleLib(true);
           }}
           onMoveText={(id, startS) => apply((c) => updateText(c, id, { startS }), `text-time-${id}`)}
+          selectedOverlay={selectedOverlay}
+          onSelectOverlay={(id) => {
+            setSelectedOverlay(id);
+            setTool("media");
+            if (!libOpen) toggleLib(true);
+          }}
+          onMoveOverlay={(id, startAtS) => apply((c) => updateOverlay(c, id, { startAtS }), `ov-time-${id}`)}
         />
       </section>
     </div>

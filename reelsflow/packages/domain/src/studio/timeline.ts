@@ -45,6 +45,8 @@ export function setStudioFormat(cfg: StudioConfig, format: StudioFormat): Studio
   return format === "9:16" ? rest : { ...rest, format };
 }
 /** Clipe mais curto permitido (s) — evita pedaços invisíveis ao cortar/dividir. */
+import { normalizeOverlays, overlayDuration, type StudioOverlay } from "./overlay";
+
 export const MIN_CLIP_S = 0.2;
 export const MAX_CLIPS = 60;
 export const MAX_TOTAL_S = 900;
@@ -126,6 +128,8 @@ export type StudioConfig = {
   format?: StudioFormat;
   /** Marca d'água: imagem da Biblioteca num canto, o vídeo todo (ausente = sem marca). */
   watermark?: StudioWatermark;
+  /** 2ª trilha de vídeo (PiP / tela dividida), em tempo absoluto; ausente = sem sobreposição. */
+  overlays?: StudioOverlay[];
 };
 
 export const WATERMARK_POSITIONS = ["tl", "tr", "bl", "br"] as const;
@@ -446,6 +450,19 @@ export function validateStudio(cfg: StudioConfig, sources: Record<string, Studio
     }
     if (c.outS > s.durationS + 0.05) out.push({ code: `range_${c.id}`, message: `O corte do clipe ${i + 1} passa do fim do vídeo.`, blocking: true });
   });
+  (cfg.overlays ?? []).forEach((o, i) => {
+    const s = sources[o.mediaId];
+    if (!s) {
+      if (!seen.has(o.mediaId)) out.push({ code: `missing_${o.mediaId}`, message: `O vídeo da sobreposição ${i + 1} não está mais disponível na Biblioteca.`, blocking: true });
+      seen.add(o.mediaId);
+    } else if (!(s.width > 0 && s.height > 0)) {
+      out.push({ code: `overlay_not_video_${o.id}`, message: `A sobreposição ${i + 1} aponta para um arquivo sem imagem.`, blocking: true });
+    } else if (o.outS > s.durationS + 0.05) {
+      out.push({ code: `overlay_range_${o.id}`, message: `O corte da sobreposição ${i + 1} passa do fim do vídeo.`, blocking: true });
+    } else if (o.startAtS + overlayDuration(o) > total + 0.05) {
+      out.push({ code: `overlay_after_end_${o.id}`, message: `A sobreposição ${i + 1} passa do fim do vídeo e será cortada.`, blocking: false });
+    }
+  });
   if (cfg.music) {
     const s = sources[cfg.music.mediaId];
     if (!s) out.push({ code: "music_missing", message: "A música de fundo não está mais disponível na Biblioteca.", blocking: true });
@@ -509,7 +526,15 @@ export function normalizeStudio(raw: unknown): StudioConfig {
   const texts = normalizeTexts(r.texts);
   const format = (STUDIO_FORMATS as readonly unknown[]).includes(r.format) && r.format !== "9:16" ? (r.format as StudioFormat) : null;
   const watermark = normalizeWatermark(r.watermark);
-  return { ...base, ...(audio ? { audio } : {}), ...(texts.length ? { texts } : {}), ...(format ? { format } : {}), ...(watermark ? { watermark } : {}) };
+  const overlays = normalizeOverlays(r.overlays, totalDuration(base));
+  return {
+    ...base,
+    ...(audio ? { audio } : {}),
+    ...(texts.length ? { texts } : {}),
+    ...(format ? { format } : {}),
+    ...(watermark ? { watermark } : {}),
+    ...(overlays.length ? { overlays } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- marca d'água
@@ -595,7 +620,7 @@ export function moveTextLayer(cfg: StudioConfig, id: string, dir: 1 | -1): Studi
 
 /** IDs de mídia usados pelo projeto (vídeos e música), sem repetição. */
 export function studioMediaIds(cfg: StudioConfig): string[] {
-  return [...new Set([...cfg.clips.map((c) => c.mediaId), ...(cfg.music ? [cfg.music.mediaId] : [])])];
+  return [...new Set([...cfg.clips.map((c) => c.mediaId), ...(cfg.overlays ?? []).map((o) => o.mediaId), ...(cfg.music ? [cfg.music.mediaId] : [])])];
 }
 
 // ---------------------------------------------------------------- desfazer / refazer

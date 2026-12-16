@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
-import { Music, Type, VolumeX } from "lucide-react";
-import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, totalDuration, type StudioConfig } from "@reelsflow/domain";
+import { Music, PictureInPicture2, Type, VolumeX } from "lucide-react";
+import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -25,6 +25,9 @@ export function Timeline({
   selectedText = null,
   onSelectText,
   onMoveText,
+  selectedOverlay = null,
+  onSelectOverlay,
+  onMoveOverlay,
 }: {
   cfg: StudioConfig;
   t: number;
@@ -39,6 +42,9 @@ export function Timeline({
   selectedText?: string | null;
   onSelectText?: (id: string) => void;
   onMoveText?: (id: string, startS: number) => void;
+  selectedOverlay?: string | null;
+  onSelectOverlay?: (id: string) => void;
+  onMoveOverlay?: (id: string, startAtS: number) => void;
 }) {
   const total = totalDuration(cfg);
   const starts = clipStarts(cfg);
@@ -172,6 +178,44 @@ export function Timeline({
             );
           })}
         </ol>
+
+        {/* 2ª trilha de vídeo (PiP / tela dividida): arrastar move no tempo, sem invadir o vizinho */}
+        {(cfg.overlays?.length ?? 0) > 0 && (
+          <ul className="relative h-7" aria-label="2ª trilha de vídeo">
+            {cfg.overlays!.map((o, i) => (
+              <li
+                key={o.id}
+                className={cn(
+                  "absolute inset-y-0 flex cursor-grab items-center gap-1 overflow-hidden rounded-md border px-1.5 text-[11px] active:cursor-grabbing",
+                  selectedOverlay === o.id ? "border-primary bg-primary/30" : "border-chart-4/60 bg-chart-4/20",
+                  o.startAtS >= total && "opacity-50",
+                )}
+                style={{ left: o.startAtS * pxPerS, width: Math.max(overlayDuration(o) * pxPerS, 16) }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onSelectOverlay?.(o.id);
+                  if (!canEdit || !onMoveOverlay) return;
+                  const x0 = e.clientX;
+                  const s0 = o.startAtS;
+                  const el = e.currentTarget as HTMLElement;
+                  el.setPointerCapture(e.pointerId);
+                  const move = (ev: PointerEvent) => onMoveOverlay(o.id, Math.max(0, Math.round((s0 + (ev.clientX - x0) / pxPerS) * 10) / 10));
+                  const up = () => {
+                    el.removeEventListener("pointermove", move);
+                    el.removeEventListener("pointerup", up);
+                  };
+                  el.addEventListener("pointermove", move);
+                  el.addEventListener("pointerup", up);
+                }}
+              >
+                <PictureInPicture2 className="size-3 shrink-0" aria-hidden />
+                <button type="button" className="truncate text-left focus-visible:outline-none" aria-label={`2ª trilha ${i + 1}: ${names[o.mediaId] ?? "vídeo"}`} onClick={() => onSelectOverlay?.(o.id)}>
+                  {names[o.mediaId] ?? "Vídeo"} · {o.layout === "pip" ? "PiP" : "dividida"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {/* textos: uma linha por sobreposição (até 3); arrastar move o texto no tempo mantendo a duração */}
         {(cfg.texts?.length ?? 0) > 0 && (() => {

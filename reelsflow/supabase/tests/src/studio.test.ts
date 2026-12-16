@@ -162,4 +162,26 @@ describe("Studio (vários clipes) — banco", () => {
     await asUser(editor, (db) => db.query("select public.delete_studio_project($1)", [id]), { commit: true });
     expect((await pool.query("select count(*)::int n from public.studio_projects where id = $1", [id])).rows[0].n).toBe(0);
   });
+
+  it("2ª trilha e marca d'água (migration 47): mesmas regras de mídia dos clipes", async () => {
+    const a = await upload(editor, ws);
+    const b = await upload(editor, ws, "video/mp4", "b.mp4");
+    const img = await upload(editor, ws, "image/jpeg", "logo.jpg");
+    const alheio = await upload(outsider, ws2);
+    const id = await newProject(editor, ws, cfg([a]));
+    const ov = (mediaId: string) => ({ id: "o1", mediaId, sourceDurationS: 5, inS: 0, outS: 2, startAtS: 1, layout: "pip" });
+    const withOv = (extra: Record<string, unknown>) => JSON.stringify({ ...JSON.parse(cfg([a])), ...extra });
+    await setConfig(editor, id, withOv({ overlays: [ov(b)], watermark: { mediaId: img, position: "br", size: 0.2, opacity: 0.8 } }));
+    expect((await pool.query("select config->'overlays'->0->>'mediaId' m, config->'watermark'->>'mediaId' w from public.studio_projects where id = $1", [id])).rows[0]).toEqual({ m: b, w: img });
+    await expectPgError(setConfig(editor, id, withOv({ overlays: [ov(alheio)] })), "42501"); // vídeo de outro workspace
+    await expectPgError(setConfig(editor, id, withOv({ overlays: [ov(img)] })), "42501"); // imagem não é vídeo
+    await expectPgError(setConfig(editor, id, withOv({ watermark: { mediaId: b } })), "42501"); // marca precisa ser imagem
+    await expectPgError(setConfig(editor, id, withOv({ overlays: [ov("nao-uuid")] })), "22023");
+    await expectPgError(setConfig(editor, id, withOv({ overlays: Array.from({ length: 21 }, () => ov(b)) })), "22023");
+    await expectPgError(setConfig(editor, id, withOv({ overlays: { x: 1 } })), "22023");
+    expect((await asUser(viewer, (db) => db.query("update public.studio_projects set config = $2::jsonb where id = $1", [id, withOv({})]))).rowCount).toBe(0);
+    // mídia na lixeira deixa de valer como sobreposição
+    await pool.query("update public.media_assets set deleted_at = now() where id = $1", [b]);
+    await expectPgError(setConfig(editor, id, withOv({ overlays: [{ ...ov(b), outS: 3 }] })), "42501");
+  });
 });

@@ -44,6 +44,9 @@ import {
   type StudioConfig,
   captionAt,
   captionsOnTimeline,
+  frameLayout,
+  overlayEnd,
+  overlayGainAt,
   type StudioSourceInfo,
 } from "@reelsflow/domain";
 import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/lib/split/render";
@@ -104,7 +107,8 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const fps = STUDIO_OUTPUT.fps;
 
   // ---------- origens (uma Input por mídia, mesmo se usada em vários clipes)
-  const ids = [...new Set([...cfg.clips.map((c) => c.mediaId), ...(cfg.music ? [cfg.music.mediaId] : [])])];
+  const overlays = cfg.overlays ?? [];
+  const ids = [...new Set([...cfg.clips.map((c) => c.mediaId), ...overlays.map((o) => o.mediaId), ...(cfg.music ? [cfg.music.mediaId] : [])])];
   const info: Record<string, StudioSourceInfo | null> = {};
   const inputs: Record<string, Input> = {};
   for (const id of ids) {
@@ -134,14 +138,18 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const aTracks: Record<string, InputAudioTrack | null> = {};
   for (const id of ids) {
     // a música pode ser um arquivo só de áudio: faixa de vídeo só para as origens dos clipes
-    if (cfg.clips.some((c) => c.mediaId === id)) vTracks[id] = (await inputs[id]!.getPrimaryVideoTrack())!;
+    if (cfg.clips.some((c) => c.mediaId === id) || overlays.some((o) => o.mediaId === id)) vTracks[id] = (await inputs[id]!.getPrimaryVideoTrack())!;
     aTracks[id] = info[id]!.hasAudio ? await inputs[id]!.getPrimaryAudioTrack() : null;
   }
 
   const clipHasAudio = cfg.clips.some((c) => aTracks[c.mediaId] && clipGain(c) > 0);
   const win = musicWindow(cfg);
   const musicTrack = cfg.music && win ? aTracks[cfg.music.mediaId] : null;
-  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0);
+  // 2ª trilha: só o trecho dentro do vídeo final; amostras [início, fim) na linha do tempo
+  const ovAudio = overlays
+    .map((o) => ({ o, from: Math.round(o.startAtS * RATE), to: Math.round(Math.min(overlayEnd(o), total) * RATE), track: aTracks[o.mediaId] }))
+    .filter((x) => x.track && x.to > x.from && !x.o.muted && x.o.volume > 0);
+  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0) || ovAudio.length > 0;
   if (withAudio && !(await canMixAudio())) {
     throw new SplitRenderError("no_aac_encoder", "Este navegador não gera áudio AAC. Use Chrome ou Edge no computador, ou o Safari.");
   }
@@ -165,6 +173,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const musicEnd = win ? Math.round(win.to * RATE) : 0;
   const musicReader = musicTrack && cfg.music ? new PcmReader(musicTrack, cfg.music.inS, cfg.music.outS, false) : null;
 
+  const ovReaders = new Map<string, PcmReader>();
   const master = masterGain(cfg.audio);
   const pushAudio = async (target: number) => {
     if (!audio) return;
@@ -210,6 +219,20 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
           }
         }
       }
+      // 2ª trilha (PiP / tela dividida): soma o áudio do trecho ativo × volume × rampa
+      for (const x of ovAudio) {
+        const from = Math.max(audioDone, x.from);
+        const to = Math.min(audioDone + n, x.to);
+        if (to <= from) continue;
+        let rd = ovReaders.get(x.o.id);
+        if (!rd) ovReaders.set(x.o.id, (rd = new PcmReader(x.track!, x.o.inS, x.o.outS, false)));
+        const [a, b] = await rd.read(to - from);
+        for (let j = 0; j < to - from; j++) {
+          const g = overlayGainAt(x.o, (from - x.from + j) / RATE);
+          l[from - audioDone + j]! += a[j]! * g;
+          r[from - audioDone + j]! += b[j]! * g;
+        }
+      }
       for (let j = 0; j < n; j++) {
         l[j] = Math.max(-1, Math.min(1, l[j]! * master));
         r[j] = Math.max(-1, Math.min(1, r[j]! * master));
@@ -248,6 +271,26 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       return idx;
     };
     let cur: { index: number; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
+    // 2ª trilha: um iterador por clipe da sobreposição (quadros [primeiro, último] dentro do vídeo final)
+    const ovFrames = overlays.map((o) => ({ o, first: Math.ceil(o.startAtS * fps - 1e-6), last: Math.min(frames, Math.ceil(overlayEnd(o) * fps - 1e-6)) - 1 }));
+    let ovCur: { id: string; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
+    const overlayFrame = async (i: number) => {
+      const x = ovFrames.find((f) => i >= f.first && i <= f.last);
+      if (!x) {
+        if (ovCur) await ovCur.iter.return(undefined);
+        ovCur = null;
+        return null;
+      }
+      if (!ovCur || ovCur.id !== x.o.id) {
+        await ovCur?.iter.return(undefined);
+        const stamps = (function* () {
+          for (let f = i; f <= x.last; f++) yield Math.min(x.o.outS - 1e-3, x.o.inS + Math.max(0, f / fps - x.o.startAtS));
+        })();
+        ovCur = { id: x.o.id, iter: new VideoSampleSink(vTracks[x.o.mediaId]!).samplesAtTimestamps(stamps) };
+      }
+      const r = await ovCur.iter.next();
+      return r.done ? null : r.value ? { o: x.o, sample: r.value } : null;
+    };
 
     for (let i = 0; i < frames; i++) {
       if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Exportação cancelada.");
@@ -270,20 +313,34 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       ctx.fillRect(0, 0, W, H);
       const r = await cur.iter.next();
       const sample = r.done ? null : r.value;
+      const ov = await overlayFrame(i);
+      const ovSrc = ov ? info[ov.o.mediaId]! : null;
+      const lay = frameLayout(ov?.o ?? null, W, H, ovSrc ? ovSrc.width / ovSrc.height : 1);
       if (sample) {
         const src = info[c.mediaId]!;
-        const crop = coverCrop({ width: src.width, height: src.height }, { w: W, h: H }, c);
-        sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H);
+        const m = lay.main;
+        const crop = coverCrop({ width: src.width, height: src.height }, { w: m.w, h: m.h }, c);
+        sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, m.x, m.y, m.w, m.h);
         sample.close();
       }
+      // a sobreposição entra DEPOIS da cor do clipe principal (não recebe o filtro dele) e antes de marca/textos/legenda
+      const drawOverlay = () => {
+        if (!ov || !lay.overlay || !ovSrc) return false;
+        const R = lay.overlay;
+        const crop = coverCrop({ width: ovSrc.width, height: ovSrc.height }, { w: R.w, h: R.h }, ov.o);
+        ov.sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, R.x, R.y, R.w, R.h);
+        return true;
+      };
       const lut = sample ? lutFor(c) : null;
       // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
       const hasText =
+        Boolean(ov) ||
         wmOn || Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
       // marca d'água, textos e, por cima, a legenda (M5)
       const overlays = () => {
-        const w = wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H) : false;
+        const o = drawOverlay();
+        const w = (wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H) : false) || o;
         const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0 || w;
         const b = capStyle ? drawCaptions(ctx, capCues, capStyle, i / fps, W, H) : false;
         return a || b;
@@ -317,10 +374,12 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       });
       await video.add(frame, i % (fps * 2) === 0 ? { keyFrame: true } : undefined);
       frame.close();
+      ov?.sample.close();
       await pushAudio(Math.min(totalAudio, Math.round(((i + 1) / fps + 1) * RATE)));
       opts.onProgress?.((i + 1) / frames);
     }
     await cur?.iter.return(undefined);
+    await (ovCur as { iter: AsyncGenerator<unknown> } | null)?.iter.return(undefined);
     await pushAudio(totalAudio);
     video.close();
     audio?.close();
