@@ -2,15 +2,15 @@
 
 Data: 16/12/2026 · Branch `claude/zellon-redesign` (PR #35, rascunho) · Homologação: https://criaflow-demo.vercel.app (Supabase `oejdfucnvrsusdbjkfmm`)
 
-Escopo de autorização respeitado: nenhuma alteração em produção, nenhum merge, nenhuma migration remota nova, Groq real **desligada** (0 chamadas pagas), nenhuma cobrança, nenhuma publicação em rede social. Dados usados: contas descartáveis `beta1…beta5-15122226@exemplo.test`.
+Atualização 16/12 (autorização condicional): migration 45 aplicada **só na homologação**; Groq Whisper e análise de cortes por IA **ligadas só na homologação**. Produção intocada, sem merge, sem cobrança, sem publicação em rede social. Dados usados: contas descartáveis `beta1…beta5-15122226@exemplo.test`.
 
 ## 1. Decisão
 
 | Item | Decisão |
 |---|---|
 | Studio (editor + exportação + formatos) | **GO para homologação/beta fechado** |
-| Legendas | **GO condicional** — funcionam com SRT importado e burn-in; não são salvas em homologação até aplicar a migration 45; transcrição automática depende de autorização da Groq |
-| Auto Clips | **GO condicional** — gera MP4 reais a partir de transcrição (SRT ou salva); seleção de trechos é heurística determinística; análise por IA **não ligada** |
+| Legendas (transcrição real, edição, salvamento, burn-in) | **GO para homologação/beta fechado** |
+| Auto Clips com IA real | **GO para homologação/beta fechado** (com fallback heurístico) |
 | Produção | **NO-GO** — não avaliado nem autorizado neste sprint |
 
 ## 2. Funcionalidades
@@ -24,9 +24,8 @@ Escopo de autorização respeitado: nenhuma alteração em produção, nenhum me
 
 ### Parciais / não feitas
 - **Timeline multitrack livre**: há uma trilha de vídeo sequencial + música + camadas de texto + legendas. Não há várias trilhas de vídeo sobrepostas (PiP).
-- **Análise de cortes por IA (LLM)**: domínio pronto e testado (`buildClipsPrompt`, `parseClipsResponse` com validação/encaixe, `mergeWithFallback`), mas **não ligado à rota** — exige autorização de consumo.
-- **Transcrição automática**: rota existe e retorna 503 "não está disponível neste ambiente" (`TRANSCRIBE_ENABLED` ausente). Validada só com mocks.
-- **Legendas salvas em homologação**: dependem da migration 45 (não aplicada). Sem ela, o painel avisa "Este ambiente ainda não guarda legendas"; o burn-in no lote do Auto Clips funciona porque usa a transcrição em memória.
+- **Análise por IA cobre os primeiros ~10 mil caracteres da transcrição** (≈ 10–15 min de fala); o restante do vídeo fica para a seleção heurística (a tela avisa "IA analisou até m:ss").
+- Transcrição: arquivo ≤ 24 MB por pedido (vídeos maiores passam pela extração de áudio no navegador).
 - Legendas não entram no histórico de desfazer/refazer.
 - Sem rastreamento de rosto/enquadramento automático (só manual).
 
@@ -41,7 +40,21 @@ Escopo de autorização respeitado: nenhuma alteração em produção, nenhum me
 | Render real (Playwright + ffprobe/ffmpeg) | 66/66 PASS — inclui formatos (5), legendas prévia×MP4 (3), extração de áudio MOV (2), Auto Clips (2) |
 | Regressão M0–M3 | incluída nas 66 do render |
 
-### Homologação (deploy `dpl_2USc1JfZ8xNfVFguN9YewdYDbwRm`)
+### Homologação com Groq real (deploy `dpl_5TGsmA6LFASrwULNTMDM3RmJ56MP`, conta beta1, vídeo de 70 s com fala real pt-BR)
+| Cenário | Resultado |
+|---|---|
+| Migration 45: apply → rollback → reapply no Postgres local | PASS — rollback devolve `duplicate_studio_project` byte a byte igual à homologação (md5 3447…4248) |
+| Migration 45 aplicada na homologação | PASS — coluna, gatilho, `update(captions)` para authenticated, anon sem execução; 25 projetos intactos |
+| Transcrever (Groq `whisper-large-v3-turbo`) | PASS — 14 trechos com timestamps em 3 s (latência do provedor 1,5 s) |
+| Transcrever de novo o mesmo vídeo | PASS — cache por sha256: 1 único job, sem nova cobrança |
+| Análise de cortes por IA (`openai/gpt-oss-20b`, JSON validado) | PASS — 4 sugestões da IA, todas 12–15 s (alvo 15), começo/fim de frase |
+| Aprovar 2 → gerar | PASS — 2 MP4 em 48 s; H.264 1080×1920 + AAC; vídeo 13,033 s × áudio 13,056 s |
+| Burn-in | PASS — quadro em 3 s mostra "VOCÊ SABIA QUE 80% DO RESULTADO" alinhado ao trecho de 20–33 s da origem |
+| Legendas no projeto do corte | PASS — 4 trechos; edição → "Salvas" → persiste após recarregar |
+| Isolamento (beta4, REST com token próprio) | PASS — leitura de `captions` 0 linhas; PATCH 0 linhas afetadas; 0 transcrições visíveis |
+| Erros de JavaScript | 0 |
+
+### Homologação anterior, sem IA (deploy `dpl_2USc1JfZ8xNfVFguN9YewdYDbwRm`)
 | Cenário (conta) | Resultado |
 |---|---|
 | Upload real long-talk.mp4 70 s pela Biblioteca (beta1) | PASS — `ready`, 1280×720, 70 000 ms |
@@ -49,7 +62,6 @@ Escopo de autorização respeitado: nenhuma alteração em produção, nenhum me
 | Importar SRT (14 trechos) → 4 candidatos de 15 s | PASS |
 | Aprovar 2 e gerar | PASS — 2 MP4 em 42 s; ffprobe: H.264 1080×1920 + AAC, 14,6 s; `source_studio_id` preenchido |
 | Projeto do corte no Studio: 9:16 → 1:1 | PASS — razão do canvas 0,5627 → 1,0 |
-| Aba Legendas sem migration 45 | PASS — aviso de não-salvamento |
 | Celular 390 px | PASS — sem rolagem horizontal |
 | Erros de JavaScript | 0 |
 | Leitor (beta3) | PASS — Transcrever e Encontrar cortes desabilitados |
@@ -62,11 +74,12 @@ Scripts: `z50/autoclips-homolog.cjs`, `z50/iso.cjs`, `z50/beta35.cjs` (scratchpa
 
 | # | Item | Gravidade | Situação |
 |---|---|---|---|
-| R1 | Envio interrompido (aba fechada/navegação) deixa `media_assets` em `uploading` sem limpeza visível | Média | Encontrado no teste (1 registro na beta1). Não achei limpeza automática de mídia `uploading` no banco/worker; criar job que expira `uploading` > 24 h (pré-existente, não introduzido no 5.0) |
+| R1 | Envio interrompido deixa registro `uploading` | Baixa | **Sem correção necessária**: o worker (`expireStaleUploads`, ativo na homologação — heartbeat 16/12) apaga o registro e o arquivo após `upload_expires_at` (24 h), com teste automatizado; reenviar o mesmo arquivo retoma o envio. O registro não aparece na grade nem conta como duplicado. A versão anterior deste relatório dizia que não havia limpeza: estava errada |
 | R2 | Exportação depende de WebCodecs do navegador; aparelhos sem H.264 encoder recebem erro `no_encoder_size` | Média | Tratado com mensagem e resoluções desabilitadas; Firefox/Safari antigos não exportam |
 | R3 | Lote do Auto Clips roda no navegador; vídeos longos (> 30 min) pesam memória | Média | Limite de extração 1 800 s; lote ≤ 10, sequencial, cancelável |
 | R4 | Candidatos heurísticos podem escolher trechos sem gancho | Baixa | Usuário aprova/ajusta; nada é gerado sem aprovação |
-| R5 | Legendas ficam só em memória em homologação até a migration 45 | Média | Aviso explícito na UI |
+| R5 | Mídia enviada à lixeira bloqueia salvar legendas do projeto que ainda tem a trilha dela | Baixa | Gatilho recusa (42501); remover a trilha no painel resolve |
+| R7 | Teto acumulado de transcrição é do AMBIENTE (600 s), não renovável | Baixa | Intencional na homologação; ao esgotar, a rota recusa com `total_limit` |
 | R6 | Pontuação mal interpretada como previsão | Baixa | Disclaimer `CLIP_SCORE_DISCLAIMER` na tela |
 
 Nenhum bug de segurança encontrado no sprint.
@@ -75,22 +88,29 @@ Nenhum bug de segurança encontrado no sprint.
 
 | Migration | Ambiente | Situação |
 |---|---|---|
-| `20261222000045_studio_captions.sql` | homologação | **Pronta, não aplicada** — coluna `captions jsonb` (≤ 512 KB), gatilho de validação (≤ 60 trilhas, mídias do mesmo workspace), `grant update(captions)`, cópia na duplicação. Rollback: `docs/rollback/20261222000045_down.sql` |
+| `20261222000045_studio_captions.sql` | homologação | **Aplicada em 16/12** — coluna `captions jsonb` (≤ 512 KB), gatilho de validação (≤ 60 trilhas, mídias do mesmo workspace), `grant update(captions)`, cópia na duplicação. Rollback: `docs/rollback/20261222000045_down.sql` |
 | 40–45 | produção | Fora do escopo; não avaliado |
 
 ## 6. Custos e limites
 - Groq Whisper `whisper-large-v3-turbo`: US$ 0,04/hora de áudio, cobrança mínima de 10 s por requisição. Cota da migration 43: 600 s totais por workspace no período configurado; orçamento IA 500 000 micros/dia.
 - Arquivo de áudio para transcrição ≤ 24 MB (M4A mono 16 kHz ≈ 3 h).
 - Exportação: custo zero de servidor (navegador). Armazenamento: MP4 de 15 s ≈ 2–4 MB.
-- Custo gerado neste sprint: **zero** (sem Groq, sem Stripe real).
+- **Limites ativos na homologação**:
+  - Transcrição: teto acumulado de 600 s para o ambiente inteiro, contador que nunca é devolvido. Como é a soma de todos os workspaces, cada workspace fica limitado a ≤ 600 s na vida toda.
+  - Também: concorrência 1 por usuário (com trava), 3 pedidos/min por usuário, 8/min e 80/dia no global, 3 600 s/dia no global e cache por versão do arquivo.
+  - Tudo isso soma ao orçamento diário global de IA de 500 000 micros (US$ 0,50).
+  - Análise de cortes: entra nas cotas da IA de texto (8 pedidos/dia por usuário, 15 por workspace, 45 no global, 7 000 tokens/min, mesmo orçamento global), com entrada ≤ 10 mil caracteres e saída ≤ 1 500 tokens.
+  - Ao atingir qualquer limite, o pedido é recusado antes de chegar ao provedor.
+- **Consumo real da Groq em 16/12**: transcrição de 71 s faturáveis, ≈ US$ 0,0008. Análise de IA: 779 tokens de entrada + 568 de saída = 337 micros (US$ 0,00034). **Total ≈ US$ 0,0011.** Usado do teto de transcrição: 71/600 s.
+- Chaves: a `GROQ_API_KEY` já estava no ambiente de homologação da Vercel e não foi lida nem impressa. Variáveis novas: `TRANSCRIBE_ENABLED=1` e `CLIPS_AI_ENABLED=1`, só no projeto de homologação. A rota não registra áudio, texto, prompt nem resposta.
+- **Para desligar** (reversível): remover essas duas variáveis e reimplantar, ou rodar `update transcribe_settings set enabled=false`.
 
 ## 7. O que está realmente utilizável hoje (homologação)
 1. Editor do Studio completo com os 4 formatos e exportação MP4 real.
-2. Auto Clips com SRT importado ou transcrição já salva → MP4 verticais na Biblioteca → Composer manual.
-3. Legendas por SRT com burn-in no MP4 (sem salvar no projeto até a migration 45).
+2. Legendas automáticas: Transcrever (Groq) → editar texto/tempo/estilo → salvas no projeto → burn-in no MP4.
+3. Auto Clips completo: vídeo → transcrição → sugestões da IA (ou heurística) → aprovar/ajustar → MP4 verticais com legenda na Biblioteca → Composer manual (nada é publicado).
 
-## 8. Próximos passos (exigem sua aprovação)
-1. **Aplicar a migration 45 em homologação** (reversível pelo script de rollback).
-2. **Ligar a transcrição Groq real em homologação** (`TRANSCRIBE_ENABLED` + chave só em homologação), com teto de 600 s.
-3. **Ligar a análise de cortes por IA** (rota nova usando `buildClipsPrompt`/`parseClipsResponse`, fallback heurístico já pronto).
-4. Depois: limpeza de envios órfãos (R1), legendas no desfazer/refazer, multitrack de vídeo (PiP).
+## 8. Próximos passos
+1. Beta fechado com usuários reais na homologação, com o teto de 600 s; acompanhar `transcribe_settings.total_seconds_used` e `ai_requests`.
+2. Antes de produção (exige nova autorização): plano de migrations 40–45, chave Groq própria de produção, tetos por plano em vez do teto do ambiente.
+3. Melhorias: legendas no desfazer/refazer, várias trilhas de vídeo (PiP), análise de IA em janelas para vídeos longos.
