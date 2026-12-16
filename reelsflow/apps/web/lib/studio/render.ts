@@ -1,6 +1,7 @@
 "use client";
 import { drawTexts, ensureStudioFonts } from "./text-draw";
 import { drawCaptions, ensureCaptionFont } from "./caption-draw";
+import { drawWatermark, type WatermarkImage } from "./watermark-draw";
 import {
   ALL_FORMATS,
   AudioSample,
@@ -67,6 +68,8 @@ export type StudioExportOptions = {
   signal?: AbortSignal;
   /** M5: legendas gravadas no vídeo (burn-in), mapeadas pelos cortes com as mesmas funções da prévia. */
   captions?: StudioCaptions | null;
+  /** Imagem da marca d'água (cfg.watermark), já decodificada; ausente = sem marca. */
+  watermark?: WatermarkImage | null;
 };
 
 export type StudioRenderResult = { blob: Blob; thumbnail: Blob | null; durationS: number; hasAudio: boolean; width: number; height: number };
@@ -236,6 +239,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       return luts.get(k)!;
     };
 
+    const wmOn = Boolean(cfg.watermark && opts.watermark);
     // Quadro i → clipe e tempo da origem; um iterador por clipe (tempos crescentes dentro do clipe).
     const frameClip = (i: number) => {
       const t = i / fps;
@@ -276,10 +280,11 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
       const hasText =
-        Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
-      // textos e, por cima, a legenda (M5)
+        wmOn || Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
+      // marca d'água, textos e, por cima, a legenda (M5)
       const overlays = () => {
-        const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0;
+        const w = wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H) : false;
+        const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0 || w;
         const b = capStyle ? drawCaptions(ctx, capCues, capStyle, i / fps, W, H) : false;
         return a || b;
       };

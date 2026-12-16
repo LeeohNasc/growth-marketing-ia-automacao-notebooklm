@@ -11,6 +11,7 @@ import { normalizeSplit } from "@reelsflow/domain";
 import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
 import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
+import { loadWatermarkImage } from "../lib/studio/watermark-draw";
 import { measureSourceLoudness } from "../lib/studio/loudness";
 import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
 import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
@@ -69,12 +70,21 @@ const api = {
   },
   canMixAudio: () => canMixAudio(),
   /** Studio (vários clipes + música): `urls` mapeia mediaId → fixture. */
-  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> & { captions?: unknown } = {}) {
+  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> & { captions?: unknown; watermarkColor?: string } = {}) {
     try {
       const blobs: Record<string, Blob> = {};
       for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      // marca d'água de teste: PNG 200×100 de cor sólida, decodificado pela mesma função do editor
+      let watermark = null;
+      if (opts.watermarkColor) {
+        const oc = new OffscreenCanvas(200, 100);
+        const c2 = oc.getContext("2d")!;
+        c2.fillStyle = opts.watermarkColor;
+        c2.fillRect(0, 0, 200, 100);
+        watermark = await loadWatermarkImage(await oc.convertToBlob({ type: "image/png" }));
+      }
       const t0 = performance.now();
-      const r = await renderStudioVideo(normalizeStudio(raw), blobs, { ...opts, captions: opts.captions ? normalizeCaptions(opts.captions) : null });
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, { resolution: opts.resolution, quality: opts.quality, watermark, captions: opts.captions ? normalizeCaptions(opts.captions) : null });
       return { data: await b64(r.blob), durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, ms: Math.round(performance.now() - t0) };
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };

@@ -124,7 +124,23 @@ export type StudioConfig = {
   texts?: StudioText[];
   /** ausente = 9:16 (projetos anteriores ao M4) */
   format?: StudioFormat;
+  /** Marca d'água: imagem da Biblioteca num canto, o vídeo todo (ausente = sem marca). */
+  watermark?: StudioWatermark;
 };
+
+export const WATERMARK_POSITIONS = ["tl", "tr", "bl", "br"] as const;
+export type WatermarkPosition = (typeof WATERMARK_POSITIONS)[number];
+export type StudioWatermark = {
+  mediaId: string;
+  position: WatermarkPosition;
+  /** Largura da marca em fração da largura do vídeo (0,06–0,4). */
+  size: number;
+  /** 0,1–1. */
+  opacity: number;
+};
+export const WATERMARK_DEFAULT: Omit<StudioWatermark, "mediaId"> = { position: "br", size: 0.18, opacity: 0.85 };
+/** Margem até a borda, em fração do lado menor do vídeo. */
+export const WATERMARK_MARGIN = 0.04;
 
 export const EMPTY_STUDIO: StudioConfig = { version: 1, clips: [], music: null };
 
@@ -492,7 +508,42 @@ export function normalizeStudio(raw: unknown): StudioConfig {
   const audio = normalizeAudio(r.audio, studioMediaIds(base));
   const texts = normalizeTexts(r.texts);
   const format = (STUDIO_FORMATS as readonly unknown[]).includes(r.format) && r.format !== "9:16" ? (r.format as StudioFormat) : null;
-  return { ...base, ...(audio ? { audio } : {}), ...(texts.length ? { texts } : {}), ...(format ? { format } : {}) };
+  const watermark = normalizeWatermark(r.watermark);
+  return { ...base, ...(audio ? { audio } : {}), ...(texts.length ? { texts } : {}), ...(format ? { format } : {}), ...(watermark ? { watermark } : {}) };
+}
+
+// ---------------------------------------------------------------- marca d'água
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function normalizeWatermark(raw: unknown): StudioWatermark | null {
+  const w = (raw && typeof raw === "object" ? raw : null) as Partial<StudioWatermark> | null;
+  if (!w || typeof w.mediaId !== "string" || !UUID_RE.test(w.mediaId)) return null;
+  return {
+    mediaId: w.mediaId,
+    position: (WATERMARK_POSITIONS as readonly unknown[]).includes(w.position) ? (w.position as WatermarkPosition) : WATERMARK_DEFAULT.position,
+    size: Math.round(clamp(num(w.size, WATERMARK_DEFAULT.size), 0.06, 0.4) * 1000) / 1000,
+    opacity: Math.round(clamp(num(w.opacity, WATERMARK_DEFAULT.opacity), 0.1, 1) * 100) / 100,
+  };
+}
+
+/** Define (ou remove, com null) a marca d'água; valores fora da faixa são ajustados. */
+export function setWatermark(cfg: StudioConfig, wm: Partial<StudioWatermark> | null): StudioConfig {
+  const { watermark: old, ...rest } = cfg;
+  if (!wm) return rest;
+  const next = normalizeWatermark({ ...WATERMARK_DEFAULT, ...old, ...wm });
+  return next ? { ...rest, watermark: next } : rest;
+}
+
+/** Retângulo da marca no quadro W×H (mesma conta na prévia e no arquivo final). Mantém a proporção da imagem. */
+export function watermarkRect(wm: Pick<StudioWatermark, "position" | "size">, img: { width: number; height: number }, W: number, H: number) {
+  if (!(img.width > 0 && img.height > 0)) return null;
+  const w = Math.round(W * wm.size);
+  const h = Math.max(1, Math.round((w * img.height) / img.width));
+  const m = Math.round(Math.min(W, H) * WATERMARK_MARGIN);
+  const x = wm.position.endsWith("l") ? m : W - m - w;
+  const y = wm.position.startsWith("t") ? m : H - m - h;
+  return { x, y, w, h };
 }
 
 // ---------------------------------------------------------------- textos (M3)

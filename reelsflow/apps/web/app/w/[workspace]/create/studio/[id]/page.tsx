@@ -39,6 +39,17 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
     kind: m.kind === "audio" ? "audio" : "video",
   }));
 
+  // Imagens da Biblioteca para a marca d'água (só leitura; RLS do workspace).
+  const { data: imgs } = await supabase
+    .from("media_assets")
+    .select("id, name")
+    .eq("workspace_id", workspace.id)
+    .eq("kind", "image")
+    .is("deleted_at", null)
+    .in("status", ["uploaded", "ready"])
+    .order("created_at", { ascending: false })
+    .limit(100);
+
   return (
     <StudioShell
       backHref={`/w/${slug}/create`}
@@ -61,6 +72,7 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
         project={{ id: project.id, title: project.title, config: normalizeStudio(project.config), renderStatus: project.render_status, renderError: project.render_error, renderedMediaId: project.rendered_media_id, renderStartedAt: project.render_started_at, captions: project.captions ?? null }}
         captionsAvailable={"captions" in project}
         library={library}
+        images={(imgs ?? []).map((m) => ({ id: m.id, name: m.name }))}
       />
     </StudioShell>
   );

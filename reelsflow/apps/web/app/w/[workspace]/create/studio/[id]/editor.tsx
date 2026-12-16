@@ -97,6 +97,7 @@ import {
   moveTextLayer,
   removeText,
   updateText,
+  setWatermark,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { measureSourceLoudness } from "@/lib/studio/loudness";
@@ -112,6 +113,8 @@ import { createClient } from "@/lib/supabase/client";
 import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../../library/actions";
+import { WatermarkPanel, type LibraryImage } from "./watermark-panel";
+import { drawWatermark, loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
 import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio/text-draw";
 import { TextPanel } from "./text-panel";
@@ -130,6 +133,8 @@ type Props = {
   /** a coluna de legendas (migration 45) existe neste ambiente */
   captionsAvailable?: boolean;
   library: LibraryVideo[];
+  /** imagens da Biblioteca (marca d'água) */
+  images?: LibraryImage[];
 };
 type Tool = "media" | "audio" | "text" | "captions";
 type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; mediaStatus?: string };
@@ -354,6 +359,39 @@ export function StudioEditor(props: Props) {
   // Origem ainda não baixada não é "indisponível": só vira pendência quando o carregamento falhou.
   const notLoaded = studioMediaIds(cfg).filter((id) => !sources[id] && !loadError[id]);
   const pendingLoad = notLoaded.length > 0;
+  // Marca d'água: imagem baixada da Biblioteca (URL assinada, RLS do workspace) e decodificada uma vez.
+  const [wmState, setWmState] = useState<{ id: string | null; status: "idle" | "loading" | "ready" | "error"; img: WatermarkImage | null; error: string | null }>({
+    id: null,
+    status: "idle",
+    img: null,
+    error: null,
+  });
+  const wmId = cfg.watermark?.mediaId ?? null;
+  useEffect(() => {
+    if (!wmId) {
+      setWmState({ id: null, status: "idle", img: null, error: null });
+      return;
+    }
+    let alive = true;
+    setWmState({ id: wmId, status: "loading", img: null, error: null });
+    void (async () => {
+      try {
+        const url = await getPlaybackUrlAction(props.slug, wmId);
+        if (!url) throw new Error("Imagem não encontrada na Biblioteca.");
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Não foi possível baixar a imagem.");
+        const img = await loadWatermarkImage(await res.blob());
+        if (alive) setWmState({ id: wmId, status: "ready", img, error: null });
+      } catch (e) {
+        if (alive) setWmState({ id: wmId, status: "error", img: null, error: e instanceof Error ? e.message : "Falha ao carregar a imagem." });
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [wmId, props.slug]);
+  const wmImgRef = useRef<WatermarkImage | null>(null);
+  wmImgRef.current = wmState.status === "ready" && wmState.id === wmId ? wmState.img : null;
   const shownIssues = issues.filter((i) => !(pendingLoad && (i.code.startsWith("missing_") || i.code === "music_missing")));
   // Tamanho estimado (taxas medidas): acima do limite de envio, bloqueia ANTES de gastar minutos renderizando.
   const dimLabel = (r: 1920 | 1280) => { const d = studioOutputSize(cfg.format, r); return `${d.width}×${d.height}`; };
@@ -374,6 +412,12 @@ export function StudioEditor(props: Props) {
         (alt ? `Escolha ${alt[2]} ou encurte o vídeo.` : "Encurte o vídeo."),
       blocking: true,
     });
+  }
+  if (cfg.watermark && wmState.status === "error") {
+    shownIssues.push({ code: "watermark", message: "A imagem da marca d'água não carregou. Escolha outra ou remova a marca d'água.", blocking: true });
+  }
+  if (cfg.watermark && wmState.status === "loading") {
+    shownIssues.push({ code: "watermark_loading", message: "Carregando a imagem da marca d'água…", blocking: true });
   }
   const blocking = shownIssues.filter((i) => i.blocking);
   const sel = cfg.clips.find((c) => c.id === selected) ?? null;
@@ -688,9 +732,12 @@ export function StudioEditor(props: Props) {
     const ctx = canvasRef.current?.getContext("2d");
     const texts = cfgRef.current.texts;
     const cap = capRef.current;
-    if (!ctx || (!texts?.length && !cap.cues.length)) return;
+    const wm = cfgRef.current.watermark;
+    if (!ctx || (!texts?.length && !cap.cues.length && !(wm && wmImgRef.current))) return;
     const W = outRef.current.width;
     const H = outRef.current.height;
+    // mesma ordem do arquivo final: marca d'água → textos → legenda
+    drawWatermark(ctx, wm, wmImgRef.current, W, H);
     if (texts?.length) drawTexts(ctx, texts, tRef.current, W, H);
     // legendas (M5): por cima dos textos, como no arquivo final
     if (cap.cues.length) drawCaptions(ctx, cap.cues, cap.style, tRef.current, W, H);
@@ -705,6 +752,10 @@ export function StudioEditor(props: Props) {
       ctx.restore();
     }
   }, [drawFrame]);
+  // redesenha quando a imagem da marca d'água carrega ou muda de canto/tamanho/opacidade
+  useEffect(() => {
+    if (!playingRef.current) draw();
+  }, [draw, wmState, cfg.watermark]);
   const tRef = useRef(0);
   tRef.current = t;
 
@@ -1215,7 +1266,7 @@ export function StudioEditor(props: Props) {
     await supabase.rpc("set_studio_render_state", { p_project: props.project.id, p_state: "rendering" });
     try {
       const blobs = Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, s.blob]));
-      const r = await renderStudioVideo(cfg, blobs, { resolution, quality, captions: capCues.length ? caps : null, signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
+      const r = await renderStudioVideo(cfg, blobs, { resolution, quality, captions: capCues.length ? caps : null, watermark: cfg.watermark ? wmImgRef.current : null, signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
       const url = URL.createObjectURL(r.blob);
       setRender({ phase: "uploading", progress: 1, url });
       const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: r.blob, name: title || "Vídeo", thumbnail: r.thumbnail });
@@ -1350,7 +1401,8 @@ export function StudioEditor(props: Props) {
               }}
             />
           ) : tool === "text" ? (
-            <TextPanel
+            <>
+              <TextPanel
               texts={cfg.texts ?? []}
               selectedId={selectedText}
               t={t}
@@ -1377,7 +1429,16 @@ export function StudioEditor(props: Props) {
                 selectText(nid);
               }}
               onLayer={(id, dir) => apply((c) => moveTextLayer(c, id, dir))}
-            />
+              />
+              <WatermarkPanel
+                watermark={cfg.watermark}
+                images={props.images ?? []}
+                edit={edit}
+                status={wmState.status}
+                error={wmState.error}
+                onSet={(wm, group) => apply((c) => setWatermark(c, wm), group)}
+              />
+            </>
           ) : tool === "media" ? (
             <>
               <div className="flex items-center justify-between gap-2">
