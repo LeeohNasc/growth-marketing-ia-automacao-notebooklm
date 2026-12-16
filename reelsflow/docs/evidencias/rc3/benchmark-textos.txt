@@ -1,0 +1,3 @@
+amostras sem textos: 2213, 2156, 2140 ms; com 3 textos: 2193, 2232, 2181 ms
+exportação 4 s 720×1280: sem textos 2156 ms; com 3 textos 2193 ms; acréscimo 1.7%
+prévia, 10 textos (1080×1920): média 1.51 ms/quadro, p95 3.50 ms (orçamento do quadro a 55 fps: 18.2 ms)

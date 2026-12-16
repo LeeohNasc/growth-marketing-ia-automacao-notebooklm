@@ -1,0 +1,61 @@
+{
+  "2ª trilha selecionada ao abrir (sem clique)": {
+    "pass": true,
+    "d": {
+      "size": "0.5"
+    }
+  },
+  "prévia: 2ª trilha em sincronia com a principal (desvio ≤ 0,15 s)": {
+    "pass": true,
+    "d": {
+      "amostras": 14,
+      "desvios_s": [
+        -0.078,
+        -0.076,
+        -0.078,
+        -0.077,
+        -0.076,
+        -0.077,
+        -0.076,
+        -0.078,
+        -0.076,
+        -0.076,
+        -0.077,
+        -0.076,
+        -0.075,
+        -0.076
+      ],
+      "max": 0.078
+    }
+  },
+  "lista: selo Publicação rápida + perfis": {
+    "pass": true,
+    "d": {
+      "selos": 3
+    }
+  },
+  "filtro da fila: nomes de publicação rápida distintos": {
+    "pass": true,
+    "d": {
+      "quick": [
+        "Publicação rápida · logo-rc · 16/01 11:00 · #9440",
+        "Publicação rápida · logo-rc · 16/01 11:00 · #1235",
+        "Publicação rápida · Você sabia que 80% do resultado vem de 20% das tarefas · 15/01 10:30"
+      ]
+    }
+  },
+  "Calendário: rascunho aparece como Rascunho (não Aprovado)": {
+    "pass": true,
+    "d": {
+      "rascunho": true,
+      "aprovado": false
+    }
+  },
+  "limpeza (campanha arquivada, conta simulada removida)": {
+    "pass": true
+  },
+  "sem erros de JS / 5xx": {
+    "pass": true,
+    "d": []
+  }
+}
