@@ -123,6 +123,13 @@ type ReadOnly<R> = { Row: R; Insert: never; Update: never; Relationships: [] };
 export type Database = {
   public: {
     Tables: {
+      // migration 48 (Smart Import)
+      media_imports: ReadOnly<{
+        id: string; workspace_id: string; created_by: string; source: "direct" | "gdrive" | "dropbox"; url: string; url_sha: string;
+        status: "queued" | "downloading" | "saving" | "done" | "failed" | "cancelled"; bytes_done: number; bytes_total: number | null;
+        name: string | null; duration_s: number | null; media_asset_id: string | null; duplicate: boolean; error_code: string | null;
+        created_at: string; updated_at: string; finished_at: string | null;
+      }>;
       // migration 36 (IA)
       ai_workspace_settings: {
         Row: { workspace_id: string; enabled: boolean; default_language: "pt-BR" | "en" | "es"; brand_voice: string | null; daily_requests_cap: number | null; monthly_requests_cap: number | null; updated_at: string };
@@ -391,6 +398,12 @@ export type Database = {
       };
       complete_media_upload: { Args: { p_media: string }; Returns: MediaStatus };
       cancel_media_upload: { Args: { p_media: string }; Returns: undefined };
+      begin_media_import: { Args: { p_workspace: string; p_source: string; p_url: string }; Returns: Database["public"]["Tables"]["media_imports"]["Row"] };
+      report_media_import: {
+        Args: { p_id: string; p_status: string; p_bytes_done?: number | null; p_bytes_total?: number | null; p_name?: string | null; p_duration_s?: number | null; p_media?: string | null; p_duplicate?: boolean; p_error?: string | null };
+        Returns: string;
+      };
+      cancel_media_import: { Args: { p_id: string }; Returns: string };
       delete_media: { Args: { p_ids: string[] }; Returns: number };
       restore_media: { Args: { p_ids: string[] }; Returns: number };
       retry_media_processing: { Args: { p_ids: string[] }; Returns: number };

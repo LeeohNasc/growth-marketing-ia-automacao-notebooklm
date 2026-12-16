@@ -18,3 +18,4 @@ export * from "./studio/clips";
 export * from "./studio/clip-project";
 export * from "./ai";
 export * from "./assistant";
+export * from "./smart-import";

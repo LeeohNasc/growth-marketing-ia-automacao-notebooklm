@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, FileUp, Loader2, Play, Scissors, Send, Wand2, X } from "lucide-react";
 import {
@@ -34,6 +35,7 @@ import { analyzeClipsWithAi } from "@/lib/studio/clips-ai-client";
 import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../library/actions";
+import { SmartImport } from "@/components/smart-import";
 
 export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string };
 
@@ -46,9 +48,14 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
 /** Cortes gerados em sequência (um por vez): memória e CPU sob controle em aparelhos modestos. */
 const MAX_BATCH = 10;
 
-export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean }) {
+export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number }) {
   const supabase = useMemo(() => createClient(), []);
-  const [mediaId, setMediaId] = useState<string>(videos[0]?.id ?? "");
+  const router = useRouter();
+  // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
+  const [imported, setImported] = useState<string | null>(null);
+  const [autoRun, setAutoRun] = useState(true);
+  const autoStage = useRef<"transcribe" | "cuts" | null>(null);
+  const [mediaId, setMediaId] = useState<string>((initialMediaId && videos.some((v) => v.id === initialMediaId) ? initialMediaId : videos[0]?.id) ?? "");
   const video = videos.find((v) => v.id === mediaId) ?? null;
   const [lang, setLang] = useState<TranscribeLanguage>("pt");
   const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
@@ -82,6 +89,34 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setError(null);
   };
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
+  useEffect(() => {
+    if (!imported) return;
+    let stop = false;
+    const tick = async () => {
+      const { data } = await supabase.from("media_assets").select("status").eq("id", imported).maybeSingle();
+      const st = (data as { status?: string } | null)?.status;
+      if (stop) return;
+      if (st === "ready") {
+        if (videos.some((v) => v.id === imported && v.status === "ready")) {
+          pickVideo(imported);
+          autoStage.current = autoRun && canEdit ? "transcribe" : null;
+          setImported(null);
+        } else router.refresh();
+      } else if (st === "failed") {
+        setError("O vídeo importado não pôde ser analisado (formato ou arquivo com problema).");
+        setImported(null);
+      }
+    };
+    void tick();
+    const t = setInterval(() => void tick(), 4000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imported, videos]);
 
   async function sourceBlob(): Promise<{ blob: Blob; url: string; durationS: number }> {
     if (blobRef.current?.id === mediaId) return blobRef.current;
@@ -178,6 +213,17 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     }
   }
 
+  useEffect(() => {
+    if (autoStage.current === "transcribe" && video && video.status === "ready" && !busy) {
+      autoStage.current = "cuts";
+      void transcribe();
+    } else if (autoStage.current === "cuts" && segments && !busy) {
+      autoStage.current = null;
+      void findCuts();
+    } else if (autoStage.current === "cuts" && error) autoStage.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaId, video?.status, segments, busy, error]);
+
   function preview(c: ClipCandidate) {
     const v = videoEl.current;
     if (!v || !blobRef.current) return;
@@ -269,6 +315,17 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid="auto-clips">
       <section className="grid content-start gap-3 rounded-xl border bg-card p-3" aria-label="Vídeo e transcrição">
         <h2 className="text-sm font-semibold">1. Vídeo</h2>
+        <details className="rounded-lg border px-2 py-1.5" open={!videos.length}>
+          <summary className="cursor-pointer text-xs font-medium">Importar por link (Drive, Dropbox, URL ou YouTube)</summary>
+          <div className="grid gap-2 pt-2">
+            <SmartImport slug={slug} workspaceId={workspaceId} canEdit={canEdit} maxBytes={maxBytes} onImported={(id) => setImported(id)} />
+            <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+              <input type="checkbox" checked={autoRun} onChange={(e) => setAutoRun(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
+              Ao terminar, transcrever e sugerir cortes automaticamente (usa a cota de transcrição)
+            </label>
+            {imported && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Analisando o vídeo importado…</p>}
+          </div>
+        </details>
         <NativeSelect value={mediaId} onChange={(e) => pickVideo(e.target.value)} disabled={running} aria-label="Vídeo da Biblioteca">
           {videos.map((v) => (
             <option key={v.id} value={v.id}>

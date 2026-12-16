@@ -1,0 +1,250 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link2, Loader2, X } from "lucide-react";
+import { classifyImportUrl, IMPORT_URL_MESSAGES, type ClassifiedUrl } from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { createClient } from "@/lib/supabase/client";
+import { makeThumbnail } from "@/lib/upload/thumbnail";
+import { getPlaybackUrlAction } from "@/app/w/[workspace]/library/actions";
+
+/**
+ * Smart Import: colar um link → origem reconhecida → prévia → importar em segundo plano (com progresso e cancelamento).
+ * O download acontece no servidor (POST /api/media/import); o andamento vem da tabela media_imports (RLS).
+ * Enquanto a tela está aberta, a miniatura é gerada aqui a partir do arquivo já salvo (o worker não tem ffmpeg).
+ */
+
+type Row = {
+  id: string; status: "queued" | "downloading" | "saving" | "done" | "failed" | "cancelled"; bytes_done: number; bytes_total: number | null;
+  name: string | null; duration_s: number | null; media_asset_id: string | null; duplicate: boolean; error_code: string | null;
+};
+type Inspect =
+  | { source: "youtube"; short: boolean; info: { title: string; author: string | null; thumbnail: string | null; durationS: number | null } | null; message: string }
+  | { source: "direct" | "gdrive" | "dropbox"; host: string; ok: true; mime: string | null; size: number | null; name: string }
+  | { source: "direct" | "gdrive" | "dropbox"; host: string; ok: false; code: string };
+
+const SOURCE_LABEL: Record<string, string> = { youtube: "YouTube", gdrive: "Google Drive", dropbox: "Dropbox", direct: "Link direto" };
+
+export function importErrorMessage(code: string | null | undefined, maxMb: number): string {
+  const m: Record<string, string> = {
+    not_public: "O arquivo não está público. No Google Drive, compartilhe como “Qualquer pessoa com o link”; no Dropbox, crie um link de compartilhamento do arquivo.",
+    not_accessible: "Não foi possível acessar o arquivo (o servidor recusou ou o link expirou).",
+    not_video: "O link não aponta para um vídeo MP4 ou MOV.",
+    invalid_video: "O arquivo não é um vídeo MP4/MOV válido.",
+    too_large: `O arquivo passa do limite de ${maxMb} MB por vídeo.`,
+    too_long: "O vídeo passa de 3 horas.",
+    timeout: "O servidor de origem demorou demais para responder.",
+    blocked_address: "Esse endereço não é público e não pode ser acessado.",
+    unsafe_redirect: "O link redireciona para um endereço não permitido.",
+    too_many_redirects: "O link redireciona vezes demais.",
+    bad_redirect: "O link redireciona de forma inválida.",
+    dns_failed: "Endereço não encontrado. Confira o link.",
+    connection_failed: "A conexão com o servidor de origem falhou.",
+    save_failed: "O arquivo foi baixado, mas não foi possível salvá-lo na Biblioteca.",
+    interrupted: "A importação foi interrompida. Tente de novo.",
+  };
+  return m[code ?? ""] ?? "A importação falhou. Tente de novo.";
+}
+
+const mb = (n: number | null | undefined) => (n ? `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB` : "");
+const dur = (s: number | null | undefined) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
+
+export function SmartImport({
+  slug, workspaceId, canEdit, maxBytes, onImported,
+}: { slug: string; workspaceId: string; canEdit: boolean; maxBytes: number; onImported?: (mediaId: string) => void }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [url, setUrl] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [inspect, setInspect] = useState<Inspect | null>(null);
+  const [row, setRow] = useState<Row | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const thumbFor = useRef<string | null>(null);
+  const notified = useRef<string | null>(null);
+  const maxMb = Math.round(Math.min(maxBytes, 50 * 1024 * 1024) / 1024 / 1024);
+
+  const cls: ClassifiedUrl | null = url.trim() ? classifyImportUrl(url) : null;
+  const active = row && ["queued", "downloading", "saving"].includes(row.status);
+
+  // verifica o link (debounce) assim que a origem é reconhecida
+  useEffect(() => {
+    if (!cls || cls.kind === "invalid" || active) return;
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      setChecking(true);
+      try {
+        const r = await fetch("/api/media/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: workspaceId, url, action: "inspect" }), signal: ctl.signal });
+        const j = await r.json();
+        if (j.ok === false && !j.source) setError(j.message ?? "Não foi possível verificar o link.");
+        else setInspect(j as Inspect);
+      } catch {
+        if (!ctl.signal.aborted) setError("Não foi possível verificar o link.");
+      } finally {
+        if (!ctl.signal.aborted) setChecking(false);
+      }
+    }, 500);
+    return () => {
+      ctl.abort();
+      clearTimeout(t);
+      setChecking(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, workspaceId]);
+
+  // acompanha o andamento
+  useEffect(() => {
+    if (!row || !["queued", "downloading", "saving"].includes(row.status)) return;
+    const t = setInterval(async () => {
+      const { data } = await supabase.from("media_imports").select("id, status, bytes_done, bytes_total, name, duration_s, media_asset_id, duplicate, error_code").eq("id", row.id).maybeSingle();
+      if (data) setRow(data as Row);
+    }, 1500);
+    return () => clearInterval(t);
+  }, [row, supabase]);
+
+  // miniatura a partir do arquivo salvo (melhor esforço) e aviso de conclusão
+  useEffect(() => {
+    if (row?.status === "saving" && row.media_asset_id && thumbFor.current !== row.media_asset_id) {
+      const id = row.media_asset_id;
+      thumbFor.current = id;
+      void (async () => {
+        const signed = await getPlaybackUrlAction(slug, id).catch(() => null);
+        if (!signed) return;
+        const blob = await fetch(signed).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+        if (!blob) return;
+        const thumb = await makeThumbnail(new File([blob], "v.mp4", { type: blob.type || "video/mp4" })).catch(() => null);
+        if (thumb) await supabase.storage.from("media").upload(`${workspaceId}/${id}/thumb.jpg`, thumb, { contentType: "image/jpeg", upsert: false });
+      })();
+    }
+    if (row?.status === "done" && row.media_asset_id && notified.current !== row.id) {
+      notified.current = row.id;
+      onImported?.(row.media_asset_id);
+    }
+  }, [row, slug, supabase, workspaceId, onImported]);
+
+  async function start() {
+    setStarting(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/media/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: workspaceId, url, action: "start" }) });
+      const j = await r.json();
+      if (!r.ok || !j.ok) setError(j.message ?? "Não foi possível iniciar a importação.");
+      else setRow({ bytes_done: 0, bytes_total: null, name: null, duration_s: null, duplicate: false, error_code: null, ...j.import } as Row);
+    } catch {
+      setError("Não foi possível iniciar a importação.");
+    } finally {
+      setStarting(false);
+    }
+  }
+  async function cancel() {
+    if (!row) return;
+    await supabase.rpc("cancel_media_import", { p_id: row.id });
+    setRow({ ...row, status: "cancelled" });
+  }
+  const reset = () => {
+    setUrl("");
+    setRow(null);
+    setInspect(null);
+    setError(null);
+  };
+
+  const pct = row?.bytes_total ? Math.min(100, Math.round((row.bytes_done / row.bytes_total) * 100)) : null;
+
+  return (
+    <div className="grid gap-2" data-testid="smart-import">
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Link2 className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setInspect(null);
+              setError(null);
+            }}
+            placeholder="Cole um link: Google Drive, Dropbox, URL do vídeo ou YouTube"
+            aria-label="Link do vídeo"
+            className="pl-8"
+            disabled={!canEdit || Boolean(active)}
+            inputMode="url"
+          />
+        </div>
+        {cls && cls.kind !== "invalid" && <Badge variant="secondary" className="self-center whitespace-nowrap" data-testid="smart-import-source">{SOURCE_LABEL[cls.kind]}{cls.kind === "youtube" && cls.short ? " Shorts" : ""}</Badge>}
+      </div>
+      {!canEdit && <p className="text-xs text-muted-foreground">Seu papel neste workspace não permite importar vídeos.</p>}
+      {cls?.kind === "invalid" && cls.reason !== "empty" && <p className="text-xs text-destructive">{IMPORT_URL_MESSAGES[cls.reason]}</p>}
+      {checking && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Verificando o link…</p>}
+
+      {inspect?.source === "youtube" && !row && (
+        <div className="grid gap-2 rounded-lg border p-2 sm:grid-cols-[8rem_minmax(0,1fr)]" data-testid="smart-import-youtube">
+          {inspect.info?.thumbnail && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={inspect.info.thumbnail} alt="" className="aspect-video w-full rounded-md object-cover" />
+          )}
+          <div className="min-w-0 text-sm">
+            <p className="truncate font-medium">{inspect.info?.title ?? "Vídeo do YouTube"}</p>
+            <p className="text-xs text-muted-foreground">
+              {[inspect.info?.author, inspect.short ? "Shorts" : null, inspect.info?.durationS ? dur(inspect.info.durationS) : "duração indisponível"].filter(Boolean).join(" · ")}
+            </p>
+            <p className="mt-1 text-xs text-warning">{inspect.message}</p>
+          </div>
+        </div>
+      )}
+
+      {inspect && inspect.source !== "youtube" && !row && (
+        inspect.ok ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm" data-testid="smart-import-preview">
+            <div className="min-w-0">
+              <p className="truncate font-medium">{inspect.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {[SOURCE_LABEL[inspect.source], inspect.mime === "video/quicktime" ? "MOV" : inspect.mime ? "MP4" : "formato confirmado ao importar", mb(inspect.size)].filter(Boolean).join(" · ")}
+              </p>
+              {inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024) && <p className="text-xs text-destructive">{importErrorMessage("too_large", maxMb)}</p>}
+            </div>
+            <Button type="button" size="sm" onClick={() => void start()} disabled={!canEdit || starting || Boolean(inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024))}>
+              {starting && <Loader2 className="animate-spin" aria-hidden />} Importar
+            </Button>
+          </div>
+        ) : (
+          <p className="text-xs text-destructive" data-testid="smart-import-inspect-error">{importErrorMessage(inspect.code, maxMb)}</p>
+        )
+      )}
+
+      {row && (
+        <div className="grid gap-1.5 rounded-lg border p-2 text-sm" data-testid="smart-import-progress" data-status={row.status}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 truncate">
+              {row.status === "queued" && "Na fila…"}
+              {row.status === "downloading" && `Baixando… ${pct !== null ? `${pct}%` : mb(row.bytes_done)}`}
+              {row.status === "saving" && "Salvando na Biblioteca…"}
+              {row.status === "done" && (row.duplicate ? `Este vídeo já estava na Biblioteca${row.name ? `: ${row.name}` : ""}.` : `Importado: ${row.name ?? "vídeo"}${row.duration_s ? ` (${dur(row.duration_s)})` : ""}.`)}
+              {row.status === "cancelled" && "Importação cancelada."}
+              {row.status === "failed" && importErrorMessage(row.error_code, maxMb)}
+            </p>
+            {active ? (
+              <Button type="button" size="sm" variant="outline" onClick={() => void cancel()}><X aria-hidden /> Cancelar</Button>
+            ) : (
+              <Button type="button" size="sm" variant="ghost" onClick={reset}>Novo link</Button>
+            )}
+          </div>
+          {active && (
+            <div className="h-1.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso da importação">
+              <div className={pct === null ? "h-full w-1/3 animate-pulse bg-primary" : "h-full bg-primary transition-all"} style={pct === null ? undefined : { width: `${row.status === "saving" ? 100 : pct}%` }} />
+            </div>
+          )}
+          {row.status === "done" && row.media_asset_id && (
+            <div className="flex flex-wrap gap-2 text-xs">
+              <Link className="text-primary underline-offset-2 hover:underline" href={`/w/${slug}/library`}>Ver na Biblioteca</Link>
+              <Link className="text-primary underline-offset-2 hover:underline" href={`/w/${slug}/create/clips?media=${row.media_asset_id}`}>Criar cortes no Auto Clips</Link>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <Alert variant="destructive" className="py-2 text-xs">{error}</Alert>}
+      <p className="text-[11px] text-muted-foreground">Até {maxMb} MB por vídeo (MP4 ou MOV). Use apenas vídeos seus ou com autorização. YouTube: só reconhecemos o vídeo; envie o arquivo original.</p>
+    </div>
+  );
+}

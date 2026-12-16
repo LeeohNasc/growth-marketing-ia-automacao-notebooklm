@@ -8,6 +8,7 @@ import { maxUploadBytes } from "@/lib/limits";
 import { listCollections, listMedia } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { Uploader } from "../upload/uploader";
+import { SmartImport } from "@/components/smart-import";
 import { LibraryView } from "./library-view";
 
 export const metadata: Metadata = { title: "Biblioteca" };
@@ -75,11 +76,15 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
                 </span>
                 <span className="min-w-0">
                   <span className="font-medium">Arraste arquivos aqui ou clique para enviar</span>
-                  <span className="block text-xs text-muted-foreground">MP4, MOV e JPEG · vários de uma vez · duplicados são avisados antes do envio</span>
+                  <span className="block text-xs text-muted-foreground">MP4, MOV e JPEG · vários de uma vez · ou cole um link do Drive, Dropbox ou URL · duplicados são avisados</span>
                 </span>
               </summary>
               <div className="border-t p-4">
                 <Uploader workspaceId={workspace.id} slug={slug} maxBytes={maxBytes} embedded />
+              </div>
+              <div className="grid gap-2 border-t p-4">
+                <p className="text-sm font-medium">Ou importe por link</p>
+                <SmartImport slug={slug} workspaceId={workspace.id} canEdit maxBytes={maxBytes} />
               </div>
             </details>
           ) : null
