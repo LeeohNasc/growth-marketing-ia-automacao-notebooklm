@@ -479,3 +479,19 @@ describe("legendas — edição", () => {
     expect(setTrack(full, "extra", { cues: [] })).toBe(full);
   });
 });
+
+describe("legendas — WebVTT", () => {
+  it("exporta VTT válido (cabeçalho, ponto nos milissegundos, escape) e reimporta pelo leitor tolerante", async () => {
+    const { captionsToVtt, parseSrt } = await import("./captions");
+    const vtt = captionsToVtt([
+      { cueId: "a", mediaId: "m", clipId: "c", start: 0, end: 1.5, t: "Olá <mundo> & cia" },
+      { cueId: "b", mediaId: "m", clipId: "c", start: 61.25, end: 3725.5, t: "linha 2" },
+    ]);
+    expect(vtt.startsWith("WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.500\nOlá &lt;mundo&gt; &amp; cia\n")).toBe(true);
+    expect(vtt).toContain("00:01:01.250 --> 01:02:05.500");
+    const back = parseSrt(vtt);
+    expect(back.ok && back.cues.map((c) => [c.s, c.e])).toEqual([[0, 1.5], [61.25, 3725.5]]);
+    const short = parseSrt("WEBVTT\n\nNOTE comentário\n\n00:01.000 --> 00:02.500 align:start\nCurto\n");
+    expect(short.ok && short.cues).toEqual([{ s: 1, e: 2.5, t: "Curto" }]);
+  });
+});

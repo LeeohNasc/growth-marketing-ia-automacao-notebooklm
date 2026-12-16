@@ -677,6 +677,16 @@ export function captionsToSrt(cues: readonly TimelineCue[]): string {
   return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.t}\n`).join("\n");
 }
 
+function vttTime(sec: number): string {
+  return srtTime(sec).replace(",", ".");
+}
+
+/** WebVTT em tempo da linha do tempo (players web, YouTube). Texto escapado (&, <, >) e sem linhas em branco internas. */
+export function captionsToVtt(cues: readonly TimelineCue[]): string {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n\s*\n/g, "\n");
+  return `WEBVTT\n\n${cues.map((c, i) => `${i + 1}\n${vttTime(c.start)} --> ${vttTime(c.end)}\n${esc(c.t)}\n`).join("\n")}`;
+}
+
 const SRT_TIME = /(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})/;
 function parseSrtTime(s: string): number | null {
   const m = SRT_TIME.exec(s);

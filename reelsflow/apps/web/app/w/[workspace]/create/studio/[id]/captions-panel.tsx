@@ -7,6 +7,7 @@ import {
   TRANSCRIBE_LANGUAGES,
   captionsOnTimeline,
   captionsToSrt,
+  captionsToVtt,
   clipStarts,
   parseSrt,
   removeCue,
@@ -106,12 +107,13 @@ export function CaptionsPanel({
     setPicked(loc.mediaId);
   }
 
-  function downloadSrt() {
-    const srt = captionsToSrt(captionsOnTimeline(cfg, caps));
-    const url = URL.createObjectURL(new Blob([srt], { type: "application/x-subrip" }));
+  function downloadSubs(kind: "srt" | "vtt") {
+    const cues = captionsOnTimeline(cfg, caps);
+    const text = kind === "srt" ? captionsToSrt(cues) : captionsToVtt(cues);
+    const url = URL.createObjectURL(new Blob([text], { type: kind === "srt" ? "application/x-subrip" : "text/vtt" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "legendas.srt";
+    a.download = `legendas.${kind}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -176,7 +178,7 @@ export function CaptionsPanel({
             <input
               ref={fileRef}
               type="file"
-              accept=".srt,application/x-subrip,text/plain"
+              accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
               className="hidden"
               data-testid="captions-srt-input"
               onChange={(e) => {
@@ -262,8 +264,11 @@ export function CaptionsPanel({
         <Button type="button" size="sm" variant="outline" onClick={addHere} disabled={!edit || !cfg.clips.length}>
           <Plus className="size-3.5" aria-hidden /> Legenda no cursor
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={downloadSrt} disabled={!anyCues}>
+        <Button type="button" size="sm" variant="outline" onClick={() => downloadSubs("srt")} disabled={!anyCues} data-testid="captions-download-srt">
           <Download className="size-3.5" aria-hidden /> Baixar SRT
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => downloadSubs("vtt")} disabled={!anyCues} data-testid="captions-download-vtt">
+          <Download className="size-3.5" aria-hidden /> Baixar VTT
         </Button>
       </div>
 

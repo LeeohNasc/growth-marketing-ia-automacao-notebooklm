@@ -216,6 +216,30 @@ export function StudioEditor(props: Props) {
   outRef.current = out;
   // ------------------------------------------------------------ legendas (M5): guardadas fora do config (coluna captions)
   const [caps, setCaps] = useState<StudioCaptions>(() => normalizeCaptions(props.project.captions));
+  // Desfazer/refazer das legendas: histórico próprio + pilha única de "tipos de edição" (vídeo × legenda), para que
+  // Ctrl+Z desfaça a ÚLTIMA edição, seja qual for. Digitação contínua (< 900 ms) vira uma só etapa.
+  const capsRef = useRef(caps);
+  const capHist = useRef<{ past: StudioCaptions[]; future: StudioCaptions[]; at: number }>({ past: [], future: [], at: 0 });
+  const editKinds = useRef<{ undo: ("cfg" | "caps")[]; redo: ("cfg" | "caps")[] }>({ undo: [], redo: [] });
+  const [, setHistTick] = useState(0);
+  const changeCaps = useCallback((upd: StudioCaptions | ((c: StudioCaptions) => StudioCaptions)) => {
+    const prev = capsRef.current;
+    const next = typeof upd === "function" ? upd(prev) : upd;
+    if (next === prev) return;
+    const h = capHist.current;
+    const k = editKinds.current;
+    const now = Date.now();
+    if (!(k.undo.at(-1) === "caps" && now - h.at < 900)) {
+      h.past = [...h.past, prev].slice(-100);
+      k.undo = [...k.undo, "caps" as const].slice(-200);
+    }
+    h.future = [];
+    h.at = now;
+    k.redo = [];
+    capsRef.current = next;
+    setCaps(next);
+    setHistTick((x) => x + 1);
+  }, []);
   const [capSave, setCapSave] = useState<CaptionSaveState>(props.captionsAvailable ? "idle" : "unavailable");
   const [transcribe, setTranscribe] = useState<TranscribeState>({ phase: "idle" });
   const capCues = useMemo(() => captionsOnTimeline(cfg, caps), [cfg, caps]);
@@ -363,7 +387,12 @@ export function StudioEditor(props: Props) {
     if (next === h.present) return;
     const now = Date.now();
     const lg = lastGroup.current;
-    const nh = group && lg && lg.g === group && now - lg.at < 900 ? { ...h, present: next } : pushHistory(h, next);
+    const merge = group && lg && lg.g === group && now - lg.at < 900;
+    const nh = merge ? { ...h, present: next } : pushHistory(h, next);
+    if (!merge) {
+      editKinds.current = { undo: [...editKinds.current.undo, "cfg" as const].slice(-200), redo: [] };
+      capHist.current.future = [];
+    }
     lastGroup.current = group ? { g: group, at: now } : null;
     histRef.current = nh;
     setHist(nh);
@@ -411,11 +440,41 @@ export function StudioEditor(props: Props) {
 
   const undo = useCallback(() => {
     lastGroup.current = null;
+    const k = editKinds.current;
+    const ch = capHist.current;
+    const kind = k.undo.at(-1) ?? (histRef.current.past.length ? "cfg" : ch.past.length ? "caps" : null);
+    if (!kind) return;
+    k.undo = k.undo.slice(0, -1);
+    k.redo = [...k.redo, kind];
+    if (kind === "caps" && ch.past.length) {
+      ch.future = [capsRef.current, ...ch.future];
+      capsRef.current = ch.past.at(-1)!;
+      ch.past = ch.past.slice(0, -1);
+      ch.at = 0;
+      setCaps(capsRef.current);
+      setHistTick((x) => x + 1);
+      return;
+    }
     histRef.current = undoHistory(histRef.current);
     setHist(histRef.current);
   }, []);
   const redo = useCallback(() => {
     lastGroup.current = null;
+    const k = editKinds.current;
+    const ch = capHist.current;
+    const kind = k.redo.at(-1) ?? (histRef.current.future.length ? "cfg" : ch.future.length ? "caps" : null);
+    if (!kind) return;
+    k.redo = k.redo.slice(0, -1);
+    k.undo = [...k.undo, kind];
+    if (kind === "caps" && ch.future.length) {
+      ch.past = [...ch.past, capsRef.current];
+      capsRef.current = ch.future[0]!;
+      ch.future = ch.future.slice(1);
+      ch.at = 0;
+      setCaps(capsRef.current);
+      setHistTick((x) => x + 1);
+      return;
+    }
     histRef.current = redoHistory(histRef.current);
     setHist(histRef.current);
   }, []);
@@ -888,10 +947,10 @@ export function StudioEditor(props: Props) {
         setTranscribe({ phase: "error", message: "Nenhuma fala encontrada no vídeo." });
         return;
       }
-      setCaps((c) => setTrack(c, mediaId, { language, source: "transcript", cues }));
+      changeCaps((c) => setTrack(c, mediaId, { language, source: "transcript", cues }));
       setTranscribe({ phase: "idle" });
     },
-    [library, props.slug, props.workspaceId, sources, supabase],
+    [library, props.slug, props.workspaceId, sources, supabase, changeCaps],
   );
 
   const togglePlay = useCallback(() => {
@@ -1283,7 +1342,7 @@ export function StudioEditor(props: Props) {
               saveState={capSave}
               transcribe={transcribe}
               fontError={capFontError}
-              onChange={setCaps}
+              onChange={changeCaps}
               onTranscribe={(m, l) => void runTranscribe(m, l)}
               onSeek={(x) => {
                 setPlaying(false);
@@ -1507,10 +1566,10 @@ export function StudioEditor(props: Props) {
           <div className="flex w-full flex-wrap items-center justify-center gap-1.5 @md:grid @md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <span className="hidden @md:block" aria-hidden />
             <div className="flex flex-wrap items-center justify-center gap-1.5">
-              <Button type="button" size="icon" variant="ghost" onClick={undo} disabled={!edit || hist.past.length === 0} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
+              <Button type="button" size="icon" variant="ghost" onClick={undo} disabled={!edit || (hist.past.length === 0 && capHist.current.past.length === 0)} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
                 <Undo2 />
               </Button>
-              <Button type="button" size="icon" variant="ghost" onClick={redo} disabled={!edit || hist.future.length === 0} aria-label="Refazer (Ctrl+Shift+Z)" title="Refazer (Ctrl+Shift+Z)">
+              <Button type="button" size="icon" variant="ghost" onClick={redo} disabled={!edit || (hist.future.length === 0 && capHist.current.future.length === 0)} aria-label="Refazer (Ctrl+Shift+Z)" title="Refazer (Ctrl+Shift+Z)">
                 <Redo2 />
               </Button>
               <Button type="button" size="icon" variant="secondary" onClick={togglePlay} disabled={total <= 0} aria-label={playing ? "Pausar (espaço)" : "Reproduzir (espaço)"}>
