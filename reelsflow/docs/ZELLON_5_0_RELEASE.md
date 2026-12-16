@@ -1,6 +1,35 @@
 # Zellon AI 5.0 — relatório de release (homologação)
 
-Data: 16/12/2026 · Branch `claude/zellon-redesign` (PR #35, rascunho) · Homologação: https://criaflow-demo.vercel.app (Supabase `oejdfucnvrsusdbjkfmm`)
+Data: 16/12/2026 · Branch `claude/zellon-redesign` (PR #35, rascunho) · Homologação: https://criaflow-demo.vercel.app (Supabase `oejdfucnvrsusdbjkfmm`) · Deploy RC: `dpl_C9BTQC5TwLj59CCdo6985pVq7r3J`
+
+## 0. Release Candidate — estado para retomar (atualizado 16/12 18:20 UTC)
+
+| Etapa | Status | Testes / evidência | Commit | Bloqueio | Próxima ação |
+|---|---|---|---|---|---|
+| 5 IA e testes | **Concluída** | Rota de cortes com provedor simulado: 17/17 (auth, origem, corpo, isolamento, viewer, JSON inválido, timestamps fora, 500, timeout com custo estimado, 429 com e sem retry, cache/idempotência por usuário, concorrência, cotas, orçamento) + cliente em janelas | `4dcf722` | — | — |
+| 6 Auto Clips Pro | **Concluída** | IA em janelas de 10 mil caracteres com sobreposição (até 12; tempos absolutos; teste com transcrição de 70 min, cortes após 3000 s); dedupe por sobreposição; destinos Reels/Shorts/TikTok/Feed; lote; cancelar | `4dcf722`, `ad88649` | — | — |
+| 7 Controle de consumo | **Preparada (local)** | Migration 46: cotas mensais por plano (`ai_credits_month`, `video_processing_minutes_month`) via `usage_ledger`, reserva atômica idempotente, erro libera, ok/timeout confirma; **desligada por padrão** (`enforce_plan_quotas=false`); apply→rollback→reapply OK; DB 320/320 | `85337f7` | Aplicar só com autorização (não foi aplicada na homologação; o código não depende dela) | Definir valores comerciais por plano |
+| 8 Legendas Pro | **Concluída** | Transcrição real (16/12), editor, estilos, posição, desfazer/refazer, SRT+VTT, burn-in, persistência — revalidado no fluxo RC | `cd9b81c` | — | — |
+| 9 Studio Pro | **Parcial** | Marca d'água nova (imagem da Biblioteca; canto/tamanho/opacidade; render real: opacidade 50% Δ≤1). Existentes: cortar/dividir/reordenar, zoom/enquadramento, áudio, textos, legendas, desfazer, autosave, 4 formatos | `0a4121e` | **PiP, tela dividida e várias trilhas de vídeo NÃO implementados** (exigem decodificar 2 vídeos por quadro na prévia e na exportação; não feito para não entregar algo simulado) | Implementar trilha de sobreposição no domínio + render |
+| 10 Auditoria | **Parcial** | Regressão automatizada completa (abaixo); fluxo RC real; celular 390 px sem rolagem em 5 telas; isolamento beta4→beta1 404 | — | Campanhas/Calendário/Agendamento/Contas/Billing auditados só pelas suítes automatizadas (sem clique manual nesta rodada) | Rodada manual nessas áreas |
+| 11 RC | **Concluída em homologação** | Ver §3 | `0a4121e` | — | Decisão do responsável |
+
+### Fluxo RC real na homologação (beta1, sem nenhuma chamada paga)
+| Passo | Resultado |
+|---|---|
+| Upload de imagem (logo) | PASS |
+| Transcrição salva (cache, sem custo; contador continua 71/600 s) | PASS — 14 trechos |
+| Auto Clips heurístico (IA desmarcada), destino TikTok, gerar | PASS — MP4 + projeto em 31 s |
+| Studio: editar legenda → desfazer → refazer | PASS |
+| Baixar VTT | PASS (WEBVTT, contém a edição) |
+| Marca d'água canto superior direito; recarregar | PASS — marca e legenda persistem |
+| Exportar → Biblioteca | PASS em 26 s; ffprobe H.264 1080×1920 + AAC, 17 s; quadro mostra marca no canto e legenda editada na zona do TikTok |
+| Celular 390 px (Início, Biblioteca, Studio, Auto Clips, editor) | PASS — 0 px de rolagem horizontal |
+| Rotas pagas chamadas | 0 (última IA 16:59 UTC, antes do fluxo; custo do dia 2 256 micros = US$ 0,0023) |
+| Erros JS | 0 |
+| Isolamento beta4 → projeto/Auto Clips da beta1 | 404; POST na rota de cortes com workspace alheio recusado (400) antes do provedor |
+
+A análise por IA real não foi repetida (regra: nenhuma chamada paga extra); está coberta pela evidência real de 16/12 (§3) e pelos 17 testes simulados.
 
 Atualização 16/12 (autorização condicional): migration 45 aplicada **só na homologação**; Groq Whisper e análise de cortes por IA **ligadas só na homologação**. Produção intocada, sem merge, sem cobrança, sem publicação em rede social. Dados usados: contas descartáveis `beta1…beta5-15122226@exemplo.test`.
 
@@ -11,7 +40,9 @@ Atualização 16/12 (autorização condicional): migration 45 aplicada **só na 
 | Studio (editor + exportação + formatos) | **GO para homologação/beta fechado** |
 | Legendas (transcrição real, edição, salvamento, burn-in) | **GO para homologação/beta fechado** |
 | Auto Clips com IA real | **GO para homologação/beta fechado** (com fallback heurístico) |
-| Produção | **NO-GO** — não avaliado nem autorizado neste sprint |
+| Marca d'água + cotas por plano (preparadas) | **GO para homologação** (cotas desligadas) |
+| Release Candidate 5.0 em homologação | **GO para beta fechado**, com PiP/tela dividida declarados como ausentes |
+| Produção | **NO-GO** — migrations 40–46 não avaliadas em produção, sem chave Groq de produção, valores comerciais das cotas não definidos |
 
 ## 2. Funcionalidades
 
@@ -23,21 +54,21 @@ Atualização 16/12 (autorização condicional): migration 45 aplicada **só na 
 - Papéis: leitor vê a tela com ações desabilitadas; outro workspace recebe 404.
 
 ### Parciais / não feitas
-- **Timeline multitrack livre**: há uma trilha de vídeo sequencial + música + camadas de texto + legendas. Não há várias trilhas de vídeo sobrepostas (PiP).
-- **Análise por IA cobre os primeiros ~10 mil caracteres da transcrição** (≈ 10–15 min de fala); o restante do vídeo fica para a seleção heurística (a tela avisa "IA analisou até m:ss").
+- **Timeline multitrack livre / PiP / tela dividida**: não implementados. Há uma trilha de vídeo sequencial + música + textos + legendas + marca d'água.
+- Análise por IA: até 12 janelas (≈ 120 mil caracteres, ~3 h de fala); acima disso o restante fica para a heurística, com aviso.
 - Transcrição: arquivo ≤ 24 MB por pedido (vídeos maiores passam pela extração de áudio no navegador).
-- Legendas não entram no histórico de desfazer/refazer.
 - Sem rastreamento de rosto/enquadramento automático (só manual).
 
 ## 3. Testes e evidências (todos executados)
 
 | Suíte | Resultado |
 |---|---|
-| Domínio (vitest) | 20 arquivos, 318 testes PASS (inclui formats 4, captions 45, clips 38, clip-project 4) |
-| Banco/RLS (`scripts/test-db.sh`, Postgres local com todas as migrations até 45) | DB 312/312, rotas 16/16, worker 163 + 5 ignorados |
-| Web tsc / eslint | 0 erros / 0 avisos |
-| E2E app (Playwright) | 96 PASS, 4 ignorados |
-| Render real (Playwright + ffprobe/ffmpeg) | 66/66 PASS — inclui formatos (5), legendas prévia×MP4 (3), extração de áudio MOV (2), Auto Clips (2) |
+| Domínio (vitest) | 22 arquivos, 326 PASS |
+| Conectores | 79 PASS |
+| Banco/RLS (`scripts/test-db.sh`, migrations até 46) | DB 320/320, rotas 33/33 (inclui cortes 17), worker 163 + 5 ignorados |
+| Web tsc / eslint / `next build` | 0 erros / 0 avisos / build OK |
+| E2E app (Playwright, desktop + celular) | 96 PASS, 4 ignorados |
+| Render real (Playwright + ffprobe/ffmpeg) | 67 PASS + 1 benchmark de desempenho (custo de 3 textos 17,9% > 15%) que passou 2/2 ao repetir isolado (4,0% e 10,7%); variação da máquina, caminho sem alteração |
 | Regressão M0–M3 | incluída nas 66 do render |
 
 ### Homologação com Groq real (deploy `dpl_5TGsmA6LFASrwULNTMDM3RmJ56MP`, conta beta1, vídeo de 70 s com fala real pt-BR)
@@ -89,7 +120,8 @@ Nenhum bug de segurança encontrado no sprint.
 | Migration | Ambiente | Situação |
 |---|---|---|
 | `20261222000045_studio_captions.sql` | homologação | **Aplicada em 16/12** — coluna `captions jsonb` (≤ 512 KB), gatilho de validação (≤ 60 trilhas, mídias do mesmo workspace), `grant update(captions)`, cópia na duplicação. Rollback: `docs/rollback/20261222000045_down.sql` |
-| 40–45 | produção | Fora do escopo; não avaliado |
+| `20261223000046_plan_ai_quotas.sql` | local | Preparada e testada (DB 8 testes); **não aplicada** em nenhum ambiente remoto. Rollback: `docs/rollback/20261223000046_down.sql` |
+| 40–46 | produção | Fora do escopo; não avaliado |
 
 ## 6. Custos e limites
 - Groq Whisper `whisper-large-v3-turbo`: US$ 0,04/hora de áudio, cobrança mínima de 10 s por requisição. Cota da migration 43: 600 s totais por workspace no período configurado; orçamento IA 500 000 micros/dia.
@@ -113,4 +145,4 @@ Nenhum bug de segurança encontrado no sprint.
 ## 8. Próximos passos
 1. Beta fechado com usuários reais na homologação, com o teto de 600 s; acompanhar `transcribe_settings.total_seconds_used` e `ai_requests`.
 2. Antes de produção (exige nova autorização): plano de migrations 40–45, chave Groq própria de produção, tetos por plano em vez do teto do ambiente.
-3. Melhorias: legendas no desfazer/refazer, várias trilhas de vídeo (PiP), análise de IA em janelas para vídeos longos.
+3. Pendências reais: PiP/tela dividida/multitrilha de vídeo; valores comerciais das cotas por plano + aplicar migration 46 (com autorização); rodada manual em Campanhas/Calendário/Agendamento/Contas/Billing.
