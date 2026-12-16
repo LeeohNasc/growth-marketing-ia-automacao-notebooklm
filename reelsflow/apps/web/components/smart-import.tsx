@@ -54,8 +54,8 @@ const mb = (n: number | null | undefined) => (n ? `${(n / 1024 / 1024).toFixed(n
 const dur = (s: number | null | undefined) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 
 export function SmartImport({
-  slug, workspaceId, canEdit, maxBytes, onImported,
-}: { slug: string; workspaceId: string; canEdit: boolean; maxBytes: number; onImported?: (mediaId: string) => void }) {
+  slug, workspaceId, canEdit, maxBytes, onImported, onUrlChange, disabled = false, sourceFilter,
+}: { slug: string; workspaceId: string; canEdit: boolean; maxBytes: number; onImported?: (mediaId: string) => void; onUrlChange?: (url: string) => void; disabled?: boolean; sourceFilter?: "youtube" | "file" }) {
   const supabase = useMemo(() => createClient(), []);
   const [url, setUrl] = useState("");
   const [checking, setChecking] = useState(false);
@@ -65,20 +65,23 @@ export function SmartImport({
   const [starting, setStarting] = useState(false);
   const thumbFor = useRef<string | null>(null);
   const notified = useRef<string | null>(null);
+  const revision = useRef(0);
   const maxMb = Math.round(Math.min(maxBytes, 50 * 1024 * 1024) / 1024 / 1024);
 
   const cls: ClassifiedUrl | null = url.trim() ? classifyImportUrl(url) : null;
   const active = row && ["queued", "downloading", "saving"].includes(row.status);
+  const wrongSource = Boolean(cls && cls.kind !== "invalid" && ((sourceFilter === "youtube" && cls.kind !== "youtube") || (sourceFilter === "file" && cls.kind === "youtube")));
 
   // verifica o link (debounce) assim que a origem é reconhecida
   useEffect(() => {
-    if (!cls || cls.kind === "invalid" || active) return;
+    if (!cls || cls.kind === "invalid" || wrongSource || active) return;
     const ctl = new AbortController();
     const t = setTimeout(async () => {
       setChecking(true);
       try {
         const r = await fetch("/api/media/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: workspaceId, url, action: "inspect" }), signal: ctl.signal });
         const j = await r.json();
+        if (ctl.signal.aborted) return;
         if (j.ok === false && !j.source) setError(j.message ?? "Não foi possível verificar o link.");
         else setInspect(j as Inspect);
       } catch {
@@ -93,16 +96,18 @@ export function SmartImport({
       setChecking(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, workspaceId]);
+  }, [url, workspaceId, sourceFilter]);
 
   // acompanha o andamento
   useEffect(() => {
     if (!row || !["queued", "downloading", "saving"].includes(row.status)) return;
+    let stopped = false;
+    const current = revision.current;
     const t = setInterval(async () => {
       const { data } = await supabase.from("media_imports").select("id, status, bytes_done, bytes_total, name, duration_s, media_asset_id, duplicate, error_code").eq("id", row.id).maybeSingle();
-      if (data) setRow(data as Row);
+      if (!stopped && current === revision.current && data) setRow(data as Row);
     }, 1500);
-    return () => clearInterval(t);
+    return () => { stopped = true; clearInterval(t); };
   }, [row, supabase]);
 
   // miniatura a partir do arquivo salvo (melhor esforço) e aviso de conclusão
@@ -144,12 +149,16 @@ export function SmartImport({
     await supabase.rpc("cancel_media_import", { p_id: row.id });
     setRow({ ...row, status: "cancelled" });
   }
-  const reset = () => {
-    setUrl("");
+  const changeUrl = (next: string) => {
+    revision.current += 1;
+    notified.current = null;
+    onUrlChange?.(next);
+    setUrl(next);
     setRow(null);
     setInspect(null);
     setError(null);
   };
+  const reset = () => changeUrl("");
 
   const pct = row?.bytes_total ? Math.min(100, Math.round((row.bytes_done / row.bytes_total) * 100)) : null;
 
@@ -160,15 +169,11 @@ export function SmartImport({
           <Link2 className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             value={url}
-            onChange={(e) => {
-              setUrl(e.target.value);
-              setInspect(null);
-              setError(null);
-            }}
-            placeholder="Cole um link: Google Drive, Dropbox, URL do vídeo ou YouTube"
+            onChange={(e) => changeUrl(e.target.value)}
+            placeholder={sourceFilter === "youtube" ? "Cole o link do YouTube" : sourceFilter === "file" ? "Cole o link do Drive, Dropbox ou MP4" : "Cole um link: Google Drive, Dropbox, URL do vídeo ou YouTube"}
             aria-label="Link do vídeo"
             className="pl-8"
-            disabled={!canEdit || Boolean(active)}
+            disabled={disabled || !canEdit || starting || Boolean(active)}
             inputMode="url"
           />
         </div>
@@ -176,9 +181,10 @@ export function SmartImport({
       </div>
       {!canEdit && <p className="text-xs text-muted-foreground">Seu papel neste workspace não permite importar vídeos.</p>}
       {cls?.kind === "invalid" && cls.reason !== "empty" && <p className="text-xs text-destructive">{IMPORT_URL_MESSAGES[cls.reason]}</p>}
+      {wrongSource && <p className="text-xs text-destructive">{sourceFilter === "youtube" ? "Use um link do YouTube ou escolha Outro link." : "Escolha YouTube para identificar esse vídeo."}</p>}
       {checking && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Verificando o link…</p>}
 
-      {inspect?.source === "youtube" && !row && (
+      {!wrongSource && inspect?.source === "youtube" && !row && (
         <div className="grid gap-2 rounded-lg border p-2 sm:grid-cols-[8rem_minmax(0,1fr)]" data-testid="smart-import-youtube">
           {inspect.info?.thumbnail && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -194,7 +200,7 @@ export function SmartImport({
         </div>
       )}
 
-      {inspect && inspect.source !== "youtube" && !row && (
+      {!wrongSource && inspect && inspect.source !== "youtube" && !row && (
         inspect.ok ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm" data-testid="smart-import-preview">
             <div className="min-w-0">
@@ -205,7 +211,7 @@ export function SmartImport({
               {inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024) ? <p className="text-xs text-destructive">{importErrorMessage("too_large", maxMb)}</p> : null}
               {inspect.mime === null && <p className="text-xs text-destructive">{importErrorMessage("not_video", maxMb)}</p>}
             </div>
-            <Button type="button" size="sm" onClick={() => void start()} disabled={!canEdit || starting || inspect.mime === null || Boolean(inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024))}>
+            <Button type="button" size="sm" onClick={() => void start()} disabled={disabled || !canEdit || starting || inspect.mime === null || Boolean(inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024))}>
               {starting && <Loader2 className="animate-spin" aria-hidden />} Importar
             </Button>
           </div>
@@ -228,7 +234,7 @@ export function SmartImport({
             {active ? (
               <Button type="button" size="sm" variant="outline" onClick={() => void cancel()}><X aria-hidden /> Cancelar</Button>
             ) : (
-              <Button type="button" size="sm" variant="ghost" onClick={reset}>Novo link</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={reset} disabled={disabled}>Novo link</Button>
             )}
           </div>
           {active && (
@@ -245,7 +251,7 @@ export function SmartImport({
         </div>
       )}
       {error && <Alert variant="destructive" className="py-2 text-xs">{error}</Alert>}
-      <p className="text-[11px] text-muted-foreground">Até {maxMb} MB por vídeo (MP4 ou MOV). Use apenas vídeos seus ou com autorização. YouTube: só reconhecemos o vídeo; envie o arquivo original.</p>
+      <p className="text-[11px] text-muted-foreground">{sourceFilter === "youtube" ? "Reconhecemos o vídeo do link. Para processar, use o arquivo original autorizado." : <>Até {maxMb} MB por vídeo (MP4 ou MOV). Use apenas vídeos seus ou com autorização.{!sourceFilter && " YouTube: só reconhecemos o vídeo; envie o arquivo original."}</>}</p>
     </div>
   );
 }
