@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Download, FileUp, FolderOpen, Link2, Loader2, Play, Scissors, Search, Send, Upload, Wand2, X } from "lucide-react";
 import {
   CAPTION_PRESET_IDS,
@@ -41,6 +41,15 @@ import { Uploader } from "../../upload/uploader";
 export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null };
 type SourceMode = "library" | "youtube" | "link";
 
+const WIDE = "(min-width: 1024px)";
+const subscribeWide = (cb: () => void) => {
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+};
+/** true no layout de duas colunas (lg); no servidor assume desktop. */
+const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
+
 /** Ícone minimalista do YouTube (o lucide não traz marcas). */
 function YouTubeIcon({ className }: { className?: string }) {
   return (
@@ -70,6 +79,7 @@ const MAX_BATCH = 10;
 export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
+  const isWide = useWide();
   // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
   const [sourceMode, setSourceMode] = useState<SourceMode>("library");
   const [origin, setOrigin] = useState<string>("library");
@@ -393,6 +403,53 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setRunning(false);
   }
 
+  // vídeo selecionado / instruções de importação: no celular logo após a etapa 1 (antes das etapas bloqueadas); no desktop na coluna da direita
+  const statusCard = (
+video ? (
+          <div className="flex items-center gap-3 rounded-xl border border-primary/40 bg-card p-3" data-testid="clips-selected" data-media-id={video.id}>
+            <span className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded bg-muted">
+              {video.thumbUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={video.thumbUrl} alt="" className="size-full object-cover" />
+              ) : (
+                <Play className="size-4 text-muted-foreground" aria-hidden />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] text-muted-foreground">Vídeo que será processado</p>
+              <p className="truncate text-sm font-medium" data-testid="clips-selected-name">{video.name}</p>
+              <p className="text-[11px] text-muted-foreground">{[ORIGIN_LABEL[origin] ?? "Biblioteca", video.durationS ? fmt(video.durationS) : null, sourceReady ? null : "analisando…"].filter(Boolean).join(" · ")}</p>
+            </div>
+          </div>
+        ) : sourceMode === "youtube" && linkKind === "youtube" ? (
+          <div className="grid gap-3 rounded-xl border bg-card p-4 text-sm" data-testid="clips-youtube-waiting">
+            <p className="flex items-center gap-2 font-semibold"><Loader2 className="size-4 text-primary" aria-hidden /> Aguardando arquivo original</p>
+            <p className="text-xs text-muted-foreground">O YouTube não permite baixar o vídeo por este link. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
+            <ol className="grid list-decimal gap-1 pl-5 text-xs text-muted-foreground">
+              <li>No YouTube Studio, abra <span className="text-foreground">Conteúdo</span>, clique em <span className="text-foreground">⋮</span> no vídeo e escolha <span className="text-foreground">Baixar</span>.</li>
+              <li>Envie o arquivo para a Biblioteca ou coloque no Google Drive/Dropbox e cole o link em “Outro link”.</li>
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm" variant="outline">
+                <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">Abrir YouTube Studio</a>
+              </Button>
+              {canEdit && (
+                <Button type="button" size="sm" onClick={() => { chooseSource("library"); setUploadOpen(true); }} data-testid="clips-youtube-upload">
+                  <Upload aria-hidden /> Enviar arquivo original
+                </Button>
+              )}
+              <Button type="button" size="sm" variant="outline" onClick={() => chooseSource("link")}>
+                <Link2 aria-hidden /> Usar link do Drive ou Dropbox
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground" data-testid="clips-source-empty">
+            {sourceMode === "library" ? "Escolha um vídeo da Biblioteca para começar." : sourceMode === "youtube" ? "Cole o link do YouTube para identificar o vídeo." : "Cole o link do Drive, Dropbox ou de um MP4/MOV e importe. O vídeo importado será o único selecionado."}
+          </div>
+        )
+  );
+
   return (
     <div className="grid gap-4 md:h-full md:overflow-y-auto lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" data-testid="auto-clips">
       <section className="grid content-start gap-3 rounded-xl border bg-card p-3 lg:overflow-y-auto" aria-label="Vídeo e transcrição">
@@ -486,6 +543,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
             {video && <p className="flex items-center gap-1.5 text-xs font-medium text-success" data-testid="clips-link-selected"><Check className="size-3.5" aria-hidden /> Selecionado: {video.name}</p>}
           </div>
         )}
+        {!isWide && statusCard}
         {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
 
         <fieldset disabled={!sourceReady} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", !sourceReady && "opacity-50")} data-testid="clips-step-transcribe">
@@ -584,49 +642,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
           }
         }} />
         {items.length > 0 && <p className="text-[11px] text-muted-foreground">{CLIP_SCORE_DISCLAIMER}</p>}
-        {video ? (
-          <div className="flex items-center gap-3 rounded-xl border border-primary/40 bg-card p-3" data-testid="clips-selected" data-media-id={video.id}>
-            <span className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded bg-muted">
-              {video.thumbUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={video.thumbUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <Play className="size-4 text-muted-foreground" aria-hidden />
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-muted-foreground">Vídeo que será processado</p>
-              <p className="truncate text-sm font-medium" data-testid="clips-selected-name">{video.name}</p>
-              <p className="text-[11px] text-muted-foreground">{[ORIGIN_LABEL[origin] ?? "Biblioteca", video.durationS ? fmt(video.durationS) : null, sourceReady ? null : "analisando…"].filter(Boolean).join(" · ")}</p>
-            </div>
-          </div>
-        ) : sourceMode === "youtube" && linkKind === "youtube" ? (
-          <div className="grid gap-3 rounded-xl border bg-card p-4 text-sm" data-testid="clips-youtube-waiting">
-            <p className="flex items-center gap-2 font-semibold"><Loader2 className="size-4 text-primary" aria-hidden /> Aguardando arquivo original</p>
-            <p className="text-xs text-muted-foreground">O YouTube não permite baixar o vídeo por este link. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
-            <ol className="grid list-decimal gap-1 pl-5 text-xs text-muted-foreground">
-              <li>No YouTube Studio, abra <span className="text-foreground">Conteúdo</span>, clique em <span className="text-foreground">⋮</span> no vídeo e escolha <span className="text-foreground">Baixar</span>.</li>
-              <li>Envie o arquivo para a Biblioteca ou coloque no Google Drive/Dropbox e cole o link em “Outro link”.</li>
-            </ol>
-            <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm" variant="outline">
-                <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">Abrir YouTube Studio</a>
-              </Button>
-              {canEdit && (
-                <Button type="button" size="sm" onClick={() => { chooseSource("library"); setUploadOpen(true); }} data-testid="clips-youtube-upload">
-                  <Upload aria-hidden /> Enviar arquivo original
-                </Button>
-              )}
-              <Button type="button" size="sm" variant="outline" onClick={() => chooseSource("link")}>
-                <Link2 aria-hidden /> Usar link do Drive ou Dropbox
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground" data-testid="clips-source-empty">
-            {sourceMode === "library" ? "Escolha um vídeo da Biblioteca para começar." : sourceMode === "youtube" ? "Cole o link do YouTube para identificar o vídeo." : "Cole o link do Drive, Dropbox ou de um MP4/MOV e importe. O vídeo importado será o único selecionado."}
-          </div>
-        )}
+        {isWide && statusCard}
         <ul className="grid gap-2" data-testid="clips-list">
           {items.map((x) => {
             const j = jobs[x.c.id];
