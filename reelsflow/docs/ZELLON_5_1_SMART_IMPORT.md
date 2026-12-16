@@ -79,3 +79,84 @@ Base: PR #36 (`fix/autoclips-source-isolation`), revisado e integrado (fast-forw
   - exportação real de MP4 usando apenas o vídeo selecionado.
 
 **Residual:** no celular, as instruções de "Aguardando arquivo original" aparecem abaixo das etapas 2 e 3, que estão desabilitadas.
+
+## RC3 — celular, importação real pelo Drive e proposta para vídeos longos
+
+### Correções
+- **Ordem no celular.** O cartão do vídeo selecionado ou das instruções de importação ("Aguardando arquivo original") aparece logo após a etapa 1, antes das etapas bloqueadas.
+  - Abaixo de 1024 px vai para a coluna da esquerda; no desktop continua à direita.
+  - O cartão é renderizado uma única vez (`useSyncExternalStore` + `matchMedia`), sem DOM duplicado.
+- **Porcentagem de progresso.** Quando a origem não envia o tamanho do arquivo durante o download (caso do Google Drive), o total passa a vir do tamanho medido na prévia.
+
+### Validação com arquivos reais (homologação, workspace beta1)
+Os arquivos são MP4 de câmera da conta dona do projeto, já compartilhados como "qualquer pessoa com o link". A transcrição automática ficou desligada nos testes.
+
+| Cenário | Resultado |
+|---|---|
+| Drive 58,7 MB | Reconhecido (56 MB na prévia) e recusado antes de baixar, com o botão Importar bloqueado |
+| Drive 37,8 MB | Importado em 11 s no servidor; pronto e selecionado em 74 s no total (a maior parte é a análise do worker) |
+| Mesmo link de novo | Reaproveita a mesma mídia (1,8 s) |
+| Outro formato do link do mesmo arquivo (`open?id=`) | Mesma mídia, sem cópia |
+| Cancelamento logo após iniciar (46,1 MB) | Cancelado; nenhuma mídia selecionada |
+| Outro workspace tentando importar no beta1 | HTTP 404; não vê a mídia |
+| Celular 390 px | Instruções acima de "Transcrever" (YouTube e Biblioteca) |
+| Progresso em porcentagem (Drive 41,9 MB) | **FALHOU / não demonstrado:** a tela mostrou só 0% e depois "Salvando" |
+
+Observações:
+- **Progresso:** a correção da porcentagem foi implantada, mas não consegui demonstrar a barra subindo em um arquivo real do Drive.
+  - O servidor registra o andamento a cada 1,5 s e o download inteiro levou de 11 a 15 s, contando a espera do Google.
+  - Hipótese, não confirmada: a transferência em si dura poucos segundos e termina entre duas leituras da tela.
+  - O teste com link direto lento, feito no RC1, mostrou o andamento.
+- Em um teste anterior, o clique de cancelar chegou tarde e o arquivo de 46,1 MB (C0008) terminou de importar. Ele ficou na Biblioteca do beta1, junto com C0009 e C0007.
+- **Dropbox real não foi testado.** Não há conector do Dropbox nesta sessão e nenhum link foi informado. O caminho de código é o mesmo do link direto; só os erros de "não público" foram validados.
+
+### Proposta técnica: arquivos de 100 MB, 500 MB e 1 GB
+**Nada foi alterado na infraestrutura.** As fases 2 e 3 exigem autorização porque geram custo.
+
+**Onde o sistema quebra hoje**
+
+| Ponto | Limite atual | 100 MB | 500 MB | 1 GB |
+|---|---|---|---|---|
+| Storage Supabase (plano Free) | 50 MB por arquivo (doc oficial: Free 50 MB, Pro até 500 GB) | ✗ | ✗ | ✗ |
+| Upload do computador | Já é retomável (TUS) | ✓ com Pro | ✓ com Pro | ✓ com Pro |
+| Importação por link | Arquivo inteiro na memória da função; 200 s de prazo (`maxDuration` 300) | ⚠ | ✗ memória e tempo | ✗ |
+| Transcrição | Áudio extraído no navegador a partir do vídeo inteiro; envio até 24 MB | ✓ | ⚠ memória no celular | ✗ celular, ⚠ desktop |
+| Cortes (render) | O navegador baixa o original inteiro (custo de saída de dados a cada sessão) | ✓ | ⚠ | ✗ celular |
+
+**Fase 1 — sem custo, pode ser feita agora**
+1. **Importação em fluxo.** Ler a origem e enviar ao storage em partes de 6 MB por TUS. A memória fica constante, e o código já existe no Uploader.
+2. **Importação em partes retomáveis.** `media_imports` ganha `offset` e `tus_url`. Cada execução (rota com `after()` ou o tick do worker) baixa uma faixa de 64–128 MB por `Range` e envia com `PATCH` no mesmo offset.
+   - Uma falha continua do ponto onde parou e nenhuma execução passa de 300 s.
+   - O pedido com `Range` funcionou no Drive (a prévia já usa) e no link direto.
+3. **Limites por bytes.** Além do limite diário por quantidade, um limite de bytes importados por dia e por mês por workspace, ligado ao plano.
+4. **Aviso no celular** para vídeos acima de ~200 MB: o processamento acontece no aparelho.
+
+Tudo isso pode ser testado agora com arquivos menores que 50 MB.
+
+**Fase 2 — exige plano Pro do Supabase (decisão comercial)**
+1. Subir o limite global e o do bucket `media` para 1 GB, sem passar a 500 GB. O limite por plano já existe no app (`app.max_upload_bytes`).
+2. **Transcrição só do áudio.** Extrair a trilha de áudio lendo apenas o índice e os trechos de áudio do MP4 por `Range` (demux em fluxo, ex.: mp4box.js), sem baixar o vídeo.
+   - Áudio mono de baixa taxa tem cerca de 15 MB por hora.
+   - Mandar em pedaços de até 24 MB para a rota atual, que já tem teto de segundos.
+3. **Cortes só do trecho.** Baixar apenas as faixas de bytes do trecho escolhido (índice do MP4), em vez do original inteiro. Isso reduz o custo de saída de dados de 1 GB por sessão para poucos MB por corte.
+
+**Fase 3 — opcional para 1 GB ou mais e para o celular: serviço de mídia no servidor**
+- Um contêiner com ffmpeg (fila já existente → worker de mídia) que gera uma versão reduzida de edição (720p, ~1–2 Mbit/s) e o áudio para transcrição.
+- O navegador passa a editar sobre a versão reduzida, e só a exportação final usa o original.
+- É o único caminho robusto para o celular. Custa CPU por minuto de vídeo, e o fornecedor e o preço ainda precisam ser escolhidos e orçados.
+
+**Controle de custos (vale para todas as fases)**
+- Limites por plano para: bytes armazenados, bytes importados por mês, minutos de transcrição (o teto e as cotas já existem) e vídeos simultâneos (já: 2 por workspace).
+- Retenção: apagar originais grandes após N dias, mantendo a versão reduzida e os cortes, com aviso prévio.
+- Medir antes de liberar: registrar bytes importados, minutos transcritos e saída de dados por workspace.
+- Teto global de gasto mensal com alerta antes de abrir a funcionalidade para todos.
+
+**Preços (não verificados aqui):** mensalidade do Pro, armazenamento e saída de dados além da franquia, e o preço da transcrição por hora precisam ser confirmados nas páginas oficiais antes da decisão. Nenhum valor foi presumido neste relatório.
+
+**Recomendação.** Executar a fase 1 primeiro: não tem custo e elimina o risco de memória e de tempo. Só depois decidir pelo Pro (fase 2), começando com limite de 500 MB. A fase 3 só se justifica quando houver demanda real por celular ou por vídeos acima de 1 GB.
+
+### Regressão RC3
+- tsc 0, eslint 0, build OK, E2E 96 passaram (+4 ignorados).
+- 28/28 cenários do RC2 repetidos na homologação final (`dpl_5ZkX7j3yM8uvZty1c8zRuEdrZyL2`), incluindo a exportação real de MP4.
+- Drive real e checagens do RC3: **8/9**. A falha é a porcentagem de progresso descrita acima (`docs/evidencias/smart-import-rc3/drive-real.json`).
+- Sem migrations e sem custo de IA nesta rodada.
