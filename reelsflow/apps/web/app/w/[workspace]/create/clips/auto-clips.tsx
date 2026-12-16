@@ -6,7 +6,10 @@ import {
   CAPTION_PRESET_IDS,
   CAPTION_PRESET_LABEL,
   CLIP_SCORE_DISCLAIMER,
+  CLIP_DESTINATIONS,
+  CLIP_DESTINATION_SPEC,
   CLIP_TARGETS,
+  type ClipDestination,
   TRANSCRIBE_LANGUAGES,
   adjustCandidate,
   buildClipProject,
@@ -60,6 +63,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [withCaptions, setWithCaptions] = useState(true);
   const [preset, setPreset] = useState<CaptionPreset>("bold");
   const [resolution, setResolution] = useState<1920 | 1280>(1920);
+  const [destination, setDestination] = useState<ClipDestination>("reels");
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [running, setRunning] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -217,6 +221,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         mediaId,
         sourceDurationS: src.durationS,
         offsetX: x.offsetX,
+        destination,
         captions: withCaptions ? { segments, language: lang, preset } : null,
       });
       let projectId: string | undefined;
@@ -399,7 +404,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   </label>
                   <label className="flex items-center gap-1">
                     Enquadramento
-                    <input type="range" min={-1} max={1} step={0.05} value={x.offsetX} disabled={running} onChange={(e) => update(x.c.id, (y) => ({ ...y, offsetX: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Posição horizontal do enquadramento 9:16" />
+                    <input type="range" min={-1} max={1} step={0.05} value={x.offsetX} disabled={running} onChange={(e) => update(x.c.id, (y) => ({ ...y, offsetX: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Posição horizontal do enquadramento" />
                     <span className="tabular-nums">{x.offsetX === 0 ? "centro" : x.offsetX < 0 ? "esq." : "dir."}</span>
                   </label>
                 </div>
@@ -461,10 +466,20 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                 </NativeSelect>
               </label>
               <label className="flex items-center gap-1.5">
+                Destino
+                <NativeSelect value={destination} onChange={(e) => setDestination((CLIP_DESTINATIONS.find((d) => d === e.target.value) ?? "reels") as ClipDestination)} disabled={running} data-testid="clips-destination">
+                  {CLIP_DESTINATIONS.map((d) => (
+                    <option key={d} value={d}>
+                      {CLIP_DESTINATION_SPEC[d].label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+              <label className="flex items-center gap-1.5">
                 Resolução
                 <NativeSelect value={String(resolution)} onChange={(e) => setResolution(e.target.value === "1280" ? 1280 : 1920)} disabled={running}>
-                  <option value="1920">1080×1920</option>
-                  <option value="1280">720×1280</option>
+                  <option value="1920">Alta (1080p)</option>
+                  <option value="1280">Média (720p)</option>
                 </NativeSelect>
               </label>
             </div>

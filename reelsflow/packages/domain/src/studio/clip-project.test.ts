@@ -43,3 +43,16 @@ describe("Auto Clips → projeto do Studio", () => {
     expect(p.captions).toBeNull();
   });
 });
+
+describe("Auto Clips — destinos", () => {
+  it("define formato do quadro e altura da legenda por destino", async () => {
+    const { buildClipProject, CLIP_DESTINATION_SPEC } = await import("./clip-project");
+    const base = { candidate: { startS: 0, endS: 10, title: "t" }, mediaId: "00000000-0000-4000-8000-000000000001", sourceDurationS: 20, captions: { segments: [{ s: 0, e: 4, t: "olá mundo" }], language: "pt" as const, preset: "bold" as const } };
+    const tk = buildClipProject({ ...base, destination: "tiktok" });
+    expect(tk.config.format).toBeUndefined(); // 9:16 não é gravado
+    expect(tk.captions!.style.y).toBe(CLIP_DESTINATION_SPEC.tiktok.captionY);
+    const feed = buildClipProject({ ...base, destination: "feed" });
+    expect(feed.config.format).toBe("4:5");
+    expect(feed.captions!.style.y).toBe(0.8);
+  });
+});
