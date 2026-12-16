@@ -394,8 +394,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid="auto-clips">
-      <section className="grid content-start gap-3 rounded-xl border bg-card p-3" aria-label="Vídeo e transcrição">
+    <div className="grid gap-4 md:h-full md:overflow-y-auto lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" data-testid="auto-clips">
+      <section className="grid content-start gap-3 rounded-xl border bg-card p-3 lg:overflow-y-auto" aria-label="Vídeo e transcrição">
         <h2 className="text-sm font-semibold">1. Selecionar ou importar vídeo</h2>
         <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Origem do vídeo" data-testid="clips-source-picker">
           {SOURCES.map(({ id, label, Icon }) => (
@@ -576,7 +576,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         )}
       </section>
 
-      <section className="grid content-start gap-3" aria-label="Cortes sugeridos">
+      <section className="grid content-start gap-3 lg:overflow-y-auto lg:pr-1" aria-label="Cortes sugeridos">
         <video ref={videoEl} className={cn("max-h-64 w-full rounded-lg bg-black", !items.length && "hidden")} controls playsInline onTimeUpdate={(e) => {
           if (stopAt.current !== null && e.currentTarget.currentTime >= stopAt.current) {
             e.currentTarget.pause();
