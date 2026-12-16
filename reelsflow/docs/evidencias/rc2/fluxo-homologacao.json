@@ -1,0 +1,32 @@
+{
+  "2ª trilha persiste após recarregar": {
+    "pass": true,
+    "d": {
+      "pipAfter": true,
+      "sizeAfter": "0.5"
+    }
+  },
+  "exportação com 2 vídeos + texto + legenda + marca → Biblioteca": {
+    "pass": true,
+    "d": {
+      "s": 19
+    }
+  },
+  "MP4 baixado": {
+    "pass": true
+  },
+  "celular 390px sem rolagem horizontal no Studio": {
+    "pass": true,
+    "d": {
+      "ow": 0
+    }
+  },
+  "nenhuma chamada paga": {
+    "pass": true,
+    "d": []
+  },
+  "sem erros de JavaScript": {
+    "pass": true,
+    "d": []
+  }
+}
