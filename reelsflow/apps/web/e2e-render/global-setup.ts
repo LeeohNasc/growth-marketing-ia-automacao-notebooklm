@@ -43,6 +43,17 @@ export default async function setup() {
   // Studio Pro M3 (textos): fundo liso 1080×1920 (mesma resolução do arquivo, sem reescala) para comparar a prévia
   // com o MP4 pixel a pixel na região do texto.
   ff("-f", "lavfi", "-i", "color=c=0x1e293b:s=1080x1920:rate=30", "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "text-bg.mp4"));
+  // M4 (formatos): faixas de cor conhecidas para conferir o enquadramento "cover" em cada formato pelo pixel.
+  // Horizontal 1600×900 com 4 colunas e vertical 900×1600 com 4 linhas (vermelho, verde, azul, amarelo).
+  const bands = (w: number, h: number, vertical: boolean) => {
+    const cols = ["0xd62828", "0x16a34a", "0x1d4ed8", "0xfacc15"];
+    const step = (vertical ? h : w) / 4;
+    return `color=c=${cols[0]}:s=${w}x${h}:rate=30` + cols.slice(1).map((c, i) => vertical
+      ? `,drawbox=x=0:y=${step * (i + 1)}:w=${w}:h=${step}:color=${c}:t=fill`
+      : `,drawbox=x=${step * (i + 1)}:y=0:w=${step}:h=${h}:color=${c}:t=fill`).join("");
+  };
+  ff("-f", "lavfi", "-i", bands(1600, 900, false), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "stripes-h.mp4"));
+  ff("-f", "lavfi", "-i", bands(900, 1600, true), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "stripes-v.mp4"));
   // Música só de áudio (migration 28): MP3 44,1 kHz com etiqueta ID3 e M4A AAC 48 kHz, 6 s, 550 Hz.
   ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=44100", "-t", "6", "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", "title=Trilha", path.join(fx, "music.mp3"));
   ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "6", "-c:a", "aac", "-ac", "2", path.join(fx, "music.m4a"));

@@ -19,8 +19,10 @@ export type StudioProjectRow = {
   id: string; workspace_id: string; created_by: string | null; title: string; config: Json;
   render_status: CardRenderStatus; render_error: string | null; rendered_media_id: string | null; render_started_at: string | null; rendered_at: string | null;
   created_at: string; updated_at: string;
+  /** migration 45 — ausente onde a migration ainda não foi aplicada */
+  captions?: Json | null;
 };
-type StudioProjectUpdate = { title?: string; config?: Json };
+type StudioProjectUpdate = { title?: string; config?: Json; captions?: Json | null };
 export type EditorialCardRow = {
   id: string; workspace_id: string; created_by: string | null; template_type: "editorial_card"; template_version: number;
   title: string; page_name: string; username: string; headline: string; caption: string | null; hashtags: string[];

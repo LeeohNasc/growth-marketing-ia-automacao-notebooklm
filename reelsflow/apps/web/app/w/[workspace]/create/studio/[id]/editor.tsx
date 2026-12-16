@@ -36,7 +36,10 @@ import {
   COLOR_PRESETS,
   COLOR_PRESET_IDS,
   NEUTRAL_COLOR,
-  STUDIO_OUTPUT,
+  STUDIO_FORMATS,
+  STUDIO_FORMAT_LABEL,
+  setStudioFormat,
+  studioOutputSize,
   addClip,
   applyColorLut,
   applyColorToAll,
@@ -97,7 +100,7 @@ import { Label } from "@/components/ui/label";
 import type { CardRenderStatus } from "@/lib/database.types";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
-import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
+import { probeStudioSource, renderStudioVideo, supportedStudioResolutions } from "@/lib/studio/render";
 import { createClient } from "@/lib/supabase/client";
 import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
@@ -119,7 +122,6 @@ type Props = {
 type Tool = "media" | "audio" | "text";
 type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; mediaStatus?: string };
 
-const OUT_RATIO = STUDIO_OUTPUT.width / STUDIO_OUTPUT.height; // 9:16, igual ao arquivo exportado
 /** Largura máxima do quadro processado com cor DURANTE a reprodução (pausado, usa o buffer inteiro). */
 const COLOR_PLAY_W = 540;
 const COLOR_LABELS: Record<(typeof COLOR_ADJUST_KEYS)[number], string> = {
@@ -195,6 +197,27 @@ export function StudioEditor(props: Props) {
   const histRef = useRef(hist);
   const cfg = hist.present;
   const cfgRef = useRef(cfg);
+  // M4: quadro da prévia = quadro do arquivo final no formato do projeto (coordenadas do tamanho cheio).
+  const out = studioOutputSize(cfg.format);
+  const outRatio = out.width / out.height;
+  const outRef = useRef(out);
+  outRef.current = out;
+  useEffect(() => {
+    let alive = true;
+    setEncodable(null);
+    supportedStudioResolutions(cfg.format)
+      .then((r) => {
+        if (!alive) return;
+        setEncodable(r);
+        // a resolução escolhida não é suportada: passa para a que o aparelho aceita
+        if (r.length && !r.includes(resolution)) setResolution(r[0]!);
+      })
+      .catch(() => alive && setEncodable([]));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg.format]);
   cfgRef.current = cfg;
   const [title, setTitle] = useState(props.project.title);
   const [saveState, setSaveState] = useState<"saved" | "pending" | "error">("saved");
@@ -238,6 +261,8 @@ export function StudioEditor(props: Props) {
   const [audioMsg, setAudioMsg] = useState<string | null>(null);
   const [rights, setRights] = useState(false);
   const [resolution, setResolution] = useState<1920 | 1280>(1920);
+  // Resoluções que o codificador DESTE aparelho aceita no formato atual (null = ainda verificando).
+  const [encodable, setEncodable] = useState<(1920 | 1280)[] | null>(null);
   const [quality, setQuality] = useState<"high" | "medium">("high");
   const [render, setRender] = useState<RenderState>({ phase: "idle", progress: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -287,14 +312,15 @@ export function StudioEditor(props: Props) {
   const pendingLoad = notLoaded.length > 0;
   const shownIssues = issues.filter((i) => !(pendingLoad && (i.code.startsWith("missing_") || i.code === "music_missing")));
   // Tamanho estimado (taxas medidas): acima do limite de envio, bloqueia ANTES de gastar minutos renderizando.
+  const dimLabel = (r: 1920 | 1280) => { const d = studioOutputSize(cfg.format, r); return `${d.width}×${d.height}`; };
   const estBytes = estimateStudioExportBytes(total, resolution, quality);
   const tooBig = total > 0 && estBytes > MAX_SPLIT_BYTES;
   if (tooBig) {
     const alt = (
       [
-        [1920, "medium", "1080×1920 em qualidade média"],
-        [1280, "high", "720×1280 em qualidade alta"],
-        [1280, "medium", "720×1280 em qualidade média"],
+        [1920, "medium", `${dimLabel(1920)} em qualidade média`],
+        [1280, "high", `${dimLabel(1280)} em qualidade alta`],
+        [1280, "medium", `${dimLabel(1280)} em qualidade média`],
       ] as const
     ).find(([r, q]) => estimateStudioExportBytes(total, r, q) <= MAX_SPLIT_BYTES);
     shownIssues.push({
@@ -504,18 +530,20 @@ export function StudioEditor(props: Props) {
     const ctx = c?.getContext("2d");
     if (!c || !ctx) return;
     const conf = cfgRef.current;
+    const OUT = outRef.current;
+    const OUT_RATIO = OUT.width / OUT.height;
     // O buffer acompanha o tamanho exibido (× densidade de pixels); o desenho é sempre em coordenadas do arquivo final.
-    const k = c.width / STUDIO_OUTPUT.width;
+    const k = c.width / OUT.width;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.imageSmoothingQuality = "high";
     ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+    ctx.fillRect(0, 0, OUT.width, OUT.height);
     const loc = locate(conf, tRef.current);
     if (!loc) {
       ctx.fillStyle = "#8b8b99";
       ctx.font = "600 44px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Adicione clipes à linha do tempo", STUDIO_OUTPUT.width / 2, STUDIO_OUTPUT.height / 2);
+      ctx.fillText("Adicione clipes à linha do tempo", OUT.width / 2, OUT.height / 2);
       return;
     }
     const id = loc.clip.mediaId;
@@ -532,12 +560,12 @@ export function StudioEditor(props: Props) {
     }
     const frame = lastFrame.current[id];
     if (frame) {
-      const crop = coverCrop({ width: frame.width, height: frame.height }, { w: STUDIO_OUTPUT.width, h: STUDIO_OUTPUT.height }, loc.clip);
+      const crop = coverCrop({ width: frame.width, height: frame.height }, { w: OUT.width, h: OUT.height }, loc.clip);
       const key = colorKey(loc.clip.color);
       if (!lutCache.current.has(key)) lutCache.current.set(key, buildColorLut(loc.clip.color));
       const lut = lutCache.current.get(key)!;
       if (!lut) {
-        ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+        ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, 0, 0, OUT.width, OUT.height);
       } else {
         // Mesma tabela do arquivo final, aplicada nos pixels. Reproduzindo: quadro de até 540 px de largura
         // (mantém a fluidez); pausado: no tamanho do buffer.
@@ -554,13 +582,13 @@ export function StudioEditor(props: Props) {
         const img = wctx.getImageData(0, 0, ww, wh);
         applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww);
         wctx.putImageData(img, 0, 0);
-        ctx.drawImage(work, 0, 0, STUDIO_OUTPUT.width, STUDIO_OUTPUT.height);
+        ctx.drawImage(work, 0, 0, OUT.width, OUT.height);
         if (compareRef.current) {
           ctx.fillStyle = "rgba(255,255,255,0.9)";
-          ctx.fillRect(STUDIO_OUTPUT.width / 2 - 2, 0, 4, STUDIO_OUTPUT.height);
+          ctx.fillRect(OUT.width / 2 - 2, 0, 4, OUT.height);
           ctx.font = "700 40px system-ui, sans-serif";
           ctx.textAlign = "center";
-          for (const [txt, x] of [["Antes", STUDIO_OUTPUT.width / 4], ["Depois", (STUDIO_OUTPUT.width * 3) / 4]] as const) {
+          for (const [txt, x] of [["Antes", OUT.width / 4], ["Depois", (OUT.width * 3) / 4]] as const) {
             ctx.fillStyle = "rgba(0,0,0,0.6)";
             ctx.fillRect(x - 100, 36, 200, 64);
             ctx.fillStyle = "#fff";
@@ -572,7 +600,7 @@ export function StudioEditor(props: Props) {
       ctx.fillStyle = "#8b8b99";
       ctx.font = "600 44px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", STUDIO_OUTPUT.width / 2, STUDIO_OUTPUT.height / 2);
+      ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", OUT.width / 2, OUT.height / 2);
     }
   }, [loading, loadError]);
   /** Quadro + textos (mesma função de desenho da exportação) + contorno do texto selecionado (só na prévia). */
@@ -581,8 +609,8 @@ export function StudioEditor(props: Props) {
     const ctx = canvasRef.current?.getContext("2d");
     const texts = cfgRef.current.texts;
     if (!ctx || !texts?.length) return;
-    const W = STUDIO_OUTPUT.width;
-    const H = STUDIO_OUTPUT.height;
+    const W = outRef.current.width;
+    const H = outRef.current.height;
     drawTexts(ctx, texts, tRef.current, W, H);
     const sx = texts.find((x) => x.id === selectedTextRef.current);
     if (sx && tRef.current >= sx.startS && tRef.current < sx.endS && !playingRef.current) {
@@ -808,8 +836,8 @@ export function StudioEditor(props: Props) {
     const texts = cfgRef.current.texts;
     if (!c || !ctx || !texts?.length) return;
     const r = c.getBoundingClientRect();
-    const W = STUDIO_OUTPUT.width;
-    const H = STUDIO_OUTPUT.height;
+    const W = outRef.current.width;
+    const H = outRef.current.height;
     const px = ((e.clientX - r.left) / r.width) * W;
     const py = ((e.clientY - r.top) / r.height) * H;
     const hit = textAtPoint(ctx, texts, tRef.current, px, py, W, H);
@@ -987,7 +1015,7 @@ export function StudioEditor(props: Props) {
     return () => document.removeEventListener("click", onClick);
   }, []);
 
-  // Altura do editor (limita a linha do tempo) e maior retângulo 9:16 que cabe na área da prévia, sem cortes.
+  // Altura do editor (limita a linha do tempo) e maior retângulo no formato do projeto que cabe na área da prévia, sem cortes.
   useEffect(() => {
     const root = rootRef.current;
     const stage = stageRef.current;
@@ -995,26 +1023,26 @@ export function StudioEditor(props: Props) {
     const ro = new ResizeObserver(() => {
       setRootH(root.clientHeight);
       const { width, height } = stage.getBoundingClientRect();
-      const w = Math.max(0, Math.floor(Math.min(width, height * OUT_RATIO)));
-      setView((v) => (v.w === w ? v : { w, h: Math.round(w / OUT_RATIO) }));
+      const w = Math.max(0, Math.floor(Math.min(width, height * outRatio)));
+      setView((v) => (v.w === w ? v : { w, h: Math.round(w / outRatio) }));
     });
     ro.observe(root);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, []);
+  }, [outRatio]);
   // Buffer do canvas = tamanho exibido × densidade de pixels (até a resolução do arquivo final): prévia nítida.
   useEffect(() => {
     const c = canvasRef.current;
     if (!c || !view.w) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const bw = Math.min(STUDIO_OUTPUT.width, Math.round(view.w * dpr));
-    const bh = Math.round(bw / OUT_RATIO);
+    const bw = Math.min(out.width, Math.round(view.w * dpr));
+    const bh = Math.round(bw / outRatio);
     if (c.width !== bw || c.height !== bh) {
       c.width = bw;
       c.height = bh;
     }
     draw();
-  }, [view, draw]);
+  }, [view, draw, out.width, outRatio]);
 
   // ------------------------------------------------------------ exportar
   async function exportVideo() {
@@ -1323,12 +1351,12 @@ export function StudioEditor(props: Props) {
 
         {/* prévia */}
         <section aria-label="Prévia" className={cn("@container order-1 flex min-h-0 flex-col items-center gap-2 rounded-xl border bg-black/30 p-2 lg:order-none", focus && "max-lg:flex-1")}>
-          {/* Palco: a prévia ocupa o maior retângulo 9:16 que cabe aqui (medido), com a proporção do arquivo final. */}
+          {/* Palco: a prévia ocupa o maior retângulo no formato do projeto que cabe aqui (medido), com a proporção do arquivo final. */}
           <div ref={stageRef} className={cn("flex min-h-0 w-full items-center justify-center", focus ? "flex-1" : "h-[56dvh] lg:h-auto lg:flex-1")}>
             <canvas
               ref={canvasRef}
               role="img"
-              aria-label="Prévia do vídeo (9:16)"
+              aria-label={`Prévia do vídeo (${cfg.format ?? "9:16"})`}
               data-testid="studio-preview"
               tabIndex={0}
               onPointerDown={onCanvasPointerDown}
@@ -1545,12 +1573,36 @@ export function StudioEditor(props: Props) {
                 ))}
               </ul>
             )}
+            <label className="grid gap-1 text-[11px] text-muted-foreground">
+              Formato
+              <NativeSelect
+                value={cfg.format ?? "9:16"}
+                data-testid="studio-format"
+                onChange={(e) => {
+                  const f = STUDIO_FORMATS.find((x) => x === e.target.value) ?? "9:16";
+                  apply((c) => setStudioFormat(c, f));
+                }}
+                disabled={busy || !edit}
+              >
+                {STUDIO_FORMATS.map((f) => (
+                  <option key={f} value={f}>
+                    {STUDIO_FORMAT_LABEL[f]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="grid gap-1 text-[11px] text-muted-foreground">
                 Resolução
                 <NativeSelect value={String(resolution)} onChange={(e) => setResolution(e.target.value === "1280" ? 1280 : 1920)} disabled={busy}>
-                  <option value="1920">1080×1920</option>
-                  <option value="1280">720×1280</option>
+                  <option value="1920" disabled={encodable !== null && !encodable.includes(1920)}>
+                    {dimLabel(1920)}
+                    {encodable !== null && !encodable.includes(1920) ? " (não suportada neste aparelho)" : ""}
+                  </option>
+                  <option value="1280" disabled={encodable !== null && !encodable.includes(1280)}>
+                    {dimLabel(1280)}
+                    {encodable !== null && !encodable.includes(1280) ? " (não suportada neste aparelho)" : ""}
+                  </option>
                 </NativeSelect>
               </label>
               <label className="grid gap-1 text-[11px] text-muted-foreground">
@@ -1562,7 +1614,7 @@ export function StudioEditor(props: Props) {
               </label>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              MP4 (H.264 + AAC), vertical 9:16, 30 fps. Gerado no seu navegador; mantenha a aba aberta.
+              MP4 (H.264 + AAC), {cfg.format ?? "9:16"}, {dimLabel(resolution)}, 30 fps. Gerado no seu navegador; mantenha a aba aberta.
               {total > 0 && ` Tamanho estimado: ~${Math.max(1, Math.round(estBytes / 1048576))} MB.`}
             </p>
             <label className="flex items-start gap-2 text-xs">

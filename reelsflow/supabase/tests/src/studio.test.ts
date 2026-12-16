@@ -119,4 +119,47 @@ describe("Studio (vários clipes) — banco", () => {
     expect((await pool.query("select count(*)::int n from public.studio_projects where id = $1", [id])).rows[0].n).toBe(0);
     expect((await pool.query("select count(*)::int n from public.media_assets where id = $1 and deleted_at is null", [a])).rows[0].n).toBe(1);
   });
+  // ---------------------------------------------------------------- migration 45: legendas fora do config
+  const caps = (ids: string[], text = "Olá mundo") =>
+    JSON.stringify({ version: 1, style: { preset: "classic" }, tracks: Object.fromEntries(ids.map((m) => [m, { language: "pt", source: "manual", cues: [{ id: "q1", s: 0, e: 1.5, t: text }] }])) });
+  const setCaps = (u: string, id: string, c: string | null) =>
+    asUser(u, (db) => db.query("update public.studio_projects set captions = $2::jsonb where id = $1", [id, c]), { commit: true });
+
+  it("legendas: editor grava; viewer e outsider não; só mídias do workspace; tamanho próprio (> 60 KB do config)", async () => {
+    const a = await upload(editor, ws);
+    const theirs = await upload(outsider, ws2);
+    const id = await newProject(editor, ws, cfg([a]));
+    expect((await setCaps(editor, id, caps([a]))).rowCount).toBe(1);
+    expect((await asUser(viewer, (db) => db.query("select captions->'tracks'->$2->'cues'->0->>'t' as t from public.studio_projects where id = $1", [id, a]))).rows[0].t).toBe("Olá mundo");
+    expect((await asUser(viewer, (db) => db.query("update public.studio_projects set captions = null where id = $1", [id]))).rowCount).toBe(0);
+    expect((await asUser(outsider, (db) => db.query("update public.studio_projects set captions = null where id = $1", [id]))).rowCount).toBe(0);
+    await expectPgError(setCaps(editor, id, caps([theirs])), DENIED); // mídia de outro tenant
+    await expectPgError(setCaps(editor, id, caps(["nao-e-uuid"])), ["22023"]);
+    await expectPgError(setCaps(editor, id, JSON.stringify({ version: 1, tracks: [] })), ["22023"]);
+    await expectPgError(setCaps(editor, id, "[]"), ["23514", "22023"]);
+    // ~200 KB de legendas: acima do limite do config (60 KB), aceito na coluna própria; 600 KB é recusado
+    const big = (n: number) => JSON.stringify({ version: 1, style: {}, tracks: { [a]: { language: "pt", source: "manual", cues: Array.from({ length: n }, (_, i) => ({ id: `q${i}`, s: i, e: i + 0.9, t: "x".repeat(180) })) } } });
+    expect((await setCaps(editor, id, big(1000))).rowCount).toBe(1);
+    await expectPgError(setCaps(editor, id, big(3000)), ["23514"]);
+    const gone = await upload(editor, ws);
+    await pool.query("update public.media_assets set deleted_at = now() where id = $1", [gone]);
+    await expectPgError(setCaps(editor, id, caps([gone])), DENIED);
+  });
+
+  it("legendas: mudar volta render pronto para rascunho; duplicar copia; excluir apaga", async () => {
+    const a = await upload(editor, ws);
+    const id = await newProject(editor, ws, cfg([a]));
+    await setCaps(editor, id, caps([a]));
+    await asUser(editor, (db) => db.query("select public.set_studio_render_state($1, 'rendering')", [id]), { commit: true });
+    const render = await upload(editor, ws, "video/mp4", "final.mp4");
+    await asUser(editor, (db) => db.query("select public.attach_studio_render($1, $2)", [id, render]), { commit: true });
+    await markReady(render);
+    expect((await pool.query("select render_status from public.studio_projects where id = $1", [id])).rows[0].render_status).toBe("ready");
+    await setCaps(editor, id, caps([a], "Texto corrigido"));
+    expect((await pool.query("select render_status from public.studio_projects where id = $1", [id])).rows[0].render_status).toBe("draft");
+    const copy = (await asUser(editor, (db) => db.query("select public.duplicate_studio_project($1) as id", [id]), { commit: true })).rows[0].id;
+    expect((await pool.query("select captions->'tracks'->$2->'cues'->0->>'t' as t from public.studio_projects where id = $1", [copy, a])).rows[0].t).toBe("Texto corrigido");
+    await asUser(editor, (db) => db.query("select public.delete_studio_project($1)", [id]), { commit: true });
+    expect((await pool.query("select count(*)::int n from public.studio_projects where id = $1", [id])).rows[0].n).toBe(0);
+  });
 });

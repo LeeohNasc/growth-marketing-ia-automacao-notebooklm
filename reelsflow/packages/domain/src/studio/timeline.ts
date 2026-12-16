@@ -4,7 +4,7 @@
  *
  * Modelo NÃO destrutivo: cada clipe aponta para um vídeo da Biblioteca (`mediaId`) e guarda só o trecho
  * (inS–outS) e os ajustes; os arquivos de origem nunca são alterados.
- * Saída: 1080×1920 (9:16), 30 fps. Clipes tocam em sequência, na ordem da lista.
+ * Saída: 30 fps, formato do projeto (9:16 padrão, 1:1, 4:5, 16:9). Clipes tocam em sequência, na ordem da lista.
  */
 
 import { MAX_TEXTS, normalizeText, normalizeTexts, type StudioText } from "./text";
@@ -12,6 +12,38 @@ import { normalizeColor, type ClipColor } from "./color";
 import { MAX_CLIP_FADE_S, fadeEnvelope, normalizeAudio, normalizeGain, type StudioAudio } from "./audio";
 
 export const STUDIO_OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
+
+/**
+ * M4 — formatos de saída. O quadro (prévia E arquivo) tem as proporções do formato; o enquadramento "cover" de cada
+ * clipe (zoom/posição) e os textos (coordenadas relativas) se adaptam sem mudar a configuração.
+ * Tamanho cheio = lado menor 1080 px; "reduzido" = 2/3 (lado menor 720 px).
+ */
+export const STUDIO_FORMATS = ["9:16", "1:1", "4:5", "16:9"] as const;
+export type StudioFormat = (typeof STUDIO_FORMATS)[number];
+export const STUDIO_FORMAT_LABEL: Record<StudioFormat, string> = {
+  "9:16": "Vertical 9:16 (Reels, TikTok, Shorts)",
+  "1:1": "Quadrado 1:1 (feed)",
+  "4:5": "Retrato 4:5 (feed Instagram)",
+  "16:9": "Horizontal 16:9 (YouTube)",
+};
+const FORMAT_FULL: Record<StudioFormat, { width: number; height: number }> = {
+  "9:16": { width: 1080, height: 1920 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+  "16:9": { width: 1920, height: 1080 },
+};
+export const studioFormat = (cfg: Pick<StudioConfig, "format">): StudioFormat => cfg.format ?? "9:16";
+/** Tamanho do quadro: `resolution` 1920 = cheio, 1280 = reduzido (nomes mantidos por compatibilidade com o 9:16). */
+export function studioOutputSize(format: StudioFormat | undefined, resolution: 1920 | 1280 = 1920): { width: number; height: number } {
+  const f = FORMAT_FULL[format ?? "9:16"] ?? FORMAT_FULL["9:16"];
+  if (resolution === 1920) return { ...f };
+  const even = (v: number) => Math.round((v * 2) / 3 / 2) * 2;
+  return { width: even(f.width), height: even(f.height) };
+}
+export function setStudioFormat(cfg: StudioConfig, format: StudioFormat): StudioConfig {
+  const { format: _old, ...rest } = cfg;
+  return format === "9:16" ? rest : { ...rest, format };
+}
 /** Clipe mais curto permitido (s) — evita pedaços invisíveis ao cortar/dividir. */
 export const MIN_CLIP_S = 0.2;
 export const MAX_CLIPS = 60;
@@ -84,7 +116,15 @@ export type StudioMusic = {
 };
 
 /** `audio` ausente = volume geral 100%, sem normalização. */
-export type StudioConfig = { version: 1; clips: StudioClip[]; music: StudioMusic | null; audio?: StudioAudio; texts?: StudioText[] };
+export type StudioConfig = {
+  version: 1;
+  clips: StudioClip[];
+  music: StudioMusic | null;
+  audio?: StudioAudio;
+  texts?: StudioText[];
+  /** ausente = 9:16 (projetos anteriores ao M4) */
+  format?: StudioFormat;
+};
 
 export const EMPTY_STUDIO: StudioConfig = { version: 1, clips: [], music: null };
 
@@ -451,7 +491,8 @@ export function normalizeStudio(raw: unknown): StudioConfig {
   const base: StudioConfig = { version: 1, clips, music };
   const audio = normalizeAudio(r.audio, studioMediaIds(base));
   const texts = normalizeTexts(r.texts);
-  return { ...base, ...(audio ? { audio } : {}), ...(texts.length ? { texts } : {}) };
+  const format = (STUDIO_FORMATS as readonly unknown[]).includes(r.format) && r.format !== "9:16" ? (r.format as StudioFormat) : null;
+  return { ...base, ...(audio ? { audio } : {}), ...(texts.length ? { texts } : {}), ...(format ? { format } : {}) };
 }
 
 // ---------------------------------------------------------------- textos (M3)

@@ -14,12 +14,14 @@ import {
   VideoSample,
   VideoSampleSink,
   VideoSampleSource,
+  canEncodeVideo,
   type InputAudioTrack,
   type InputVideoTrack,
 } from "mediabunny";
 import {
   BT709_LIMITED,
   STUDIO_OUTPUT,
+  studioOutputSize,
   applyColorLut,
   buildColorLut,
   colorKey,
@@ -44,7 +46,7 @@ import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/li
 /**
  * Renderização do ARQUIVO FINAL do Studio (vários clipes em sequência + música), no navegador
  * (WebCodecs + mediabunny), com as MESMAS funções da prévia (`clipStarts`, `coverCrop`, `musicGainAt`).
- *  - vídeo: H.264 vertical 9:16, 30 fps constantes, I420 BT.709 faixa limitada, faststart;
+ *  - vídeo: H.264 no formato do projeto (9:16, 1:1, 4:5, 16:9), 30 fps constantes, I420 BT.709 faixa limitada, faststart;
  *  - cor: a mesma tabela do domínio (`buildColorLut`/`applyColorLut`) que a prévia usa, aplicada no RGBA de cada quadro;
  *  - áudio: áudio de cada clipe × `clipGainAt` (volume, fade do clipe, normalização de loudness) + música ×
  *    volume × fade, somados, × volume geral, limitados a [-1, 1] e codificados em AAC 48 kHz estéreo
@@ -54,7 +56,7 @@ import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/li
 export { SplitRenderError as StudioRenderError };
 
 export type StudioExportOptions = {
-  /** Altura de saída: 1920 (1080×1920) ou 1280 (720×1280). */
+  /** Tamanho: 1920 = cheio (lado menor 1080 px), 1280 = reduzido (lado menor 720 px), no formato do projeto. */
   resolution?: 1920 | 1280;
   quality?: "high" | "medium";
   onProgress?: (p: number) => void;
@@ -86,8 +88,10 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   if (typeof VideoEncoder === "undefined") {
     throw new SplitRenderError("no_webcodecs", "Este navegador não consegue gerar vídeo. Use o Chrome, Edge ou Safari atualizados no computador.");
   }
-  const H = opts.resolution === 1280 ? 1280 : STUDIO_OUTPUT.height;
-  const W = Math.round((H * STUDIO_OUTPUT.width) / STUDIO_OUTPUT.height / 2) * 2;
+  const { width: W, height: H } = studioOutputSize(cfg.format, opts.resolution === 1280 ? 1280 : 1920);
+  if (!(await canEncodeVideo("avc", { width: W, height: H }))) {
+    throw new SplitRenderError("no_encoder_size", `Este aparelho não codifica vídeo em ${W}×${H}. Escolha a resolução menor.`);
+  }
   const fps = STUDIO_OUTPUT.fps;
 
   // ---------- origens (uma Input por mídia, mesmo se usada em vários clipes)
@@ -314,3 +318,18 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
 
 /** Duração de cada clipe, para a barra de progresso e a interface. */
 export const studioClipDurations = (cfg: StudioConfig) => cfg.clips.map(clipDuration);
+
+/** Resoluções que o codificador deste aparelho aceita no formato (consulta real ao WebCodecs). */
+export async function supportedStudioResolutions(format: StudioConfig["format"]): Promise<(1920 | 1280)[]> {
+  if (typeof VideoEncoder === "undefined") return [];
+  const out: (1920 | 1280)[] = [];
+  for (const r of [1920, 1280] as const) {
+    const { width, height } = studioOutputSize(format, r);
+    try {
+      if (await canEncodeVideo("avc", { width, height })) out.push(r);
+    } catch {
+      /* aparelho sem suporte */
+    }
+  }
+  return out;
+}
