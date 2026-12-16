@@ -16,7 +16,7 @@ import {
   type TranscriptSegment,
 } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
-import { AI_ERROR_TEXT, aiBegin, aiConfig, classify, errorCodeWithStatus, type AiErrorCode } from "@/lib/ai/server";
+import { AI_ERROR_TEXT, aiBegin, aiConfig, classify, errorCodeWithStatus, isPlanLimitError, type AiErrorCode } from "@/lib/ai/server";
 import { modelAvailable } from "@/lib/ai/models";
 import { providerFetch, type RateLimits } from "@/lib/ai/provider";
 import { serverKeyArg } from "@/lib/ai/server-key";
@@ -174,6 +174,7 @@ async function analyze(a: {
     p_est_tokens: estIn + MAX_OUT,
     p_est_requests: 1,
   });
+  if (isPlanLimitError(beginErr)) return { ok: false, code: "plan_limit", status: 402 };
   if (beginErr) return { ok: false, code: "provider_error", status: 502 };
   const b = begun as unknown as { ok: boolean; id?: string; token?: string; reason?: AiErrorCode; retry_after?: number; limit?: number };
   if (!b.ok) {

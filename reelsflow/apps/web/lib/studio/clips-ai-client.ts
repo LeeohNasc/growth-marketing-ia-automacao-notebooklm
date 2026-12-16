@@ -11,7 +11,7 @@ export type ClipsAiResult = { candidates: ClipCandidate[]; windows: WindowResult
 
 const RETRYABLE = new Set(["rate_limited", "provider_busy", "busy"]);
 /** Cotas esgotadas: não adianta tentar as janelas seguintes. */
-const QUOTA = new Set(["user_daily_limit", "workspace_daily_limit", "workspace_monthly_limit", "global_limit", "budget_exhausted", "disabled", "not_configured", "forbidden"]);
+const QUOTA = new Set(["user_daily_limit", "workspace_daily_limit", "workspace_monthly_limit", "global_limit", "budget_exhausted", "disabled", "not_configured", "forbidden", "plan_limit"]);
 
 export async function analyzeClipsWithAi(args: {
   workspaceId: string;

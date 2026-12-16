@@ -48,7 +48,8 @@ export type AiErrorCode =
   | "timeout"
   | "provider_busy"
   | "provider_error"
-  | "invalid_output";
+  | "invalid_output"
+  | "plan_limit";
 
 export type AiResult<F extends AiFeature> =
   | { ok: true; output: AiOutput<F>; cached: boolean; usage: { model: string; inputTokens: number; outputTokens: number; costMicros: number; latencyMs: number } }
@@ -70,7 +71,13 @@ export const AI_ERROR_TEXT: Record<AiErrorCode, string> = {
   provider_busy: "O serviço de IA está ocupado agora. Tente de novo em alguns segundos.",
   provider_error: "O serviço de IA não respondeu como esperado. Tente de novo.",
   invalid_output: "A IA devolveu uma resposta incompleta. Tente de novo.",
+  plan_limit: "Seu plano atingiu o limite mensal de IA. Ele renova no próximo ciclo ou com um plano maior.",
 };
+
+/** Erro do banco quando a cota comercial do plano acabou (migration 46: 'plan limit: <métrica>'). */
+export function isPlanLimitError(err: { code?: string; message?: string } | null | undefined): boolean {
+  return !!err && err.code === "P0001" && /^plan limit: /.test(err.message ?? "");
+}
 
 export function aiConfig() {
   const apiKey = process.env.GROQ_API_KEY ?? "";
@@ -202,6 +209,7 @@ export async function runAi<F extends AiFeature>(
     p_est_tokens: Math.min(60_000, estIn + maxOutputTokens),
     p_est_requests: 1,
   });
+  if (isPlanLimitError(beginErr)) return { ok: false, code: "plan_limit", message: AI_ERROR_TEXT.plan_limit };
   if (beginErr) throw new Error(`ai_begin: ${beginErr.code ?? "erro"}`);
   const b = begun as unknown as { ok: boolean; id?: string; token?: string; reason?: AiErrorCode; retry_after?: number; limit?: number };
   if (!b.ok) {

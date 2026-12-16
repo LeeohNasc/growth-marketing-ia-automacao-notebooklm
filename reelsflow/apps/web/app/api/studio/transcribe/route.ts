@@ -4,6 +4,7 @@ import { TRANSCRIBE_LANGUAGES, parseWhisperVerbose, type TranscribeLanguage } fr
 import { sameOrigin } from "@/lib/billing/server";
 import { aiServerKey } from "@/lib/ai/server-key";
 import { createClient } from "@/lib/supabase/server";
+import { isPlanLimitError } from "@/lib/ai/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -63,12 +64,13 @@ const MESSAGES: Record<string, string> = {
   unsupported_format: "Formato de vídeo ainda não suportado para transcrição.",
   no_audio: "Este vídeo não tem áudio.",
   invalid_output: "A transcrição voltou incompleta.",
+  plan_limit: "Seu plano atingiu o limite mensal de minutos de transcrição.",
 };
 const STATUS: Record<string, number> = {
   disabled: 503, not_configured: 503, invalid_input: 400, forbidden: 403, media_unavailable: 409, too_long: 413,
   rate_limited: 429, busy: 429, user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429,
   global_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
-  duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409,
+  duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402,
 };
 const fail = (code: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ ok: false, code, message: MESSAGES[code] ?? MESSAGES.invalid_input, ...extra }, {
@@ -140,6 +142,7 @@ export async function POST(request: NextRequest) {
     p_audio_seconds: mediaSeconds,
     p_server_key: serverKey,
   });
+  if (isPlanLimitError(beginErr)) return fail("plan_limit");
   if (beginErr || !begin) return fail("provider_error");
   const b = begin as unknown as { ok: boolean; reason?: string; cached?: boolean; transcript_id?: string; job_id?: string; token?: string; model?: string; limit?: number; used?: number; retry_after?: number };
   if (!b.ok) return fail(b.reason ?? "invalid_input", { limit: b.limit, used: b.used, retryAfter: b.retry_after });

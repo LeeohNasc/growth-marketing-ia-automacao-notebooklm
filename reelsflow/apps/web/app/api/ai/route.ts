@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS: Record<string, number> = {
   not_configured: 503, invalid_input: 400, forbidden: 403, disabled: 403, rate_limited: 429, busy: 429,
   user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429, global_limit: 429, budget_exhausted: 429,
-  timeout: 504, provider_busy: 503, provider_error: 502, invalid_output: 502,
+  timeout: 504, provider_busy: 503, provider_error: 502, invalid_output: 502, plan_limit: 402,
 };
 
 /**

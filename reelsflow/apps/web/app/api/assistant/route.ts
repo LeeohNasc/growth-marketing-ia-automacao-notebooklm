@@ -15,7 +15,7 @@ import {
   resolveNavigation,
   type ChatTurn,
 } from "@reelsflow/domain";
-import { AI_ERROR_TEXT, aiBegin, aiConfig, classify, errorCodeWithStatus, type AiErrorCode } from "@/lib/ai/server";
+import { AI_ERROR_TEXT, aiBegin, aiConfig, classify, errorCodeWithStatus, isPlanLimitError, type AiErrorCode } from "@/lib/ai/server";
 import { modelAvailable } from "@/lib/ai/models";
 import { providerFetch, type RateLimits } from "@/lib/ai/provider";
 import { loadAssistantCtx, type AssistantCtx } from "@/lib/assistant/context";
@@ -39,7 +39,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS: Record<string, number> = {
   not_configured: 503, invalid_input: 400, forbidden: 403, disabled: 403, rate_limited: 429, busy: 429,
   user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429, global_limit: 429, budget_exhausted: 429,
-  timeout: 504, provider_busy: 503, provider_error: 502, invalid_output: 502,
+  timeout: 504, provider_busy: 503, provider_error: 502, invalid_output: 502, plan_limit: 402,
 };
 
 const err = (code: AiErrorCode | "unauthorized", message: string, status: number, retryAfter?: number) =>
@@ -187,6 +187,7 @@ export async function POST(request: NextRequest) {
     p_est_tokens: estTokens,
     p_est_requests: steps,
   });
+  if (isPlanLimitError(beginErr)) return err("plan_limit", AI_ERROR_TEXT.plan_limit, 402);
   if (beginErr) {
     console.error("[assistant] ai_begin", { code: beginErr.code });
     return err("provider_error", "Não foi possível usar o assistente agora.", 500);
