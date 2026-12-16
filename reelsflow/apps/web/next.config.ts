@@ -26,7 +26,8 @@ function contentSecurityPolicy(): string {
     "font-src 'self' data:",
     `connect-src 'self' blob: data: ${supabase.join(" ")}${dev ? " ws: http://127.0.0.1:* http://localhost:*" : ""}`.trim(),
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    // prévia oficial do YouTube (modo de privacidade reforçada), carregada só quando a pessoa clica
+    "frame-src https://www.youtube-nocookie.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

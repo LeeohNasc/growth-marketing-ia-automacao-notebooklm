@@ -4,6 +4,7 @@ import { StudioShell } from "@/components/studio-shell";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { maxUploadBytes } from "@/lib/limits";
+import { signPaths } from "@/lib/media";
 import { AutoClips, type ClipSourceVideo } from "./auto-clips";
 
 export const metadata: Metadata = { title: "Auto Clips" };
@@ -15,7 +16,7 @@ export default async function AutoClipsPage({ params, searchParams }: { params: 
   const supabase = await createClient();
   const { data: media } = await supabase
     .from("media_assets")
-    .select("id, name, duration_ms, width, height, status, has_audio, mime_type, size_bytes")
+    .select("id, name, duration_ms, width, height, status, has_audio, mime_type, size_bytes, thumbnail_path")
     .eq("workspace_id", workspace.id)
     .eq("kind", "video")
     .is("deleted_at", null)
@@ -24,12 +25,14 @@ export default async function AutoClipsPage({ params, searchParams }: { params: 
     .limit(300);
   // a coluna de legendas (migration 45) existe neste ambiente?
   const { error: capErr } = await supabase.from("studio_projects").select("captions").limit(1);
+  const thumbs = await signPaths((media ?? []).map((m) => m.thumbnail_path).filter((p): p is string => Boolean(p)), 3600);
   const videos: ClipSourceVideo[] = (media ?? []).map((m) => ({
     id: m.id,
     name: m.name,
     durationS: m.duration_ms ? m.duration_ms / 1000 : null,
     hasAudio: m.has_audio,
     status: m.status,
+    thumbUrl: m.thumbnail_path ? (thumbs.get(m.thumbnail_path) ?? null) : null,
   }));
   return (
     <StudioShell

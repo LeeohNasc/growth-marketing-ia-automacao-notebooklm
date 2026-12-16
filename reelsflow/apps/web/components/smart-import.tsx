@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link2, Loader2, X } from "lucide-react";
+import { Link2, Loader2, Play, X } from "lucide-react";
 import { classifyImportUrl, IMPORT_URL_MESSAGES, type ClassifiedUrl } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +66,7 @@ export function SmartImport({
   const thumbFor = useRef<string | null>(null);
   const notified = useRef<string | null>(null);
   const revision = useRef(0);
+  const [embed, setEmbed] = useState<string | null>(null); // prévia oficial só depois do clique (nada do YouTube carrega antes)
   const maxMb = Math.round(Math.min(maxBytes, 50 * 1024 * 1024) / 1024 / 1024);
 
   const cls: ClassifiedUrl | null = url.trim() ? classifyImportUrl(url) : null;
@@ -157,6 +158,7 @@ export function SmartImport({
     setRow(null);
     setInspect(null);
     setError(null);
+    setEmbed(null);
   };
   const reset = () => changeUrl("");
 
@@ -184,19 +186,39 @@ export function SmartImport({
       {wrongSource && <p className="text-xs text-destructive">{sourceFilter === "youtube" ? "Use um link do YouTube ou escolha Outro link." : "Escolha YouTube para identificar esse vídeo."}</p>}
       {checking && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Verificando o link…</p>}
 
-      {!wrongSource && inspect?.source === "youtube" && !row && (
-        <div className="grid gap-2 rounded-lg border p-2 sm:grid-cols-[8rem_minmax(0,1fr)]" data-testid="smart-import-youtube">
-          {inspect.info?.thumbnail && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={inspect.info.thumbnail} alt="" className="aspect-video w-full rounded-md object-cover" />
-          )}
-          <div className="min-w-0 text-sm">
-            <p className="truncate font-medium">{inspect.info?.title ?? "Vídeo do YouTube"}</p>
-            <p className="text-xs text-muted-foreground">
-              {[inspect.info?.author, inspect.short ? "Shorts" : null, inspect.info?.durationS ? dur(inspect.info.durationS) : "duração indisponível"].filter(Boolean).join(" · ")}
-            </p>
-            <p className="mt-1 text-xs text-warning">{inspect.message}</p>
+      {!wrongSource && inspect?.source === "youtube" && !row && cls?.kind === "youtube" && (
+        <div className="grid gap-2 rounded-lg border p-2" data-testid="smart-import-youtube">
+          {embed === cls.videoId ? (
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(cls.videoId)}?rel=0`}
+              title={inspect.info?.title ?? "Prévia do YouTube"}
+              className={cls.short ? "mx-auto aspect-[9/16] max-h-80 rounded-md" : "aspect-video w-full rounded-md"}
+              allow="encrypted-media; picture-in-picture; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
+              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+              data-testid="smart-import-youtube-embed"
+            />
+          ) : inspect.info?.thumbnail ? (
+            <button type="button" onClick={() => setEmbed(cls.videoId)} className="group relative overflow-hidden rounded-md" aria-label="Ver prévia oficial do YouTube">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={inspect.info.thumbnail} alt="" className="aspect-video w-full object-cover" />
+              <span className="absolute inset-0 grid place-items-center bg-black/30 transition group-hover:bg-black/45">
+                <span className="grid size-10 place-items-center rounded-full bg-black/70 text-white"><Play className="size-4 fill-current" aria-hidden /></span>
+              </span>
+            </button>
+          ) : null}
+          <div className="flex min-w-0 items-start gap-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium" data-testid="smart-import-youtube-title">{inspect.info?.title ?? "Vídeo do YouTube"}</p>
+              <p className="text-xs text-muted-foreground">
+                {[inspect.info?.author, inspect.short ? "Shorts" : null, inspect.info?.durationS ? dur(inspect.info.durationS) : "duração indisponível"].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            <Button type="button" size="sm" variant="ghost" onClick={reset} disabled={disabled} data-testid="smart-import-youtube-remove">
+              <X aria-hidden /> Trocar link
+            </Button>
           </div>
+          {sourceFilter !== "youtube" && <p className="text-xs text-warning">{inspect.message}</p>}
         </div>
       )}
 
@@ -251,7 +273,7 @@ export function SmartImport({
         </div>
       )}
       {error && <Alert variant="destructive" className="py-2 text-xs">{error}</Alert>}
-      <p className="text-[11px] text-muted-foreground">{sourceFilter === "youtube" ? "Reconhecemos o vídeo do link. Para processar, use o arquivo original autorizado." : <>Até {maxMb} MB por vídeo (MP4 ou MOV). Use apenas vídeos seus ou com autorização.{!sourceFilter && " YouTube: só reconhecemos o vídeo; envie o arquivo original."}</>}</p>
+      {sourceFilter !== "youtube" && <p className="text-[11px] text-muted-foreground">Até {maxMb} MB por vídeo (MP4 ou MOV). Use apenas vídeos seus ou com autorização.{!sourceFilter && " YouTube: só reconhecemos o vídeo; envie o arquivo original."}</p>}
     </div>
   );
 }
