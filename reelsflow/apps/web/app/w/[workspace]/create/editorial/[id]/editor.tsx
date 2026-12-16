@@ -239,7 +239,14 @@ export function EditorialEditor(props: {
   const isTextField = (el: EventTarget | null) =>
     el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && ["text", "search", "url", "email", ""].includes(el.type));
   const onFormFocus = (e: React.FocusEvent) => {
-    if (!isSmall() || !isTextField(e.target) || previewMode === "collapsed") return;
+    // Tablet/desktop: o painel rola sozinho. O navegador só garante o cursor visível num <textarea> alto, que pode
+    // ficar cortado na borda do painel; "nearest" não mexe em nada se o campo já estiver inteiro (respeita o
+    // scroll-padding do formulário) e a página não rola nessas larguras, então a prévia não se move.
+    if (!isSmall()) {
+      if (e.target instanceof HTMLElement) e.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+    if (!isTextField(e.target) || previewMode === "collapsed") return;
     modeBeforeTyping.current = previewMode;
     setPreviewMode("collapsed");
   };
