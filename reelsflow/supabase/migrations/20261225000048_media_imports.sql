@@ -109,8 +109,8 @@ begin
   end if;
   update public.media_imports set
     status = p_status,
-    bytes_done = coalesce(greatest(p_bytes_done, 0), bytes_done),
-    bytes_total = coalesce(greatest(p_bytes_total, 0), bytes_total),
+    bytes_done = coalesce(p_bytes_done, bytes_done),  -- negativo é barrado pelo check
+    bytes_total = coalesce(p_bytes_total, bytes_total),
     name = coalesce(left(p_name, 200), name),
     duration_s = coalesce(p_duration_s, duration_s),
     media_asset_id = coalesce(p_media, media_asset_id),

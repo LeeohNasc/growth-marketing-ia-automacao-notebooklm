@@ -200,11 +200,12 @@ export function SmartImport({
             <div className="min-w-0">
               <p className="truncate font-medium">{inspect.name}</p>
               <p className="text-xs text-muted-foreground">
-                {[SOURCE_LABEL[inspect.source], inspect.mime === "video/quicktime" ? "MOV" : inspect.mime ? "MP4" : "formato confirmado ao importar", mb(inspect.size)].filter(Boolean).join(" · ")}
+                {[SOURCE_LABEL[inspect.source], inspect.mime === "video/quicktime" ? "MOV" : inspect.mime ? "MP4" : null, mb(inspect.size)].filter(Boolean).join(" · ")}
               </p>
-              {inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024) && <p className="text-xs text-destructive">{importErrorMessage("too_large", maxMb)}</p>}
+              {inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024) ? <p className="text-xs text-destructive">{importErrorMessage("too_large", maxMb)}</p> : null}
+              {inspect.mime === null && <p className="text-xs text-destructive">{importErrorMessage("not_video", maxMb)}</p>}
             </div>
-            <Button type="button" size="sm" onClick={() => void start()} disabled={!canEdit || starting || Boolean(inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024))}>
+            <Button type="button" size="sm" onClick={() => void start()} disabled={!canEdit || starting || inspect.mime === null || Boolean(inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024))}>
               {starting && <Loader2 className="animate-spin" aria-hidden />} Importar
             </Button>
           </div>

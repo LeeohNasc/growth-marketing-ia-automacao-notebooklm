@@ -52,7 +52,10 @@ describe("migration 48 · media_imports", () => {
     const foreign = await media(wsB, other);
     await expectPgError(report(editor, a.id, "done", { media: foreign }), DENIED);
     const m = await media(ws, editor);
-    expect(await report(editor, a.id, "done", { media: m, done: 1000 })).toBe("done");
+    // aviso sem bytes não zera o andamento
+    expect(await report(editor, a.id, "saving", { media: m })).toBe("saving");
+    expect(await row(a.id)).toMatchObject({ bytes_done: "500", bytes_total: "1000" });
+    expect(await report(editor, a.id, "done", { media: m })).toBe("done");
     expect(await report(editor, a.id, "failed", { error: "x" })).toBe("done"); // final não muda
     const reuse = await begin(editor, ws, "https://cdn.exemplo.com/a.mp4");
     expect(reuse.id).toBe(a.id);

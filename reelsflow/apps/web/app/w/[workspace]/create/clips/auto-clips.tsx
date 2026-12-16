@@ -55,6 +55,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [imported, setImported] = useState<string | null>(null);
   const [autoRun, setAutoRun] = useState(true);
   const autoStage = useRef<"transcribe" | "cuts" | null>(null);
+  const autoHandled = useRef<string | null>(null); // um vídeo importado dispara o processamento uma única vez
   const [mediaId, setMediaId] = useState<string>((initialMediaId && videos.some((v) => v.id === initialMediaId) ? initialMediaId : videos[0]?.id) ?? "");
   const video = videos.find((v) => v.id === mediaId) ?? null;
   const [lang, setLang] = useState<TranscribeLanguage>("pt");
@@ -99,7 +100,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       const st = (data as { status?: string } | null)?.status;
       if (stop) return;
       if (st === "ready") {
+        if (autoHandled.current === imported) return;
         if (videos.some((v) => v.id === imported && v.status === "ready")) {
+          autoHandled.current = imported;
           pickVideo(imported);
           autoStage.current = autoRun && canEdit ? "transcribe" : null;
           setImported(null);
