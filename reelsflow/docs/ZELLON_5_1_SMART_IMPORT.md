@@ -50,3 +50,32 @@ Arquivos usados: Big Buck Bunny (`w3schools mov_bbb.mp4`, CC BY 3.0) e amostras 
 5. O download roda na função do servidor (`after()`, até 300 s), não no worker da Edge Function. Motivo: a Edge Function não permite fixar o IP da conexão (proteção contra rebinding). O processamento depois do arquivo usa o worker.
 
 Rollback: `docs/rollback/20261225000048_down.sql` (vídeos importados permanecem na Biblioteca).
+
+## RC2 — isolamento de origem no Auto Clips
+
+Base: PR #36 (`fix/autoclips-source-isolation`), revisado e integrado (fast-forward) em `claude/zellon-redesign`. Depois: `7b86889` e o commit de rolagem do quadro.
+
+- **Seletor de origem.** Três cartões exclusivos: Biblioteca, YouTube e Outro link. O cartão ativo tem borda roxa e fundo iluminado.
+- **Biblioteca.** Busca sem diferenciar acentos, miniatura, título e duração. Vídeos ainda em análise aparecem bloqueados. Dá para enviar um novo arquivo pelo Uploader existente.
+- **YouTube.**
+  - Mostra título, canal, Shorts e duração (quando disponível) e tem o botão "Trocar link".
+  - Prévia oficial `youtube-nocookie`, carregada só depois do clique. A CSP `frame-src` foi aberta apenas para esse domínio.
+  - Estado "Aguardando arquivo original" com ações reais: YouTube Studio, enviar arquivo e link do Drive/Dropbox.
+  - Nunca seleciona um vídeo da Biblioteca.
+- **Isolamento.**
+  - Cada troca de vídeo ou de origem abre uma nova época: aborta a análise de IA e descarta o download, a transcrição e a análise antigos.
+  - Limpa o player, os cortes, os jobs e os erros.
+  - O seletor fica bloqueado enquanto uma etapa roda.
+- **Etapas.** As etapas 2 e 3 ficam desabilitadas (`fieldset`) sem um arquivo pronto. A etapa 4 só aparece com cortes. O cartão "Vídeo que será processado" mostra a origem.
+
+**Validação**
+- tsc 0, eslint 0, build OK, E2E 96 passaram (+4 ignorados).
+- Homologação `dpl_HQnkju4hMsnGwZ9E76piYKfeuY1F`: **28/28 cenários** (`docs/evidencias/smart-import-rc2/cenarios.json`):
+  - trocas Biblioteca↔YouTube↔Outro link;
+  - troca rápida com a resposta do 1º link atrasada 3,5 s;
+  - link inválido, cancelamento e importação concluída;
+  - seletor bloqueado durante uma etapa;
+  - viewer, celular 390 px;
+  - exportação real de MP4 usando apenas o vídeo selecionado.
+
+**Residual:** no celular, as instruções de "Aguardando arquivo original" aparecem abaixo das etapas 2 e 3, que estão desabilitadas.
