@@ -630,3 +630,60 @@ export function adjustCandidate(
     reason: c.source === "ai" && c.reason ? c.reason : fresh.reason,
   };
 }
+
+// ---------------------------------------------------------------- análise segmentada (vídeos longos)
+
+/** Caracteres de transcrição por janela enviada à IA (~3 mil tokens): cabe na janela global de tokens/min. */
+export const CLIPS_WINDOW_CHARS = 10_000;
+/** Máximo de janelas por análise (≈ 2–3 h de fala). */
+export const CLIPS_MAX_WINDOWS = 12;
+
+export type ClipWindow = { index: number; startS: number; endS: number; segments: TranscriptSegment[] };
+
+/**
+ * Divide a transcrição em janelas de até `maxChars`, com TEMPOS ABSOLUTOS preservados (cada segmento é o original).
+ * Janelas seguidas se sobrepõem por `overlapS` segundos (≥ duração alvo) para que um bom trecho na fronteira apareça
+ * inteiro em pelo menos uma delas; os repetidos são removidos depois por `dedupeCandidates`.
+ */
+export function chunkTranscript(
+  segments: readonly TranscriptSegment[],
+  opts: { maxChars?: number; overlapS?: number; maxWindows?: number } = {},
+): ClipWindow[] {
+  const maxChars = Math.max(500, opts.maxChars ?? CLIPS_WINDOW_CHARS);
+  const overlapS = Math.max(0, opts.overlapS ?? 30);
+  const maxWindows = Math.max(1, Math.min(CLIPS_MAX_WINDOWS, opts.maxWindows ?? CLIPS_MAX_WINDOWS));
+  const segs = [...segments]
+    .filter((g) => Number.isFinite(g.s) && Number.isFinite(g.e) && g.e > g.s && typeof g.t === "string" && g.t.trim())
+    .sort((a, b) => a.s - b.s);
+  const cost = (g: TranscriptSegment) => g.t.length + 16;
+  const out: ClipWindow[] = [];
+  let i = 0;
+  while (i < segs.length && out.length < maxWindows) {
+    let used = 0;
+    let j = i;
+    while (j < segs.length && (j === i || used + cost(segs[j]!) <= maxChars)) used += cost(segs[j++]!);
+    const win = segs.slice(i, j);
+    out.push({ index: out.length, startS: win[0]!.s, endS: win[win.length - 1]!.e, segments: win });
+    if (j >= segs.length) break;
+    // próxima janela recomeça `overlapS` antes do fim desta (sem voltar além do início dela)
+    const backTo = segs[j - 1]!.e - overlapS;
+    let k = j;
+    while (k - 1 > i && segs[k - 1]!.s >= backTo) k--;
+    i = Math.max(i + 1, k);
+  }
+  return out;
+}
+
+/** Junta candidatos de várias janelas: maior nota primeiro, sem duplicados (mesmo id) nem sobreposição relevante. */
+export function dedupeCandidates(lists: readonly (readonly ClipCandidate[])[], max: number): ClipCandidate[] {
+  const cap = capMax(max);
+  const seen = new Set<string>();
+  const out: ClipCandidate[] = [];
+  for (const c of lists.flat().sort(byScore)) {
+    if (out.length >= cap) break;
+    if (seen.has(c.id) || out.some((p) => overlaps(p, c))) continue;
+    seen.add(c.id);
+    out.push(c);
+  }
+  return out;
+}

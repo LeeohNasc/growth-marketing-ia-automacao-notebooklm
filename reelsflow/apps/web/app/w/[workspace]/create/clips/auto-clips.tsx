@@ -27,6 +27,7 @@ import { SplitRenderError } from "@/lib/split/render";
 import { createClient } from "@/lib/supabase/client";
 import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
 import { transcribeMedia } from "@/lib/studio/transcribe-client";
+import { analyzeClipsWithAi } from "@/lib/studio/clips-ai-client";
 import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../library/actions";
@@ -54,6 +55,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [target, setTarget] = useState<ClipTarget>(30);
   const [useAi, setUseAi] = useState(aiAvailable);
   const [aiNote, setAiNote] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [withCaptions, setWithCaptions] = useState(true);
   const [preset, setPreset] = useState<CaptionPreset>("bold");
@@ -136,19 +138,30 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setBusy("Baixando o vídeo para a prévia…");
     try {
       const src = await sourceBlob();
-      const heuristic = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: 8, language: lang });
+      // mais sugestões para vídeos mais longos (1 a cada ~3 min de fala), entre 8 e 20
+      const maxTotal = Math.max(8, Math.min(20, Math.round(src.durationS / 180)));
+      const heuristic = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: maxTotal, language: lang });
       let found = heuristic;
       setAiNote(null);
       if (aiAvailable && useAi) {
-        setBusy("Analisando a transcrição com IA…");
-        const ai = await analyzeWithAi(segments);
-        if (ai.ok) {
-          found = mergeWithFallback(ai.candidates, heuristic, 8);
-          const fromAi = found.filter((c) => c.source === "ai").length;
-          setAiNote(`${fromAi} sugestão(ões) da IA${found.length > fromAi ? ` + ${found.length - fromAi} da seleção automática` : ""}${ai.analyzedUntilS < src.durationS - 5 ? ` · IA analisou até ${fmt(ai.analyzedUntilS)}` : ""}.`);
-        } else {
-          setAiNote(`IA indisponível (${ai.message}) — usando a seleção automática.`);
-        }
+        const ctl = new AbortController();
+        abortRef.current = ctl;
+        setAnalyzing(true);
+        const ai = await analyzeClipsWithAi({
+          workspaceId, mediaId, target, language: lang, segments, maxTotal, signal: ctl.signal,
+          onProgress: (d, n) => setBusy(n > 1 ? `Analisando com IA: parte ${Math.min(d + 1, n)} de ${n}…` : "Analisando a transcrição com IA…"),
+        });
+        setAnalyzing(false);
+        abortRef.current = null;
+        const okW = ai.windows.filter((w) => w.ok).length;
+        found = mergeWithFallback(ai.candidates, heuristic, maxTotal);
+        const fromAi = found.filter((c) => c.source === "ai").length;
+        const failed = ai.windows.filter((w) => !w.ok);
+        setAiNote(
+          okW === 0
+            ? `IA indisponível (${failed[0]?.message ?? "cancelada"}) — usando a seleção automática.`
+            : `${fromAi} sugestão(ões) da IA${found.length > fromAi ? ` + ${found.length - fromAi} da seleção automática` : ""} · ${okW} de ${ai.windows.length} parte(s) analisada(s)${failed.length ? ` (${failed.length} com falha: ${failed.map((w) => `${fmt(w.startS)}–${fmt(w.endS)}`).join(", ")})` : ""}.`,
+        );
       }
       setItems(found.map((c) => ({ c, approved: false, offsetX: 0 })));
       setJobs({});
@@ -157,21 +170,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       setError(e instanceof SplitRenderError ? e.message : "Falha ao preparar o vídeo.");
     } finally {
       setBusy(null);
-    }
-  }
-
-  async function analyzeWithAi(segs: TranscriptSegment[]): Promise<{ ok: true; candidates: ClipCandidate[]; analyzedUntilS: number } | { ok: false; message: string }> {
-    try {
-      const res = await fetch("/api/studio/clips", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ workspace: workspaceId, media: mediaId, target, language: lang, segments: segs.slice(0, 2000).map((g) => ({ s: g.s, e: g.e, t: g.t.slice(0, 2000) })) }),
-      });
-      const j = (await res.json().catch(() => null)) as { ok?: boolean; candidates?: ClipCandidate[]; analyzedUntilS?: number; message?: string } | null;
-      if (!j?.ok || !Array.isArray(j.candidates)) return { ok: false, message: j?.message ?? "falha na análise" };
-      return { ok: true, candidates: j.candidates, analyzedUntilS: j.analyzedUntilS ?? 0 };
-    } catch {
-      return { ok: false, message: "sem conexão" };
+      setAnalyzing(false);
     }
   }
 
@@ -344,6 +343,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         {busy && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
             <Loader2 className="size-3.5 animate-spin" aria-hidden /> {busy}
+            {analyzing && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid="clips-ai-cancel">
+                Cancelar
+              </Button>
+            )}
           </p>
         )}
         {error && (
