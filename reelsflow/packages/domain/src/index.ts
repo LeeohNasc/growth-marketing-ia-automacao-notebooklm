@@ -14,5 +14,6 @@ export * from "./studio/transcript";
 export * from "./studio/text";
 export * from "./studio/captions";
 export * from "./studio/clips";
+export * from "./studio/clip-project";
 export * from "./ai";
 export * from "./assistant";

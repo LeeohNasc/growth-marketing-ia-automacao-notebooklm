@@ -168,7 +168,7 @@ export function CaptionsPanel({
           </label>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => onTranscribe(media, lang)} disabled={!edit || transcribe.phase === "running"} data-testid="captions-transcribe">
-              <Wand2 className="size-3.5" aria-hidden /> {transcribe.phase === "running" ? "Transcrevendo…" : "Gerar legendas"}
+              <Wand2 className="size-3.5" aria-hidden /> {transcribe.phase === "running" ? "Processando…" : "Gerar legendas"}
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={!edit}>
               <FileUp className="size-3.5" aria-hidden /> Importar SRT
@@ -191,6 +191,11 @@ export function CaptionsPanel({
               </Button>
             )}
           </div>
+          {transcribe.phase === "running" && transcribe.message && (
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {transcribe.message}
+            </p>
+          )}
           {transcribe.phase === "error" && transcribe.message && (
             <p role="alert" className="text-xs text-destructive">
               {transcribe.message}

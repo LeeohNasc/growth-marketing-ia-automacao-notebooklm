@@ -16,6 +16,7 @@ import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
 import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
 import { captionsOnTimeline, normalizeCaptions } from "@reelsflow/domain";
 import { drawCaptions, ensureCaptionFont } from "../lib/studio/caption-draw";
+import { extractSpeechAudio } from "../lib/studio/extract-audio";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -198,6 +199,16 @@ const api = {
    * M3: o MESMO desenho que a prévia do editor faz (fundo liso + drawTexts em coordenadas 1080×1920) no instante t.
    * Devolve PNG em base64 para comparar com o quadro do MP4.
    */
+  async extractAudio(url: string, cancelAfterMs?: number) {
+    try {
+      const ac = new AbortController();
+      if (cancelAfterMs !== undefined) setTimeout(() => ac.abort(), cancelAfterMs);
+      const r = await extractSpeechAudio(await fetchBlob(url), { signal: ac.signal });
+      return { data: await b64(r.blob), durationS: r.durationS, size: r.blob.size };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
   /** Prévia da legenda (mesma função de desenho do editor e da exportação) sobre fundo liso W×H. */
   async captionPreview(rawCfg: unknown, rawCaps: unknown, t: number, bg: string, W: number, H: number) {
     const caps = normalizeCaptions(rawCaps);

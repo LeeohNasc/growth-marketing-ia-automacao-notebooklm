@@ -83,7 +83,6 @@ import {
   type StudioConfig,
   type StudioCaptions,
   type TranscribeLanguage,
-  type TranscriptSegment,
   captionsOnTimeline,
   normalizeCaptions,
   segmentsToCues,
@@ -118,6 +117,7 @@ import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio
 import { TextPanel } from "./text-panel";
 import { CaptionsPanel, type CaptionSaveState, type TranscribeState } from "./captions-panel";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
+import { transcribeMedia } from "@/lib/studio/transcribe-client";
 import { Timeline } from "./timeline";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
@@ -855,33 +855,43 @@ export function StudioEditor(props: Props) {
     return () => clearTimeout(h);
   }, [caps, props.canEdit, props.captionsAvailable, props.project.id, supabase]);
 
-  /** Transcrição pela rota do servidor (Whisper). Desligada no ambiente → mensagem; nada é cobrado sem a rota ligada. */
+  /** Transcrição (rota do servidor; MOV/arquivo grande: extrai o áudio antes). Desligada no ambiente → mensagem. */
   const runTranscribe = useCallback(
     async (mediaId: string, language: TranscribeLanguage) => {
-      setTranscribe({ phase: "running" });
-      try {
-        const res = await fetch("/api/studio/transcribe", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ workspace: props.workspaceId, media: mediaId, language }),
-        });
-        const j = (await res.json().catch(() => null)) as { ok?: boolean; segments?: unknown; message?: string } | null;
-        if (!j?.ok || !Array.isArray(j.segments)) {
-          setTranscribe({ phase: "error", message: j?.message ?? "Não foi possível transcrever agora." });
-          return;
-        }
-        const cues = segmentsToCues(j.segments as TranscriptSegment[], { idPrefix: `t${Date.now().toString(36)}` });
-        if (!cues.length) {
-          setTranscribe({ phase: "error", message: "Nenhuma fala encontrada no vídeo." });
-          return;
-        }
-        setCaps((c) => setTrack(c, mediaId, { language, source: "transcript", cues }));
-        setTranscribe({ phase: "idle" });
-      } catch {
-        setTranscribe({ phase: "error", message: "Falha de conexão ao transcrever. Tente de novo." });
+      setTranscribe({ phase: "running", message: "Pedindo a transcrição…" });
+      const name = library.find((m) => m.id === mediaId)?.name ?? "vídeo";
+      const r = await transcribeMedia({
+        supabase,
+        workspaceId: props.workspaceId,
+        mediaId,
+        mediaName: name,
+        language,
+        getBlob: async () => {
+          const src = sources[mediaId];
+          if (src) return src.blob;
+          const url = await getPlaybackUrlAction(props.slug, mediaId);
+          if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+          return (await fetch(url)).blob();
+        },
+        onStep: (st, p) =>
+          setTranscribe({
+            phase: "running",
+            message: st === "extracting" ? `Extraindo o áudio… ${Math.round((p ?? 0) * 100)}%` : st === "uploading" ? "Enviando o áudio…" : st === "waiting" ? "Analisando o áudio…" : "Transcrevendo…",
+          }),
+      });
+      if (!r.ok) {
+        setTranscribe({ phase: "error", message: r.message });
+        return;
       }
+      const cues = segmentsToCues(r.segments, { idPrefix: `t${Date.now().toString(36)}` });
+      if (!cues.length) {
+        setTranscribe({ phase: "error", message: "Nenhuma fala encontrada no vídeo." });
+        return;
+      }
+      setCaps((c) => setTrack(c, mediaId, { language, source: "transcript", cues }));
+      setTranscribe({ phase: "idle" });
     },
-    [props.workspaceId],
+    [library, props.slug, props.workspaceId, sources, supabase],
   );
 
   const togglePlay = useCallback(() => {

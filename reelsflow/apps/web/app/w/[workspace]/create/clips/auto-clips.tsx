@@ -1,0 +1,445 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Download, FileUp, Loader2, Play, Scissors, Send, Wand2, X } from "lucide-react";
+import {
+  CAPTION_PRESET_IDS,
+  CAPTION_PRESET_LABEL,
+  CLIP_SCORE_DISCLAIMER,
+  CLIP_TARGETS,
+  TRANSCRIBE_LANGUAGES,
+  adjustCandidate,
+  buildClipProject,
+  findClipCandidates,
+  parseSrt,
+  type CaptionPreset,
+  type ClipCandidate,
+  type ClipTarget,
+  type TranscribeLanguage,
+  type TranscriptSegment,
+} from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/input";
+import { uploadToLibrary } from "@/lib/split/library";
+import { SplitRenderError } from "@/lib/split/render";
+import { createClient } from "@/lib/supabase/client";
+import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
+import { transcribeMedia } from "@/lib/studio/transcribe-client";
+import type { Json } from "@/lib/database.types";
+import { cn } from "@/lib/utils";
+import { getPlaybackUrlAction } from "../../library/actions";
+
+export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string };
+
+type Phase = "idle" | "queued" | "rendering" | "uploading" | "done" | "error" | "canceled";
+type Job = { phase: Phase; progress: number; message?: string; projectId?: string; mediaId?: string; url?: string };
+type Item = { c: ClipCandidate; approved: boolean; offsetX: number };
+
+const LANG_LABEL: Record<TranscribeLanguage, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+/** Cortes gerados em sequência (um por vez): memória e CPU sob controle em aparelhos modestos. */
+const MAX_BATCH = 10;
+
+export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [mediaId, setMediaId] = useState<string>(videos[0]?.id ?? "");
+  const video = videos.find((v) => v.id === mediaId) ?? null;
+  const [lang, setLang] = useState<TranscribeLanguage>("pt");
+  const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
+  const [segSource, setSegSource] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [target, setTarget] = useState<ClipTarget>(30);
+  const [items, setItems] = useState<Item[]>([]);
+  const [withCaptions, setWithCaptions] = useState(true);
+  const [preset, setPreset] = useState<CaptionPreset>("bold");
+  const [resolution, setResolution] = useState<1920 | 1280>(1920);
+  const [jobs, setJobs] = useState<Record<string, Job>>({});
+  const [running, setRunning] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const blobRef = useRef<{ id: string; blob: Blob; url: string; durationS: number } | null>(null);
+  const videoEl = useRef<HTMLVideoElement>(null);
+  const stopAt = useRef<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // trocou de vídeo: zera transcrição e cortes (pertencem ao vídeo anterior)
+  const pickVideo = (id: string) => {
+    setMediaId(id);
+    setSegments(null);
+    setSegSource(null);
+    setItems([]);
+    setJobs({});
+    setError(null);
+  };
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function sourceBlob(): Promise<{ blob: Blob; url: string; durationS: number }> {
+    if (blobRef.current?.id === mediaId) return blobRef.current;
+    const signed = await getPlaybackUrlAction(slug, mediaId);
+    if (!signed) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+    const res = await fetch(signed);
+    if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
+    const blob = await res.blob();
+    const info = await probeStudioSource(blob);
+    if (blobRef.current) URL.revokeObjectURL(blobRef.current.url);
+    blobRef.current = { id: mediaId, blob, url: URL.createObjectURL(blob), durationS: info.durationS };
+    return blobRef.current;
+  }
+
+  async function loadSaved() {
+    setError(null);
+    setBusy("Procurando transcrição salva…");
+    const { data } = await supabase.from("studio_transcripts").select("segments, language").eq("media_id", mediaId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    setBusy(null);
+    const segs = (data as { segments: unknown } | null)?.segments;
+    if (!Array.isArray(segs) || !segs.length) return setError("Este vídeo ainda não tem transcrição salva. Use “Transcrever” ou importe um SRT.");
+    setSegments(segs as TranscriptSegment[]);
+    setSegSource("transcrição salva");
+  }
+
+  async function transcribe() {
+    if (!video) return;
+    setError(null);
+    setBusy("Pedindo a transcrição…");
+    const r = await transcribeMedia({
+      supabase,
+      workspaceId,
+      mediaId,
+      mediaName: video.name,
+      language: lang,
+      getBlob: async () => (await sourceBlob()).blob,
+      onStep: (st, p) => setBusy(st === "extracting" ? `Extraindo o áudio… ${Math.round((p ?? 0) * 100)}%` : st === "uploading" ? "Enviando o áudio…" : st === "waiting" ? "Analisando o áudio…" : "Transcrevendo…"),
+    });
+    setBusy(null);
+    if (!r.ok) return setError(r.message);
+    if (!r.segments.length) return setError("Nenhuma fala encontrada no vídeo.");
+    setSegments(r.segments);
+    setSegSource(r.cached ? "transcrição salva" : "transcrição");
+  }
+
+  async function importSrt(file: File) {
+    setError(null);
+    if (file.size > 2_000_000) return setError("Arquivo grande demais (máximo 2 MB).");
+    const r = parseSrt(await file.text());
+    if (!r.ok || !r.cues.length) return setError("Não foi possível ler o arquivo SRT.");
+    setSegments(r.cues.map((c) => ({ s: c.s, e: c.e, t: c.t })));
+    setSegSource(`SRT (${r.cues.length} trechos)`);
+  }
+
+  async function findCuts() {
+    if (!segments) return;
+    setError(null);
+    setBusy("Baixando o vídeo para a prévia…");
+    try {
+      const src = await sourceBlob();
+      const found = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: 8, language: lang });
+      setItems(found.map((c) => ({ c, approved: false, offsetX: 0 })));
+      setJobs({});
+      if (!found.length) setError("Nenhum trecho com fala suficiente para essa duração. Tente uma duração menor.");
+    } catch (e) {
+      setError(e instanceof SplitRenderError ? e.message : "Falha ao preparar o vídeo.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function preview(c: ClipCandidate) {
+    const v = videoEl.current;
+    if (!v || !blobRef.current) return;
+    if (v.src !== blobRef.current.url) v.src = blobRef.current.url;
+    v.currentTime = c.startS;
+    stopAt.current = c.endS;
+    void v.play();
+  }
+
+  const update = (id: string, f: (x: Item) => Item) => setItems((xs) => xs.map((x) => (x.c.id === id ? f(x) : x)));
+  const adjust = (id: string, patch: { startS?: number; endS?: number }) => {
+    if (!segments || !blobRef.current) return;
+    const d = blobRef.current.durationS;
+    update(id, (x) => ({ ...x, c: adjustCandidate(x.c, patch, segments, d) }));
+  };
+
+  const approved = items.filter((x) => x.approved);
+
+  async function generate() {
+    if (!approved.length || !segments || running) return;
+    const list = approved.slice(0, MAX_BATCH);
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setRunning(true);
+    setJobs(Object.fromEntries(list.map((x) => [x.c.id, { phase: "queued", progress: 0 } as Job])));
+    const set = (id: string, j: Partial<Job>) => setJobs((s) => ({ ...s, [id]: { ...(s[id] ?? { phase: "queued", progress: 0 }), ...j } }));
+    let src: { blob: Blob; durationS: number };
+    try {
+      src = await sourceBlob();
+    } catch (e) {
+      setRunning(false);
+      return setError(e instanceof SplitRenderError ? e.message : "Falha ao baixar o vídeo.");
+    }
+    for (const x of list) {
+      if (ac.signal.aborted) {
+        set(x.c.id, { phase: "canceled" });
+        continue;
+      }
+      const p = buildClipProject({
+        candidate: x.c,
+        mediaId,
+        sourceDurationS: src.durationS,
+        offsetX: x.offsetX,
+        captions: withCaptions ? { segments, language: lang, preset } : null,
+      });
+      let projectId: string | undefined;
+      try {
+        set(x.c.id, { phase: "rendering", progress: 0 });
+        const row: { workspace_id: string; created_by: string; title: string; config: Json; captions?: Json } = {
+          workspace_id: workspaceId,
+          created_by: userId,
+          title: p.title,
+          config: JSON.parse(JSON.stringify(p.config)) as Json,
+        };
+        if (captionsAvailable && p.captions) row.captions = JSON.parse(JSON.stringify(p.captions)) as Json;
+        const ins = await supabase.from("studio_projects").insert(row).select("id").single();
+        if (ins.error || !ins.data) throw new SplitRenderError("create", "Não foi possível criar o projeto do corte.");
+        projectId = ins.data.id;
+        set(x.c.id, { projectId });
+        await supabase.rpc("set_studio_render_state", { p_project: projectId, p_state: "rendering" });
+        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: "high", captions: p.captions, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
+        const url = URL.createObjectURL(r.blob);
+        set(x.c.id, { phase: "uploading", progress: 1, url });
+        const { mediaId: out } = await uploadToLibrary(supabase, { workspaceId, blob: r.blob, name: p.title, thumbnail: r.thumbnail });
+        const at = await supabase.rpc("attach_studio_render", { p_project: projectId, p_media: out });
+        if (at.error) throw new SplitRenderError("attach", "O vídeo foi para a Biblioteca, mas não foi possível ligá-lo ao projeto.");
+        set(x.c.id, { phase: "done", mediaId: out });
+      } catch (e) {
+        const canceled = ac.signal.aborted || (e instanceof SplitRenderError && e.code === "canceled");
+        const message = e instanceof SplitRenderError ? e.message : "Falha inesperada ao gerar o corte.";
+        if (projectId) await supabase.rpc("set_studio_render_state", { p_project: projectId, p_state: canceled ? "draft" : "error", p_error: message });
+        set(x.c.id, canceled ? { phase: "canceled" } : { phase: "error", message });
+      }
+    }
+    abortRef.current = null;
+    setRunning(false);
+  }
+
+  if (!videos.length) {
+    return (
+      <Alert>
+        Envie um vídeo para a <Link href={`/w/${slug}/library`} className="underline">Biblioteca</Link> para criar cortes.
+      </Alert>
+    );
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid="auto-clips">
+      <section className="grid content-start gap-3 rounded-xl border bg-card p-3" aria-label="Vídeo e transcrição">
+        <h2 className="text-sm font-semibold">1. Vídeo</h2>
+        <NativeSelect value={mediaId} onChange={(e) => pickVideo(e.target.value)} disabled={running} aria-label="Vídeo da Biblioteca">
+          {videos.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+              {v.durationS ? ` (${fmt(v.durationS)})` : ""}
+            </option>
+          ))}
+        </NativeSelect>
+        {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
+
+        <h2 className="pt-1 text-sm font-semibold">2. Transcrição</h2>
+        <label className="grid gap-1 text-[11px] text-muted-foreground">
+          Idioma falado
+          <NativeSelect value={lang} onChange={(e) => setLang(TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt")} disabled={running}>
+            {TRANSCRIBE_LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {LANG_LABEL[l]}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" onClick={() => void transcribe()} disabled={!canEdit || Boolean(busy) || running}>
+            <Wand2 aria-hidden /> Transcrever
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void loadSaved()} disabled={Boolean(busy) || running}>
+            Usar salva
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={Boolean(busy) || running}>
+            <FileUp aria-hidden /> Importar SRT
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".srt,application/x-subrip,text/plain"
+            className="hidden"
+            data-testid="clips-srt-input"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void importSrt(f);
+            }}
+          />
+        </div>
+        {segSource && segments && (
+          <p className="text-xs text-success" data-testid="clips-transcript-ok">
+            Pronto: {segSource}, {segments.length} trechos.
+          </p>
+        )}
+
+        <h2 className="pt-1 text-sm font-semibold">3. Cortes</h2>
+        <label className="grid gap-1 text-[11px] text-muted-foreground">
+          Duração aproximada
+          <NativeSelect value={String(target)} onChange={(e) => setTarget((CLIP_TARGETS.find((x) => String(x) === e.target.value) ?? 30) as ClipTarget)} disabled={running}>
+            {CLIP_TARGETS.map((x) => (
+              <option key={x} value={x}>
+                {x} s
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+        <Button type="button" onClick={() => void findCuts()} disabled={!segments || Boolean(busy) || running} data-testid="clips-find">
+          <Scissors aria-hidden /> Encontrar cortes
+        </Button>
+        <p className="text-[11px] text-muted-foreground">
+          A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA fica desligada até ser autorizada neste ambiente.
+        </p>
+        {busy && (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden /> {busy}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </section>
+
+      <section className="grid content-start gap-3" aria-label="Cortes sugeridos">
+        <video ref={videoEl} className={cn("max-h-64 w-full rounded-lg bg-black", !items.length && "hidden")} controls playsInline onTimeUpdate={(e) => {
+          if (stopAt.current !== null && e.currentTarget.currentTime >= stopAt.current) {
+            e.currentTarget.pause();
+            stopAt.current = null;
+          }
+        }} />
+        {items.length > 0 && <p className="text-[11px] text-muted-foreground">{CLIP_SCORE_DISCLAIMER}</p>}
+        <ul className="grid gap-2" data-testid="clips-list">
+          {items.map((x) => {
+            const j = jobs[x.c.id];
+            return (
+              <li key={x.c.id} className={cn("grid gap-2 rounded-xl border bg-card p-3", x.approved && "border-primary")}>
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{x.c.title}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · nota {x.c.score}/100
+                    </p>
+                    <p className="text-xs text-muted-foreground">{x.c.reason}</p>
+                  </div>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => preview(x.c)} aria-label="Ver trecho">
+                    <Play aria-hidden />
+                  </Button>
+                  <Button type="button" size="sm" variant={x.approved ? "default" : "outline"} onClick={() => update(x.c.id, (y) => ({ ...y, approved: !y.approved }))} disabled={running} aria-pressed={x.approved}>
+                    <Check aria-hidden /> {x.approved ? "Aprovado" : "Aprovar"}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setItems((xs) => xs.filter((y) => y.c.id !== x.c.id))} disabled={running} aria-label="Descartar">
+                    <X aria-hidden />
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                  <label className="flex items-center gap-1">
+                    Início (s)
+                    <input type="number" step={0.5} defaultValue={x.c.startS} key={`s${x.c.startS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { startS: Number(e.target.value) })} />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    Fim (s)
+                    <input type="number" step={0.5} defaultValue={x.c.endS} key={`e${x.c.endS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { endS: Number(e.target.value) })} />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    Enquadramento
+                    <input type="range" min={-1} max={1} step={0.05} value={x.offsetX} disabled={running} onChange={(e) => update(x.c.id, (y) => ({ ...y, offsetX: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Posição horizontal do enquadramento 9:16" />
+                    <span className="tabular-nums">{x.offsetX === 0 ? "centro" : x.offsetX < 0 ? "esq." : "dir."}</span>
+                  </label>
+                </div>
+                {j && (
+                  <div className="grid gap-1 text-xs" aria-live="polite">
+                    {(j.phase === "rendering" || j.phase === "uploading") && (
+                      <div className="h-1.5 overflow-hidden rounded bg-muted">
+                        <div className="h-full bg-primary" style={{ width: `${Math.round(j.progress * 100)}%` }} />
+                      </div>
+                    )}
+                    <span className={cn(j.phase === "error" ? "text-destructive" : "text-muted-foreground")}>
+                      {j.phase === "queued" ? "Na fila" : j.phase === "rendering" ? `Gerando… ${Math.round(j.progress * 100)}%` : j.phase === "uploading" ? "Enviando para a Biblioteca…" : j.phase === "done" ? "Pronto na Biblioteca" : j.phase === "canceled" ? "Cancelado" : j.message}
+                    </span>
+                    {j.phase === "done" && (
+                      <div className="flex flex-wrap gap-2">
+                        {j.url && (
+                          <Button asChild size="sm" variant="outline">
+                            <a href={j.url} download={`${x.c.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "corte"}.mp4`}>
+                              <Download aria-hidden /> Baixar
+                            </a>
+                          </Button>
+                        )}
+                        {j.projectId && (
+                          <Button asChild size="sm" variant="outline">
+                            <Link href={`/w/${slug}/create/studio/${j.projectId}`}>Editar no Studio</Link>
+                          </Button>
+                        )}
+                        {j.mediaId && (
+                          <Button asChild size="sm">
+                            <Link href={`/w/${slug}/create/quick?media=${j.mediaId}`}>
+                              <Send aria-hidden /> Enviar ao Composer
+                            </Link>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        {items.length > 0 && (
+          <div className="grid gap-2 rounded-xl border bg-card p-3">
+            <h2 className="text-sm font-semibold">4. Gerar MP4 (9:16)</h2>
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={withCaptions} onChange={(e) => setWithCaptions(e.target.checked)} disabled={running} /> Legendas no vídeo
+              </label>
+              <label className="flex items-center gap-1.5">
+                Estilo
+                <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as CaptionPreset)} disabled={running || !withCaptions}>
+                  {CAPTION_PRESET_IDS.map((p) => (
+                    <option key={p} value={p}>
+                      {CAPTION_PRESET_LABEL[p]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+              <label className="flex items-center gap-1.5">
+                Resolução
+                <NativeSelect value={String(resolution)} onChange={(e) => setResolution(e.target.value === "1280" ? 1280 : 1920)} disabled={running}>
+                  <option value="1920">1080×1920</option>
+                  <option value="1280">720×1280</option>
+                </NativeSelect>
+              </label>
+            </div>
+            {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => void generate()} disabled={!canEdit || running || !approved.length} data-testid="clips-generate">
+                {running ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
+                {approved.length ? `Gerar ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}` : "Aprove ao menos um corte"}
+              </Button>
+              {running && (
+                <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>
+                  Cancelar
+                </Button>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">Os cortes são gerados no seu navegador, um por vez; mantenha a aba aberta. Nada é publicado automaticamente.</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

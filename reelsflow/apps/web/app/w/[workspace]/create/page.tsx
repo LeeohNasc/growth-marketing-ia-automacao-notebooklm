@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
-import { Clapperboard, Columns2, FolderOpen, Newspaper, Plus } from "lucide-react";
+import { Clapperboard, Columns2, FolderOpen, Newspaper, Plus, Scissors } from "lucide-react";
 import { CARD_FORMATS, can, isStaleStudioRender } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -184,6 +184,21 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
             </div>
           );
         })}
+      </section>
+
+      <section aria-label="Auto Clips" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-xs">
+        <Scissors className="size-5 text-primary" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-semibold">Auto Clips</h2>
+          <p className="text-sm text-muted-foreground">Transforme um vídeo longo em cortes verticais com legendas, a partir da fala.</p>
+        </div>
+        {canEdit ? (
+          <Button asChild size="sm">
+            <Link href={`/w/${slug}/create/clips`}>Criar cortes</Link>
+          </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">Somente editores podem criar cortes.</p>
+        )}
       </section>
 
       <section aria-labelledby="studio-projetos" className="grid gap-3">

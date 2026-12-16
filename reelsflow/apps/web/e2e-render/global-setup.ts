@@ -54,6 +54,14 @@ export default async function setup() {
   };
   ff("-f", "lavfi", "-i", bands(1600, 900, false), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "stripes-h.mp4"));
   ff("-f", "lavfi", "-i", bands(900, 1600, true), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "stripes-v.mp4"));
+  // M5: MOV (H.264 + AAC 440 Hz, 3 s) — formato que o provedor de transcrição não aceita: o app extrai o áudio.
+  ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "3",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-shortest", path.join(fx, "speech.mov"));
+  // Auto Clips: vídeo "longo" de 70 s com marcas conhecidas para provar corte e sincronia: cor e tom mudam juntos
+  // em 20 s e 40 s (vermelho/300 Hz → verde/600 Hz → azul/900 Hz), 1280×720 (horizontal → corte 9:16).
+  ff("-f", "lavfi", "-i", "color=c=0xd62828:s=1280x720:rate=30,drawbox=x=0:y=0:w=iw:h=ih:color=0x16a34a:t=fill:enable='between(t,20,40)',drawbox=x=0:y=0:w=iw:h=ih:color=0x1d4ed8:t=fill:enable='gte(t,40)'",
+     "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*if(lt(t,20),300,if(lt(t,40),600,900))*t)':s=48000", "-t", "70",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "long-talk.mp4"));
   // Música só de áudio (migration 28): MP3 44,1 kHz com etiqueta ID3 e M4A AAC 48 kHz, 6 s, 550 Hz.
   ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=44100", "-t", "6", "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", "title=Trilha", path.join(fx, "music.mp3"));
   ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "6", "-c:a", "aac", "-ac", "2", path.join(fx, "music.m4a"));
