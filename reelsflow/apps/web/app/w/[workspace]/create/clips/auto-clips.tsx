@@ -11,6 +11,7 @@ import {
   adjustCandidate,
   buildClipProject,
   findClipCandidates,
+  mergeWithFallback,
   parseSrt,
   type CaptionPreset,
   type ClipCandidate,
@@ -41,7 +42,7 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).p
 /** Cortes gerados em sequência (um por vez): memória e CPU sob controle em aparelhos modestos. */
 const MAX_BATCH = 10;
 
-export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean }) {
+export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const [mediaId, setMediaId] = useState<string>(videos[0]?.id ?? "");
   const video = videos.find((v) => v.id === mediaId) ?? null;
@@ -51,6 +52,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<ClipTarget>(30);
+  const [useAi, setUseAi] = useState(aiAvailable);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [withCaptions, setWithCaptions] = useState(true);
   const [preset, setPreset] = useState<CaptionPreset>("bold");
@@ -133,7 +136,20 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setBusy("Baixando o vídeo para a prévia…");
     try {
       const src = await sourceBlob();
-      const found = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: 8, language: lang });
+      const heuristic = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: 8, language: lang });
+      let found = heuristic;
+      setAiNote(null);
+      if (aiAvailable && useAi) {
+        setBusy("Analisando a transcrição com IA…");
+        const ai = await analyzeWithAi(segments);
+        if (ai.ok) {
+          found = mergeWithFallback(ai.candidates, heuristic, 8);
+          const fromAi = found.filter((c) => c.source === "ai").length;
+          setAiNote(`${fromAi} sugestão(ões) da IA${found.length > fromAi ? ` + ${found.length - fromAi} da seleção automática` : ""}${ai.analyzedUntilS < src.durationS - 5 ? ` · IA analisou até ${fmt(ai.analyzedUntilS)}` : ""}.`);
+        } else {
+          setAiNote(`IA indisponível (${ai.message}) — usando a seleção automática.`);
+        }
+      }
       setItems(found.map((c) => ({ c, approved: false, offsetX: 0 })));
       setJobs({});
       if (!found.length) setError("Nenhum trecho com fala suficiente para essa duração. Tente uma duração menor.");
@@ -141,6 +157,21 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       setError(e instanceof SplitRenderError ? e.message : "Falha ao preparar o vídeo.");
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function analyzeWithAi(segs: TranscriptSegment[]): Promise<{ ok: true; candidates: ClipCandidate[]; analyzedUntilS: number } | { ok: false; message: string }> {
+    try {
+      const res = await fetch("/api/studio/clips", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ workspace: workspaceId, media: mediaId, target, language: lang, segments: segs.slice(0, 2000).map((g) => ({ s: g.s, e: g.e, t: g.t.slice(0, 2000) })) }),
+      });
+      const j = (await res.json().catch(() => null)) as { ok?: boolean; candidates?: ClipCandidate[]; analyzedUntilS?: number; message?: string } | null;
+      if (!j?.ok || !Array.isArray(j.candidates)) return { ok: false, message: j?.message ?? "falha na análise" };
+      return { ok: true, candidates: j.candidates, analyzedUntilS: j.analyzedUntilS ?? 0 };
+    } catch {
+      return { ok: false, message: "sem conexão" };
     }
   }
 
@@ -298,9 +329,18 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         <Button type="button" onClick={() => void findCuts()} disabled={!segments || Boolean(busy) || running} data-testid="clips-find">
           <Scissors aria-hidden /> Encontrar cortes
         </Button>
+        {aiAvailable ? (
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy)} data-testid="clips-use-ai" />
+            Analisar com IA (usa a cota de IA do workspace)
+          </label>
+        ) : null}
         <p className="text-[11px] text-muted-foreground">
-          A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA fica desligada até ser autorizada neste ambiente.
+          {aiAvailable
+            ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
+            : "A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA está desligada neste ambiente."}
         </p>
+        {aiNote && <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-note">{aiNote}</p>}
         {busy && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
             <Loader2 className="size-3.5 animate-spin" aria-hidden /> {busy}
@@ -330,7 +370,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{x.c.title}</p>
                     <p className="text-xs text-muted-foreground">
-                      {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · nota {x.c.score}/100
+                      {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · nota {x.c.score}/100 · {x.c.source === "ai" ? "IA" : "automático"}
                     </p>
                     <p className="text-xs text-muted-foreground">{x.c.reason}</p>
                   </div>

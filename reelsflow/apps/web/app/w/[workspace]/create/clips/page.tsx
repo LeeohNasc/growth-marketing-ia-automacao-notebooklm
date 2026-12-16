@@ -36,7 +36,7 @@ export default async function AutoClipsPage({ params }: { params: Promise<{ work
       tool="Auto Clips"
       description="Transforme um vídeo longo em cortes verticais: escolha os trechos sugeridos, ajuste e gere MP4 de verdade na Biblioteca. Nada é publicado automaticamente."
     >
-      <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} />
+      <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} aiAvailable={process.env.CLIPS_AI_ENABLED === "1" && can(role, "editContent")} />
     </StudioShell>
   );
 }
