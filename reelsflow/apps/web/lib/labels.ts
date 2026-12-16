@@ -6,6 +6,16 @@ export const CAMPAIGN_STATUS = {
   archived: { label: "Arquivada", variant: "outline" },
 } as const;
 
+/** Rótulo da campanha. "Concluída" só quando algo foi publicado: uma campanha encerrada com tudo cancelado ou com falha
+ * (ex.: Publicação rápida cancelada) não é sucesso. `summary` = contagem por situação gravada na conclusão. */
+export function campaignStatusView(status: keyof typeof CAMPAIGN_STATUS, summary: unknown): { label: string; variant: (typeof CAMPAIGN_STATUS)[keyof typeof CAMPAIGN_STATUS]["variant"] } {
+  if (status === "completed" && summary && typeof summary === "object" && !Array.isArray(summary)) {
+    const published = Number((summary as Record<string, unknown>).published ?? 0);
+    if (!(published > 0)) return { label: "Encerrada sem publicações", variant: "outline" };
+  }
+  return CAMPAIGN_STATUS[status];
+}
+
 export const NOTIFICATION_LABELS: Record<string, string> = {
   "upload.completed": "Upload concluído",
   "upload.failed": "Upload com falha",

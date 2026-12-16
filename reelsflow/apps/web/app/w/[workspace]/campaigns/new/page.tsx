@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/page-header";
 import { Temporal } from "temporal-polyfill";
+import { can } from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
 import { signPaths } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -11,7 +13,15 @@ export const metadata: Metadata = { title: "Nova campanha" };
 export default async function NewCampaignPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ media?: string }> }) {
   const { workspace: slug } = await params;
   const { media: preselect } = await searchParams;
-  const { workspace } = await requireWorkspace(slug);
+  const { workspace, role } = await requireWorkspace(slug);
+  if (!can(role, "editContent")) {
+    return (
+      <div className="grid max-w-form gap-6">
+        <PageHeader title="Nova campanha" />
+        <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para criar campanhas.</Alert>
+      </div>
+    );
+  }
   const supabase = await createClient();
   const [{ data: templates }, { data: accounts }, { data: videos }, { data: collections }, { data: items }] = await Promise.all([
     supabase.from("publication_templates").select("*").eq("workspace_id", workspace.id).order("name"),

@@ -17,7 +17,7 @@ const PAGE = 50;
 
 /** Ordem das abas de situação (protótipo): o que precisa de ação primeiro, "Todas" por último. Padrão continua "Todas". */
 const GROUP_ORDER = ["problems", "upcoming", "planned", "active", "published", "cancelled", "all"] as const;
-const GROUP_LABEL: Record<string, string> = { problems: "Precisa de ação", planned: "Planejadas", all: "Todas" };
+const GROUP_LABEL: Record<string, string> = { problems: "Precisa de ação", planned: "Planejadas", all: "Todas, exceto canceladas" };
 
 export default async function QueuePage({
   params,

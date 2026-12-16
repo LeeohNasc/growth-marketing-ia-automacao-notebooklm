@@ -21,7 +21,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CAMPAIGN_STATUS } from "@/lib/labels";
+import { campaignStatusView } from "@/lib/labels";
 import { signPaths } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -156,7 +156,7 @@ export default async function CampaignPage({
         };
       });
   const editable = ["draft", "active", "paused"].includes(campaign.status);
-  const st = CAMPAIGN_STATUS[campaign.status];
+  const st = campaignStatusView(campaign.status, campaign.summary);
 
   return (
     <div className="grid max-w-7xl gap-6">
@@ -186,7 +186,7 @@ export default async function CampaignPage({
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          ["Planejadas", count(["draft", "scheduled", "queued"])],
+          ["A publicar", count(["draft", "scheduled", "queued"])],
           ["Publicadas", count(["published"])],
           ["Com problema", count(["failed_permanent", "needs_review", "uncertain", "failed_retryable"])],
           ["Conteúdo até", lastAt ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeZone: tz }).format(new Date(lastAt)) : "—"],
@@ -200,7 +200,7 @@ export default async function CampaignPage({
         ))}
       </div>
 
-      {(missing.length > 0 || ownConflicts.length > 0) && (
+      {editable && (missing.length > 0 || ownConflicts.length > 0) && (
         <Card className="border-warning/40">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

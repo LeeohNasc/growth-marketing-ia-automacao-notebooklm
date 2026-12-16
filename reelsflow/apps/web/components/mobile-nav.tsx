@@ -19,7 +19,7 @@ export function MobileNav({ trigger, ...p }: SidebarProps & { trigger?: React.Re
         </Button>
         )}
       </SheetTrigger>
-      <SheetContent aria-describedby={undefined} className="cf-sidebar flex flex-col border-0 p-0">
+      <SheetContent closeLabel="Fechar menu" aria-describedby={undefined} className="cf-sidebar flex flex-col border-0 p-0">
         <SheetTitle className="sr-only">{t.shell.menu}</SheetTitle>
         <SidebarBody {...p} onNavigate={() => setOpen(false)} />
       </SheetContent>

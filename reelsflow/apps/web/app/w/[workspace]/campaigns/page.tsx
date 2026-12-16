@@ -5,7 +5,7 @@ import { Megaphone, Plus } from "lucide-react";
 import { MODE_LABELS, can } from "@reelsflow/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CAMPAIGN_STATUS } from "@/lib/labels";
+import { campaignStatusView } from "@/lib/labels";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
@@ -75,7 +75,7 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
                       <span className="block text-xs text-muted-foreground">{MODE_LABELS[c.mode]}</span>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={CAMPAIGN_STATUS[c.status].variant}>{CAMPAIGN_STATUS[c.status].label}</Badge>
+                      <Badge variant={campaignStatusView(c.status, c.summary).variant}>{campaignStatusView(c.status, c.summary).label}</Badge>
                     </td>
                     <td className="px-4 py-3 tabular-nums">{s ? `${s.published} de ${s.total} publicadas` : "—"}</td>
                     <td className="px-4 py-3 text-tech">{s?.next ? fmt.format(new Date(s.next)) : "—"}</td>

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { can } from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { signPaths } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
@@ -10,10 +12,18 @@ export const metadata: Metadata = { title: "Adicionar vídeos" };
 
 export default async function AddVideosPage({ params }: { params: Promise<{ workspace: string; id: string }> }) {
   const { workspace: slug, id } = await params;
-  const { workspace } = await requireWorkspace(slug);
+  const { workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
   const { data: campaign } = await supabase.from("campaigns").select("id, name").eq("id", id).eq("workspace_id", workspace.id).maybeSingle();
   if (!campaign) notFound();
+  if (!can(role, "editContent")) {
+    return (
+      <div className="grid max-w-5xl gap-6">
+        <h1 className="text-page-title">Adicionar vídeos</h1>
+        <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para adicionar vídeos.</Alert>
+      </div>
+    );
+  }
   const [{ data: videos }, { data: existing }] = await Promise.all([
     supabase
       .from("media_assets")

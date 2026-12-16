@@ -67,7 +67,7 @@ type Props = {
 const CALENDAR_STATUS_FILTERS = [
   ["planned", "Planejadas (não agendadas)"],
   ["upcoming", "Agendadas"],
-  ["active", "Saindo agora"],
+  ["active", "Em andamento"],
   ["problems", "Com problema"],
   ["published", "Publicadas"],
 ] as const;
@@ -628,7 +628,7 @@ export function CalendarView(p: Props) {
                 .filter((d) => byDate.has(d.toString()))
                 .map((d) => (
                   <section key={d.toString()} className="grid gap-2">
-                    <h3 className="text-sm font-medium capitalize">
+                    <h3 className="text-sm font-medium first-letter:uppercase">
                       {new Intl.DateTimeFormat("pt-BR", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`))}
                     </h3>
                     <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">{byDate.get(d.toString())!.map((j) => chip(j))}</div>

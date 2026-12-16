@@ -290,7 +290,7 @@ export function QuickPublish(props: {
             <strong>{chosen.map(accountLabel).join(", ")}</strong> no dia{" "}
             <strong>{whenLabel}</strong> ({tz.replaceAll("_", " ")}).
             {result.planned &&
-              " Nada vai para a fila até um administrador aprovar e você agendar no Calendário."}
+              " Nada vai para a fila até ser aprovado e agendado no Calendário."}
             {result.note === "already_scheduled" &&
               " Essa publicação já estava agendada — nada foi duplicado."}
             {result.replaced && " A versão anterior foi substituída (cancelada) — não há duplicata."}
