@@ -12,5 +12,7 @@ export * from "./studio/color";
 export * from "./studio/audio";
 export * from "./studio/transcript";
 export * from "./studio/text";
+export * from "./studio/captions";
+export * from "./studio/clips";
 export * from "./ai";
 export * from "./assistant";

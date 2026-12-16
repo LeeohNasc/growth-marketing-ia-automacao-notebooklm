@@ -1,0 +1,337 @@
+"use client";
+import { useRef, useState } from "react";
+import { Download, FileUp, Plus, Trash2, Wand2 } from "lucide-react";
+import {
+  CAPTION_PRESET_IDS,
+  CAPTION_PRESET_LABEL,
+  TRANSCRIBE_LANGUAGES,
+  captionsOnTimeline,
+  captionsToSrt,
+  clipStarts,
+  parseSrt,
+  removeCue,
+  removeTrack,
+  setCaptionStyle,
+  setTrack,
+  timelineToSource,
+  updateCue,
+  type CaptionPreset,
+  type StudioCaptions,
+  type StudioConfig,
+  type TranscribeLanguage,
+} from "@reelsflow/domain";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+export type CaptionSaveState = "idle" | "pending" | "saved" | "error" | "unavailable";
+export type TranscribeState = { phase: "idle" | "running" | "error"; message?: string };
+
+const LANG_LABEL: Record<TranscribeLanguage, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
+const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+/** Quantos trechos a lista mostra de uma vez (a edição longa continua possível pela busca no tempo). */
+const LIST_LIMIT = 150;
+
+/**
+ * M5 — painel de legendas. Os tempos editados aqui são do VÍDEO ORIGINAL (as legendas ficam presas à origem e
+ * acompanham os cortes). "Ir" leva o cursor ao ponto correspondente da linha do tempo.
+ */
+export function CaptionsPanel({
+  cfg,
+  caps,
+  t,
+  edit,
+  mediaNames,
+  focusMedia,
+  saveState,
+  transcribe,
+  fontError,
+  onChange,
+  onTranscribe,
+  onSeek,
+}: {
+  cfg: StudioConfig;
+  caps: StudioCaptions;
+  t: number;
+  edit: boolean;
+  mediaNames: Record<string, string>;
+  focusMedia: string | null;
+  saveState: CaptionSaveState;
+  transcribe: TranscribeState;
+  fontError: string | null;
+  onChange: (next: StudioCaptions) => void;
+  onTranscribe: (mediaId: string, language: TranscribeLanguage) => void;
+  onSeek: (t: number) => void;
+}) {
+  const mediaIds = [...new Set(cfg.clips.map((c) => c.mediaId))];
+  const [picked, setPicked] = useState<string | null>(null);
+  const media = picked && mediaIds.includes(picked) ? picked : focusMedia && mediaIds.includes(focusMedia) ? focusMedia : (mediaIds[0] ?? null);
+  const track = media ? caps.tracks[media] : undefined;
+  const [lang, setLang] = useState<TranscribeLanguage>(track?.language ?? "pt");
+  const [srtMsg, setSrtMsg] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const st = caps.style;
+
+  /** Tempo da timeline de um instante da origem (primeiro clipe da mídia que o contém). */
+  const toTimeline = (mediaId: string, s: number): number | null => {
+    const starts = clipStarts(cfg);
+    for (let i = 0; i < cfg.clips.length; i++) {
+      const c = cfg.clips[i]!;
+      if (c.mediaId === mediaId && s >= c.inS && s < c.outS) return starts[i]! + (s - c.inS);
+    }
+    return null;
+  };
+
+  async function importSrt(file: File) {
+    setSrtMsg(null);
+    if (!media) return;
+    if (file.size > 2_000_000) return setSrtMsg("Arquivo grande demais (máximo 2 MB).");
+    const r = parseSrt(await file.text());
+    if (!r.ok || !r.cues.length) return setSrtMsg("Não foi possível ler o arquivo SRT.");
+    const prefix = `s${Date.now().toString(36)}`;
+    onChange(setTrack(caps, media, { language: lang, source: "srt", cues: r.cues.map((c, i) => ({ id: `${prefix}${i}`, ...c })) }));
+    setSrtMsg(`${r.cues.length} legendas importadas (tempos do vídeo original).`);
+  }
+
+  function addHere() {
+    const loc = timelineToSource(cfg, t);
+    if (!loc) return;
+    const cur = caps.tracks[loc.mediaId];
+    const clip = cfg.clips.find((c) => c.id === loc.clipId)!;
+    const s = loc.sourceS;
+    const e = Math.min(clip.outS, s + 2);
+    if (e - s < 0.25) return;
+    const id = `m${Date.now().toString(36)}`;
+    onChange(setTrack(caps, loc.mediaId, { language: cur?.language ?? lang, source: cur?.source ?? "manual", cues: [...(cur?.cues ?? []), { id, s, e, t: "Nova legenda" }] }));
+    setPicked(loc.mediaId);
+  }
+
+  function downloadSrt() {
+    const srt = captionsToSrt(captionsOnTimeline(cfg, caps));
+    const url = URL.createObjectURL(new Blob([srt], { type: "application/x-subrip" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "legendas.srt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const cues = track?.cues ?? [];
+  // começa a lista perto do cursor (listas longas)
+  const here = media ? timelineToSource(cfg, t) : null;
+  const firstIdx = here && here.mediaId === media ? Math.max(0, cues.findIndex((c) => c.e >= here.sourceS) - 5) : 0;
+  const shown = cues.slice(firstIdx, firstIdx + LIST_LIMIT);
+  const anyCues = Object.values(caps.tracks).some((x) => x.cues.length > 0);
+
+  return (
+    <div className="grid gap-3" data-testid="captions-panel">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Legendas</h2>
+        <span className={cn("text-[11px]", saveState === "error" || saveState === "unavailable" ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
+          {saveState === "pending" ? "Salvando…" : saveState === "saved" ? "Salvas" : saveState === "error" ? "Erro ao salvar" : saveState === "unavailable" ? "Não salvas" : ""}
+        </span>
+      </div>
+      {saveState === "unavailable" && (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+          Este ambiente ainda não guarda legendas (atualização do banco pendente). Elas funcionam na prévia e na exportação desta sessão, mas se perdem ao fechar a página. Exporte o SRT para guardar.
+        </p>
+      )}
+      {fontError && (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+          {fontError}
+        </p>
+      )}
+      {!mediaIds.length && <p className="text-xs text-muted-foreground">Adicione um clipe para criar legendas.</p>}
+
+      {media && (
+        <section className="grid gap-2 rounded-lg border p-2" aria-label="Origem das legendas">
+          <label className="grid gap-1 text-[11px] text-muted-foreground">
+            Vídeo
+            <NativeSelect value={media} onChange={(e) => setPicked(e.target.value)}>
+              {mediaIds.map((id) => (
+                <option key={id} value={id}>
+                  {mediaNames[id] ?? "Vídeo"}
+                  {caps.tracks[id]?.cues.length ? ` (${caps.tracks[id]!.cues.length})` : ""}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          <label className="grid gap-1 text-[11px] text-muted-foreground">
+            Idioma falado
+            <NativeSelect value={lang} onChange={(e) => setLang(TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt")} disabled={!edit}>
+              {TRANSCRIBE_LANGUAGES.map((l) => (
+                <option key={l} value={l}>
+                  {LANG_LABEL[l]}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => onTranscribe(media, lang)} disabled={!edit || transcribe.phase === "running"} data-testid="captions-transcribe">
+              <Wand2 className="size-3.5" aria-hidden /> {transcribe.phase === "running" ? "Transcrevendo…" : "Gerar legendas"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={!edit}>
+              <FileUp className="size-3.5" aria-hidden /> Importar SRT
+            </Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".srt,application/x-subrip,text/plain"
+              className="hidden"
+              data-testid="captions-srt-input"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void importSrt(f);
+              }}
+            />
+            {track && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => onChange(removeTrack(caps, media))} disabled={!edit}>
+                <Trash2 className="size-3.5" aria-hidden /> Remover
+              </Button>
+            )}
+          </div>
+          {transcribe.phase === "error" && transcribe.message && (
+            <p role="alert" className="text-xs text-destructive">
+              {transcribe.message}
+            </p>
+          )}
+          {srtMsg && <p className="text-xs text-muted-foreground">{srtMsg}</p>}
+        </section>
+      )}
+
+      <section className="grid gap-2 rounded-lg border p-2" aria-label="Estilo das legendas">
+        <label className="grid gap-1 text-[11px] text-muted-foreground">
+          Estilo
+          <NativeSelect value={st.preset} onChange={(e) => onChange(setCaptionStyle(caps, { preset: e.target.value as CaptionPreset }))} disabled={!edit} data-testid="captions-preset">
+            {CAPTION_PRESET_IDS.map((p) => (
+              <option key={p} value={p}>
+                {CAPTION_PRESET_LABEL[p]}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+        <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Tamanho</span>
+          <input type="range" min={0.03} max={0.12} step={0.005} value={st.size} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { size: Number(e.target.value) }))} className="accent-[var(--color-primary)]" />
+          <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round(st.size * 1000) / 10}%</span>
+        </label>
+        <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Altura</span>
+          <input type="range" min={0.1} max={0.95} step={0.01} value={st.y} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { y: Number(e.target.value) }))} className="accent-[var(--color-primary)]" />
+          <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round(st.y * 100)}%</span>
+        </label>
+        <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Palavras</span>
+          <input type="range" min={1} max={12} step={1} value={st.maxWords} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { maxWords: Number(e.target.value) }))} className="accent-[var(--color-primary)]" />
+          <span className="text-right text-xs tabular-nums text-muted-foreground">{st.maxWords}</span>
+        </label>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={st.uppercase} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { uppercase: e.target.checked }))} /> Maiúsculas
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={st.wordHighlight} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { wordHighlight: e.target.checked }))} /> Destacar palavra falada
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={st.box} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { box: e.target.checked }))} /> Tarja
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={st.stroke} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { stroke: e.target.checked }))} /> Contorno
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Cor
+            <input type="color" value={st.color} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { color: e.target.value }))} className="h-7 w-10 cursor-pointer rounded border bg-transparent" aria-label="Cor da legenda" />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Destaque
+            <input type="color" value={st.highlight} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { highlight: e.target.value }))} className="h-7 w-10 cursor-pointer rounded border bg-transparent" aria-label="Cor do destaque" />
+          </label>
+        </div>
+        <p className="text-[11px] text-muted-foreground">O destaque da palavra falada só aparece quando há tempo de cada palavra (SRT ou transcrição com palavras).</p>
+      </section>
+
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={addHere} disabled={!edit || !cfg.clips.length}>
+          <Plus className="size-3.5" aria-hidden /> Legenda no cursor
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={downloadSrt} disabled={!anyCues}>
+          <Download className="size-3.5" aria-hidden /> Baixar SRT
+        </Button>
+      </div>
+
+      {media && cues.length > 0 && (
+        <ul className="grid gap-2" aria-label="Trechos da legenda">
+          {firstIdx > 0 && <li className="text-[11px] text-muted-foreground">… {firstIdx} trechos antes (mova o cursor para vê-los)</li>}
+          {shown.map((c) => {
+            const tl = toTimeline(media, c.s);
+            return (
+              <li key={c.id} className={cn("grid gap-1 rounded-md border p-2", tl === null && "opacity-60")}>
+                <textarea
+                  defaultValue={c.t}
+                  key={`${c.id}:${c.t}`}
+                  rows={2}
+                  maxLength={200}
+                  disabled={!edit}
+                  aria-label="Texto do trecho"
+                  className="w-full resize-none rounded border bg-background px-2 py-1 text-xs"
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    if (v && v !== c.t) onChange(updateCue(caps, media, c.id, { t: v }));
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <label className="flex items-center gap-1">
+                    Início
+                    <input
+                      type="number"
+                      step={0.05}
+                      min={0}
+                      defaultValue={c.s}
+                      key={`s${c.id}:${c.s}`}
+                      disabled={!edit}
+                      className="w-16 rounded border bg-background px-1 py-0.5 tabular-nums"
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v !== c.s) onChange(updateCue(caps, media, c.id, { s: v }));
+                      }}
+                    />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    Fim
+                    <input
+                      type="number"
+                      step={0.05}
+                      min={0}
+                      defaultValue={c.e}
+                      key={`e${c.id}:${c.e}`}
+                      disabled={!edit}
+                      className="w-16 rounded border bg-background px-1 py-0.5 tabular-nums"
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v !== c.e) onChange(updateCue(caps, media, c.id, { e: v }));
+                      }}
+                    />
+                  </label>
+                  {tl !== null ? (
+                    <button type="button" className="underline" onClick={() => onSeek(tl)}>
+                      Ir ({fmt(tl)})
+                    </button>
+                  ) : (
+                    <span>fora dos cortes</span>
+                  )}
+                  <button type="button" className="ml-auto text-destructive" onClick={() => onChange(removeCue(caps, media, c.id))} disabled={!edit} aria-label="Excluir trecho">
+                    <Trash2 className="size-3.5" aria-hidden />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+          {cues.length > firstIdx + LIST_LIMIT && <li className="text-[11px] text-muted-foreground">… mais {cues.length - firstIdx - LIST_LIMIT} trechos</li>}
+        </ul>
+      )}
+    </div>
+  );
+}

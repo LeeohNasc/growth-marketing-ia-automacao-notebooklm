@@ -14,6 +14,8 @@ import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/rende
 import { measureSourceLoudness } from "../lib/studio/loudness";
 import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
 import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
+import { captionsOnTimeline, normalizeCaptions } from "@reelsflow/domain";
+import { drawCaptions, ensureCaptionFont } from "../lib/studio/caption-draw";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -66,12 +68,12 @@ const api = {
   },
   canMixAudio: () => canMixAudio(),
   /** Studio (vários clipes + música): `urls` mapeia mediaId → fixture. */
-  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> = {}) {
+  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> & { captions?: unknown } = {}) {
     try {
       const blobs: Record<string, Blob> = {};
       for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
       const t0 = performance.now();
-      const r = await renderStudioVideo(normalizeStudio(raw), blobs, opts);
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, { ...opts, captions: opts.captions ? normalizeCaptions(opts.captions) : null });
       return { data: await b64(r.blob), durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, ms: Math.round(performance.now() - t0) };
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
@@ -196,6 +198,24 @@ const api = {
    * M3: o MESMO desenho que a prévia do editor faz (fundo liso + drawTexts em coordenadas 1080×1920) no instante t.
    * Devolve PNG em base64 para comparar com o quadro do MP4.
    */
+  /** Prévia da legenda (mesma função de desenho do editor e da exportação) sobre fundo liso W×H. */
+  async captionPreview(rawCfg: unknown, rawCaps: unknown, t: number, bg: string, W: number, H: number) {
+    const caps = normalizeCaptions(rawCaps);
+    try {
+      await ensureCaptionFont(caps.style);
+    } catch (e) {
+      return { error: "font", message: String(e) };
+    }
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    const drawn = drawCaptions(ctx, captionsOnTimeline(normalizeStudio(rawCfg), caps), caps.style, t, W, H);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return { data: await b64(blob), drawn: drawn ? 1 : 0 };
+  },
   async textPreview(texts: StudioText[], t: number, bg: string, color?: unknown) {
     try {
       await ensureStudioFonts(texts);

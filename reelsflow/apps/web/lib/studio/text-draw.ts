@@ -132,3 +132,14 @@ export function textAtPoint(ctx: Ctx, texts: readonly StudioText[] | undefined, 
 export function textBox(ctx: Ctx, x: StudioText, W: number, H: number) {
   return layoutText(x, W, H, canvasMeasure(ctx)).box;
 }
+
+/** Carrega e confere a fonte do estilo de legenda (mesma regra dos textos: nunca troca de fonte em silêncio). */
+export async function ensureFontFor(font: StudioFontId, cssFont: string): Promise<void> {
+  if (typeof document === "undefined" || typeof FontFace === "undefined") return;
+  try {
+    await loadFont(font);
+  } catch {
+    throw new StudioFontError(`A fonte ${STUDIO_FONTS[font].label} não carregou. Verifique a conexão e tente de novo.`);
+  }
+  if (!document.fonts.check(cssFont, "Aa")) throw new StudioFontError(`A fonte ${STUDIO_FONTS[font].label} não está disponível.`);
+}

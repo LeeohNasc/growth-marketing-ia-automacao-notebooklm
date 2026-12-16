@@ -58,7 +58,8 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
         slug={slug}
         workspaceId={workspace.id}
         canEdit={can(role, "editContent")}
-        project={{ id: project.id, title: project.title, config: normalizeStudio(project.config), renderStatus: project.render_status, renderError: project.render_error, renderedMediaId: project.rendered_media_id, renderStartedAt: project.render_started_at }}
+        project={{ id: project.id, title: project.title, config: normalizeStudio(project.config), renderStatus: project.render_status, renderError: project.render_error, renderedMediaId: project.rendered_media_id, renderStartedAt: project.render_started_at, captions: project.captions ?? null }}
+        captionsAvailable={"captions" in project}
         library={library}
       />
     </StudioShell>

@@ -25,6 +25,7 @@ import {
   RotateCcw,
   Scissors,
   Trash2,
+  Captions,
   Type,
   Undo2,
   Upload,
@@ -80,6 +81,13 @@ import {
   type History,
   type StudioClip,
   type StudioConfig,
+  type StudioCaptions,
+  type TranscribeLanguage,
+  type TranscriptSegment,
+  captionsOnTimeline,
+  normalizeCaptions,
+  segmentsToCues,
+  setTrack,
   type StudioSourceInfo,
   isStaleStudioRender,
   estimateStudioExportBytes,
@@ -108,6 +116,8 @@ import { getPlaybackUrlAction } from "../../../library/actions";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
 import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio/text-draw";
 import { TextPanel } from "./text-panel";
+import { CaptionsPanel, type CaptionSaveState, type TranscribeState } from "./captions-panel";
+import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { Timeline } from "./timeline";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
@@ -116,10 +126,12 @@ type Props = {
   slug: string;
   workspaceId: string;
   canEdit: boolean;
-  project: { id: string; title: string; config: StudioConfig; renderStatus: CardRenderStatus; renderError: string | null; renderedMediaId: string | null; renderStartedAt: string | null };
+  project: { id: string; title: string; config: StudioConfig; renderStatus: CardRenderStatus; renderError: string | null; renderedMediaId: string | null; renderStartedAt: string | null; captions?: unknown };
+  /** a coluna de legendas (migration 45) existe neste ambiente */
+  captionsAvailable?: boolean;
   library: LibraryVideo[];
 };
-type Tool = "media" | "audio" | "text";
+type Tool = "media" | "audio" | "text" | "captions";
 type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; mediaStatus?: string };
 
 /** Largura máxima do quadro processado com cor DURANTE a reprodução (pausado, usa o buffer inteiro). */
@@ -202,6 +214,14 @@ export function StudioEditor(props: Props) {
   const outRatio = out.width / out.height;
   const outRef = useRef(out);
   outRef.current = out;
+  // ------------------------------------------------------------ legendas (M5): guardadas fora do config (coluna captions)
+  const [caps, setCaps] = useState<StudioCaptions>(() => normalizeCaptions(props.project.captions));
+  const [capSave, setCapSave] = useState<CaptionSaveState>(props.captionsAvailable ? "idle" : "unavailable");
+  const [transcribe, setTranscribe] = useState<TranscribeState>({ phase: "idle" });
+  const capCues = useMemo(() => captionsOnTimeline(cfg, caps), [cfg, caps]);
+  const capRef = useRef({ cues: capCues, style: caps.style });
+  capRef.current = { cues: capCues, style: caps.style };
+  const firstCapSave = useRef(true);
   useEffect(() => {
     let alive = true;
     setEncodable(null);
@@ -608,11 +628,14 @@ export function StudioEditor(props: Props) {
     drawFrame();
     const ctx = canvasRef.current?.getContext("2d");
     const texts = cfgRef.current.texts;
-    if (!ctx || !texts?.length) return;
+    const cap = capRef.current;
+    if (!ctx || (!texts?.length && !cap.cues.length)) return;
     const W = outRef.current.width;
     const H = outRef.current.height;
-    drawTexts(ctx, texts, tRef.current, W, H);
-    const sx = texts.find((x) => x.id === selectedTextRef.current);
+    if (texts?.length) drawTexts(ctx, texts, tRef.current, W, H);
+    // legendas (M5): por cima dos textos, como no arquivo final
+    if (cap.cues.length) drawCaptions(ctx, cap.cues, cap.style, tRef.current, W, H);
+    const sx = texts?.find((x) => x.id === selectedTextRef.current);
     if (sx && tRef.current >= sx.startS && tRef.current < sx.endS && !playingRef.current) {
       const b = textBox(ctx, sx, W, H);
       ctx.save();
@@ -791,6 +814,75 @@ export function StudioEditor(props: Props) {
   useEffect(() => {
     if (!playingRef.current) draw();
   }, [cfg.texts, selectedText, draw]);
+
+  // Legendas: fonte do estilo (a mesma da exportação) e redesenho ao editar.
+  const capFontKey = capCues.length ? `${caps.style.font}:${caps.style.weight}` : "";
+  const [capFontError, setCapFontError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!capFontKey) return;
+    let alive = true;
+    ensureCaptionFont(capRef.current.style)
+      .then(() => {
+        if (!alive) return;
+        setCapFontError(null);
+        draw();
+      })
+      .catch((e: unknown) => alive && setCapFontError(e instanceof Error ? e.message : "Não foi possível carregar a fonte."));
+    return () => {
+      alive = false;
+    };
+  }, [capFontKey, draw]);
+  useEffect(() => {
+    if (!playingRef.current) draw();
+  }, [capCues, caps.style, draw]);
+
+  // Salvamento automático das legendas (coluna própria; sem a migration 45 o ambiente avisa e não tenta de novo).
+  useEffect(() => {
+    if (firstCapSave.current) {
+      firstCapSave.current = false;
+      return;
+    }
+    if (!props.canEdit || !props.captionsAvailable) return;
+    setCapSave("pending");
+    const h = setTimeout(async () => {
+      const empty = !Object.keys(caps.tracks).length;
+      const { error } = await supabase
+        .from("studio_projects")
+        .update({ captions: empty ? null : JSON.parse(JSON.stringify(caps)) })
+        .eq("id", props.project.id);
+      setCapSave(error ? (error.code === "PGRST204" || /captions/.test(error.message) ? "unavailable" : "error") : "saved");
+    }, 900);
+    return () => clearTimeout(h);
+  }, [caps, props.canEdit, props.captionsAvailable, props.project.id, supabase]);
+
+  /** Transcrição pela rota do servidor (Whisper). Desligada no ambiente → mensagem; nada é cobrado sem a rota ligada. */
+  const runTranscribe = useCallback(
+    async (mediaId: string, language: TranscribeLanguage) => {
+      setTranscribe({ phase: "running" });
+      try {
+        const res = await fetch("/api/studio/transcribe", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ workspace: props.workspaceId, media: mediaId, language }),
+        });
+        const j = (await res.json().catch(() => null)) as { ok?: boolean; segments?: unknown; message?: string } | null;
+        if (!j?.ok || !Array.isArray(j.segments)) {
+          setTranscribe({ phase: "error", message: j?.message ?? "Não foi possível transcrever agora." });
+          return;
+        }
+        const cues = segmentsToCues(j.segments as TranscriptSegment[], { idPrefix: `t${Date.now().toString(36)}` });
+        if (!cues.length) {
+          setTranscribe({ phase: "error", message: "Nenhuma fala encontrada no vídeo." });
+          return;
+        }
+        setCaps((c) => setTrack(c, mediaId, { language, source: "transcript", cues }));
+        setTranscribe({ phase: "idle" });
+      } catch {
+        setTranscribe({ phase: "error", message: "Falha de conexão ao transcrever. Tente de novo." });
+      }
+    },
+    [props.workspaceId],
+  );
 
   const togglePlay = useCallback(() => {
     if (total <= 0) return;
@@ -1054,7 +1146,7 @@ export function StudioEditor(props: Props) {
     await supabase.rpc("set_studio_render_state", { p_project: props.project.id, p_state: "rendering" });
     try {
       const blobs = Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, s.blob]));
-      const r = await renderStudioVideo(cfg, blobs, { resolution, quality, signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
+      const r = await renderStudioVideo(cfg, blobs, { resolution, quality, captions: capCues.length ? caps : null, signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
       const url = URL.createObjectURL(r.blob);
       setRender({ phase: "uploading", progress: 1, url });
       const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: r.blob, name: title || "Vídeo", thumbnail: r.thumbnail });
@@ -1145,6 +1237,7 @@ export function StudioEditor(props: Props) {
             {toolBtn("media", Film, "Mídia")}
             {toolBtn("audio", Music, "Áudio")}
             {toolBtn("text", Type, "Texto")}
+            {toolBtn("captions", Captions, "Legendas")}
           </div>
           <button
             type="button"
@@ -1169,7 +1262,25 @@ export function StudioEditor(props: Props) {
             focus && "max-lg:hidden",
           )}
         >
-          {tool === "text" ? (
+          {tool === "captions" ? (
+            <CaptionsPanel
+              cfg={cfg}
+              caps={caps}
+              t={t}
+              edit={edit}
+              mediaNames={Object.fromEntries(library.map((m) => [m.id, m.name]))}
+              focusMedia={sel?.mediaId ?? locate(cfg, t)?.clip.mediaId ?? null}
+              saveState={capSave}
+              transcribe={transcribe}
+              fontError={capFontError}
+              onChange={setCaps}
+              onTranscribe={(m, l) => void runTranscribe(m, l)}
+              onSeek={(x) => {
+                setPlaying(false);
+                setT(x);
+              }}
+            />
+          ) : tool === "text" ? (
             <TextPanel
               texts={cfg.texts ?? []}
               selectedId={selectedText}
@@ -1363,8 +1474,8 @@ export function StudioEditor(props: Props) {
               onKeyDown={onCanvasKeyDown}
               // Com a ferramenta Texto, o toque na prévia arrasta o texto (sem isto o navegador assume o gesto como
               // rolagem e cancela o arraste no celular); nas outras ferramentas a prévia continua rolando a página.
-              className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "aspect-[9/16] h-full", tool === "text" && (cfg.texts?.length ?? 0) > 0 && "touch-none")}
-              style={view.w ? { width: view.w, height: view.h } : undefined}
+              className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "h-full", tool === "text" && (cfg.texts?.length ?? 0) > 0 && "touch-none")}
+              style={view.w ? { width: view.w, height: view.h } : { aspectRatio: `${out.width} / ${out.height}` }}
             />
           </div>
           {Object.entries(sources).map(([id, s]) => (

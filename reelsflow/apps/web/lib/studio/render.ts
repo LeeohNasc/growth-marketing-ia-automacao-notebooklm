@@ -1,5 +1,6 @@
 "use client";
 import { drawTexts, ensureStudioFonts } from "./text-draw";
+import { drawCaptions, ensureCaptionFont } from "./caption-draw";
 import {
   ALL_FORMATS,
   AudioSample,
@@ -38,7 +39,10 @@ import {
   totalDuration,
   validateStudio,
   type ColorLut,
+  type StudioCaptions,
   type StudioConfig,
+  captionAt,
+  captionsOnTimeline,
   type StudioSourceInfo,
 } from "@reelsflow/domain";
 import { PcmReader, SplitRenderError, canMixAudio, probeSplitSource } from "@/lib/split/render";
@@ -61,6 +65,8 @@ export type StudioExportOptions = {
   quality?: "high" | "medium";
   onProgress?: (p: number) => void;
   signal?: AbortSignal;
+  /** M5: legendas gravadas no vídeo (burn-in), mapeadas pelos cortes com as mesmas funções da prévia. */
+  captions?: StudioCaptions | null;
 };
 
 export type StudioRenderResult = { blob: Blob; thumbnail: Blob | null; durationS: number; hasAudio: boolean; width: number; height: number };
@@ -109,8 +115,11 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   }
   const blocking = validateStudio(cfg, info).filter((i) => i.blocking);
   if (blocking.length) throw new SplitRenderError("blocked", blocking.map((b) => b.message).join(" "));
+  const capCues = opts.captions ? captionsOnTimeline(cfg, opts.captions) : [];
+  const capStyle = opts.captions?.style;
   try {
     await ensureStudioFonts(cfg.texts);
+    if (capCues.length && capStyle) await ensureCaptionFont(capStyle);
   } catch (e) {
     throw new SplitRenderError("font", e instanceof Error ? e.message : "Uma fonte dos textos não carregou.");
   }
@@ -266,16 +275,23 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       const lut = sample ? lutFor(c) : null;
       // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
-      const hasText = Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length);
+      const hasText =
+        Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
+      // textos e, por cima, a legenda (M5)
+      const overlays = () => {
+        const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0;
+        const b = capStyle ? drawCaptions(ctx, capCues, capStyle, i / fps, W, H) : false;
+        return a || b;
+      };
       let withText = false;
-      if (hasText && !lut) withText = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0;
+      if (hasText && !lut) withText = overlays();
       let img = ctx.getImageData(0, 0, W, H);
       let rgba = img.data;
       if (lut) {
         applyColorLut(rgba, W, lut);
         if (hasText) {
           ctx.putImageData(img, 0, 0);
-          withText = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0;
+          withText = overlays();
           if (withText) {
             img = ctx.getImageData(0, 0, W, H);
             rgba = img.data;
