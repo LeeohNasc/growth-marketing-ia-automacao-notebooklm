@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, FileUp, Loader2, Play, Scissors, Send, Wand2, X } from "lucide-react";
 import {
   CAPTION_PRESET_IDS,
+  classifyImportUrl,
   CAPTION_PRESET_LABEL,
   CLIP_SCORE_DISCLAIMER,
   CLIP_DESTINATIONS,
@@ -52,12 +53,16 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
+  const [sourceMode, setSourceMode] = useState<"library" | "youtube" | "link">(videos.length ? "library" : "link");
+  const [linkKind, setLinkKind] = useState<string | null>(null);
   const [imported, setImported] = useState<string | null>(null);
+  const pendingImport = useRef<string | null>(null);
   const [autoRun, setAutoRun] = useState(true);
   const autoStage = useRef<"transcribe" | "cuts" | null>(null);
   const autoHandled = useRef<string | null>(null); // um vídeo importado dispara o processamento uma única vez
   const [mediaId, setMediaId] = useState<string>((initialMediaId && videos.some((v) => v.id === initialMediaId) ? initialMediaId : videos[0]?.id) ?? "");
   const video = videos.find((v) => v.id === mediaId) ?? null;
+  const sourceReady = video?.status === "ready";
   const [lang, setLang] = useState<TranscribeLanguage>("pt");
   const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
   const [segSource, setSegSource] = useState<string | null>(null);
@@ -82,33 +87,64 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
 
   // trocou de vídeo: zera transcrição e cortes (pertencem ao vídeo anterior)
   const pickVideo = (id: string) => {
+    autoStage.current = null;
+    stopAt.current = null;
+    videoEl.current?.pause();
+    videoEl.current?.removeAttribute("src");
+    if (videoEl.current) videoEl.current.load();
+    if (blobRef.current) URL.revokeObjectURL(blobRef.current.url);
+    blobRef.current = null;
+    for (const job of Object.values(jobs)) if (job.url) URL.revokeObjectURL(job.url);
     setMediaId(id);
     setSegments(null);
     setSegSource(null);
     setItems([]);
     setJobs({});
+    setAiNote(null);
     setError(null);
+  };
+  const clearLinkSelection = () => {
+    pendingImport.current = null;
+    setImported(null);
+    autoHandled.current = null;
+    pickVideo("");
+  };
+  const chooseSource = (mode: "library" | "youtube" | "link") => {
+    if (mode === sourceMode || busy || running) return;
+    clearLinkSelection();
+    setLinkKind(null);
+    setSourceMode(mode);
+  };
+  const linkChanged = (url: string) => {
+    clearLinkSelection();
+    setLinkKind(url.trim() ? classifyImportUrl(url).kind : null);
+  };
+  const linkImported = (id: string) => {
+    pendingImport.current = id;
+    setImported(id);
   };
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
   useEffect(() => {
-    if (!imported) return;
+    if (!imported || sourceMode !== "link") return;
     let stop = false;
     const tick = async () => {
       const { data } = await supabase.from("media_assets").select("status").eq("id", imported).maybeSingle();
       const st = (data as { status?: string } | null)?.status;
-      if (stop) return;
+      if (stop || pendingImport.current !== imported) return;
       if (st === "ready") {
         if (autoHandled.current === imported) return;
         if (videos.some((v) => v.id === imported && v.status === "ready")) {
           autoHandled.current = imported;
           pickVideo(imported);
           autoStage.current = autoRun && canEdit ? "transcribe" : null;
+          pendingImport.current = null;
           setImported(null);
         } else router.refresh();
       } else if (st === "failed") {
         setError("O vídeo importado não pôde ser analisado (formato ou arquivo com problema).");
+        pendingImport.current = null;
         setImported(null);
       }
     };
@@ -119,9 +155,10 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imported, videos]);
+  }, [imported, videos, sourceMode]);
 
   async function sourceBlob(): Promise<{ blob: Blob; url: string; durationS: number }> {
+    if (!sourceReady || !mediaId) throw new SplitRenderError("fetch", "Selecione um arquivo de vídeo pronto para criar cortes.");
     if (blobRef.current?.id === mediaId) return blobRef.current;
     const signed = await getPlaybackUrlAction(slug, mediaId);
     if (!signed) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
@@ -135,6 +172,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   }
 
   async function loadSaved() {
+    if (!sourceReady) return;
     setError(null);
     setBusy("Procurando transcrição salva…");
     const { data } = await supabase.from("studio_transcripts").select("segments, language").eq("media_id", mediaId).order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -146,7 +184,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   }
 
   async function transcribe() {
-    if (!video) return;
+    if (!video || !sourceReady) return;
     setError(null);
     setBusy("Pedindo a transcrição…");
     const r = await transcribeMedia({
@@ -166,16 +204,24 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   }
 
   async function importSrt(file: File) {
+    if (!sourceReady) return;
     setError(null);
     if (file.size > 2_000_000) return setError("Arquivo grande demais (máximo 2 MB).");
-    const r = parseSrt(await file.text());
-    if (!r.ok || !r.cues.length) return setError("Não foi possível ler o arquivo SRT.");
-    setSegments(r.cues.map((c) => ({ s: c.s, e: c.e, t: c.t })));
-    setSegSource(`SRT (${r.cues.length} trechos)`);
+    setBusy("Lendo o SRT…");
+    try {
+      const r = parseSrt(await file.text());
+      if (!r.ok || !r.cues.length) return setError("Não foi possível ler o arquivo SRT.");
+      setSegments(r.cues.map((c) => ({ s: c.s, e: c.e, t: c.t })));
+      setSegSource(`SRT (${r.cues.length} trechos)`);
+    } catch {
+      setError("Não foi possível ler o arquivo SRT.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function findCuts() {
-    if (!segments) return;
+    if (!segments || !sourceReady) return;
     setError(null);
     setBusy("Baixando o vídeo para a prévia…");
     try {
@@ -229,7 +275,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
 
   function preview(c: ClipCandidate) {
     const v = videoEl.current;
-    if (!v || !blobRef.current) return;
+    if (!v || !sourceReady || blobRef.current?.id !== mediaId) return;
     if (v.src !== blobRef.current.url) v.src = blobRef.current.url;
     v.currentTime = c.startS;
     stopAt.current = c.endS;
@@ -246,7 +292,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const approved = items.filter((x) => x.approved);
 
   async function generate() {
-    if (!approved.length || !segments || running) return;
+    if (!sourceReady || !approved.length || !segments || running) return;
     const list = approved.slice(0, MAX_BATCH);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -306,37 +352,42 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setRunning(false);
   }
 
-  if (!videos.length) {
-    return (
-      <Alert>
-        Envie um vídeo para a <Link href={`/w/${slug}/library`} className="underline">Biblioteca</Link> para criar cortes.
-      </Alert>
-    );
-  }
-
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid="auto-clips">
       <section className="grid content-start gap-3 rounded-xl border bg-card p-3" aria-label="Vídeo e transcrição">
         <h2 className="text-sm font-semibold">1. Vídeo</h2>
-        <details className="rounded-lg border px-2 py-1.5" open={!videos.length}>
-          <summary className="cursor-pointer text-xs font-medium">Importar por link (Drive, Dropbox, URL ou YouTube)</summary>
-          <div className="grid gap-2 pt-2">
-            <SmartImport slug={slug} workspaceId={workspaceId} canEdit={canEdit} maxBytes={maxBytes} onImported={(id) => setImported(id)} />
-            <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-              <input type="checkbox" checked={autoRun} onChange={(e) => setAutoRun(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
-              Ao terminar, transcrever e sugerir cortes automaticamente (usa a cota de transcrição)
-            </label>
+        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Origem do vídeo">
+          <Button type="button" size="sm" variant={sourceMode === "library" ? "default" : "outline"} aria-pressed={sourceMode === "library"} disabled={Boolean(busy) || running} onClick={() => chooseSource("library")}>Biblioteca</Button>
+          <Button type="button" size="sm" variant={sourceMode === "youtube" ? "default" : "outline"} aria-pressed={sourceMode === "youtube"} disabled={Boolean(busy) || running} onClick={() => chooseSource("youtube")}>YouTube</Button>
+          <Button type="button" size="sm" variant={sourceMode === "link" ? "default" : "outline"} aria-pressed={sourceMode === "link"} disabled={Boolean(busy) || running} onClick={() => chooseSource("link")}>Outro link</Button>
+        </div>
+        {sourceMode === "library" ? (
+          <>
+            <NativeSelect value={mediaId} onChange={(e) => pickVideo(e.target.value)} disabled={Boolean(busy) || running} aria-label="Vídeo da Biblioteca">
+              <option value="">Selecione um vídeo</option>
+              {videos.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                  {v.durationS ? ` (${fmt(v.durationS)})` : ""}
+                </option>
+              ))}
+            </NativeSelect>
+            {!videos.length && <p className="text-xs text-muted-foreground">Envie um vídeo na <Link href={`/w/${slug}/library`} className="underline">Biblioteca</Link> ou importe por link.</p>}
+          </>
+        ) : (
+          <div className="grid gap-2 rounded-lg border p-2">
+            <SmartImport key={sourceMode} slug={slug} workspaceId={workspaceId} canEdit={canEdit} maxBytes={maxBytes} sourceFilter={sourceMode === "youtube" ? "youtube" : "file"} disabled={Boolean(busy) || running} onUrlChange={linkChanged} onImported={linkImported} />
+            {sourceMode === "link" && linkKind !== "youtube" && (
+              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <input type="checkbox" checked={autoRun} disabled={Boolean(busy) || running} onChange={(e) => setAutoRun(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
+                Ao terminar, transcrever e sugerir cortes automaticamente (usa a cota de transcrição)
+              </label>
+            )}
             {imported && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Analisando o vídeo importado…</p>}
+            {video && <p className="text-xs font-medium text-success">Vídeo selecionado: {video.name}</p>}
           </div>
-        </details>
-        <NativeSelect value={mediaId} onChange={(e) => pickVideo(e.target.value)} disabled={running} aria-label="Vídeo da Biblioteca">
-          {videos.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-              {v.durationS ? ` (${fmt(v.durationS)})` : ""}
-            </option>
-          ))}
-        </NativeSelect>
+        )}
+        {!sourceReady && <Alert className="text-xs">{sourceMode === "youtube" ? (linkKind === "youtube" ? "Link do YouTube reconhecido. Para gerar cortes, é necessário o arquivo original autorizado. Nenhum vídeo da Biblioteca foi selecionado." : "Cole o link do YouTube para identificar o vídeo.") : "Selecione ou importe um vídeo antes de transcrever e gerar cortes."}</Alert>}
         {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
 
         <h2 className="pt-1 text-sm font-semibold">2. Transcrição</h2>
@@ -351,13 +402,13 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
           </NativeSelect>
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => void transcribe()} disabled={!canEdit || Boolean(busy) || running}>
+          <Button type="button" size="sm" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
             <Wand2 aria-hidden /> Transcrever
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => void loadSaved()} disabled={Boolean(busy) || running}>
+          <Button type="button" size="sm" variant="outline" onClick={() => void loadSaved()} disabled={!sourceReady || Boolean(busy) || running}>
             Usar salva
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={Boolean(busy) || running}>
+          <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>
             <FileUp aria-hidden /> Importar SRT
           </Button>
           <input
@@ -390,7 +441,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
             ))}
           </NativeSelect>
         </label>
-        <Button type="button" onClick={() => void findCuts()} disabled={!segments || Boolean(busy) || running} data-testid="clips-find">
+        <Button type="button" onClick={() => void findCuts()} disabled={!sourceReady || !segments || Boolean(busy) || running} data-testid="clips-find">
           <Scissors aria-hidden /> Encontrar cortes
         </Button>
         {aiAvailable ? (
@@ -430,6 +481,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
           }
         }} />
         {items.length > 0 && <p className="text-[11px] text-muted-foreground">{CLIP_SCORE_DISCLAIMER}</p>}
+        {!sourceReady && <div className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground" data-testid="clips-source-empty">{sourceMode === "youtube" ? "Aguardando o arquivo original do vídeo escolhido. O YouTube não disponibiliza o MP4 por este link." : "Os cortes aparecerão aqui após selecionar o arquivo do vídeo escolhido."}</div>}
         <ul className="grid gap-2" data-testid="clips-list">
           {items.map((x) => {
             const j = jobs[x.c.id];
@@ -545,7 +597,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
             </div>
             {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={() => void generate()} disabled={!canEdit || running || !approved.length} data-testid="clips-generate">
+              <Button type="button" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">
                 {running ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
                 {approved.length ? `Gerar ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}` : "Aprove ao menos um corte"}
               </Button>
