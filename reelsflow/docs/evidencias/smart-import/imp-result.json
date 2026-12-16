@@ -1,0 +1,58 @@
+[
+ {
+  "name": "prévia mostra origem, formato e tamanho",
+  "pass": true,
+  "info": "mov_bbb\n\nLink direto · MP4 · 0.8 MB\n\nImportar"
+ },
+ {
+  "name": "importado e salvo na Biblioteca",
+  "pass": true,
+  "info": {
+   "s": 8,
+   "txt": "Importado: mov_bbb (0:10).\n\nNovo link\nVer na Biblioteca\nCriar cortes no Auto Clips"
+  }
+ },
+ {
+  "name": "vídeo analisado pelo worker e selecionado no Auto Clips",
+  "pass": true,
+  "info": {
+   "s": 46
+  }
+ },
+ {
+  "name": "transcrição disparada automaticamente ao terminar",
+  "pass": true,
+  "info": "Pronto: transcrição, 1 trechos."
+ },
+ {
+  "name": "mesmo link: reaproveita o vídeo já importado (sem novo download)",
+  "pass": true,
+  "info": {
+   "ms": 816
+  }
+ },
+ {
+  "name": "cancelar interrompe a importação",
+  "pass": true
+ },
+ {
+  "name": "Biblioteca mostra o campo de link",
+  "pass": true,
+  "info": null
+ },
+ {
+  "name": "celular 390 px sem rolagem horizontal",
+  "pass": true,
+  "info": {
+   "over": 0
+  }
+ },
+ {
+  "name": "sem erros de JS / 5xx",
+  "pass": false,
+  "info": [
+   "http502: /api/studio/clips",
+   "console: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+  ]
+ }
+]
