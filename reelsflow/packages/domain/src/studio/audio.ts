@@ -187,3 +187,39 @@ export class LoudnessMeter {
     return { lufs: L(rel.reduce((a, b) => a + b, 0) / rel.length), peak: this.peak };
   }
 }
+
+/** Teto do limitador da mixagem final (−1 dBFS). */
+export const LIMITER_CEILING = 10 ** (-1 / 20);
+/** Tempo de liberação do limitador (s): volta ao ganho 1 sem "bombear". */
+export const LIMITER_RELEASE_S = 0.15;
+
+/**
+ * Limitador de pico estéreo (canais ligados) para a soma clipe + música + 2ª trilha.
+ * - Sem atraso (sem lookahead): o ganho cai no próprio sample que passaria do teto → nenhum deslocamento de tempo,
+ *   a sincronia com o vídeo fica intacta.
+ * - Abaixo do teto o sinal passa inalterado (ganho exatamente 1): volume e qualidade preservados.
+ * - Liberação exponencial suave; uma trava final garante |x| ≤ teto mesmo com arredondamento.
+ * Estado mantido entre blocos (chame `process` em sequência).
+ */
+export class PeakLimiter {
+  private g = 1;
+  private readonly rel: number;
+  reductionMaxDb = 0;
+  constructor(rate: number, readonly ceiling = LIMITER_CEILING, releaseS = LIMITER_RELEASE_S) {
+    this.rel = 1 - Math.exp(-1 / (releaseS * rate));
+  }
+  process(l: Float32Array, r: Float32Array): void {
+    const c = this.ceiling;
+    for (let i = 0; i < l.length; i++) {
+      const peak = Math.max(Math.abs(l[i]!), Math.abs(r[i]!));
+      const target = peak > c ? c / peak : 1;
+      this.g = target < this.g ? target : this.g + (target - this.g) * this.rel;
+      if (this.g < 1) {
+        l[i] = Math.max(-c, Math.min(c, l[i]! * this.g));
+        r[i] = Math.max(-c, Math.min(c, r[i]! * this.g));
+        const db = -20 * Math.log10(this.g);
+        if (db > this.reductionMaxDb) this.reductionMaxDb = db;
+      }
+    }
+  }
+}

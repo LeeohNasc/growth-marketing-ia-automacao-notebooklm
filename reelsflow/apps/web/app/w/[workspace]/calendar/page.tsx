@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { campaignOptionLabels } from "@/lib/labels";
 import Link from "next/link";
 import { Layers, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -132,7 +133,7 @@ export default async function CalendarPage({
         start={start.toString()}
         days={days}
         jobs={jobs}
-        campaigns={(campaigns ?? []).map((c) => ({ id: c.id, name: c.name }))}
+        campaigns={campaignOptionLabels((campaigns ?? []).map((c) => ({ id: c.id, name: c.name }))).map((c) => ({ id: c.id, name: c.label }))}
         accounts={(accounts ?? []).map((a) => ({ id: a.id, display_name: a.display_name }))}
         networks={[...new Set((accounts ?? []).map((a) => a.platform))]}
         filters={{ campaign: sp.campaign ?? "", account: sp.account ?? "", status: sp.status && STATUS_GROUPS[sp.status] ? sp.status : "", network, format }}

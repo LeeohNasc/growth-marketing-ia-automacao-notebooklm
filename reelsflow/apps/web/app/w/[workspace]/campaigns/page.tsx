@@ -5,7 +5,7 @@ import { Megaphone, Plus } from "lucide-react";
 import { MODE_LABELS, can } from "@reelsflow/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { campaignStatusView } from "@/lib/labels";
+import { campaignStatusView, isQuickPublication } from "@/lib/labels";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,10 +15,16 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
   const { workspace: slug } = await params;
   const { workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
-  const [{ data: campaigns }, { data: jobs }] = await Promise.all([
+  const [{ data: campaigns }, { data: jobs }, { data: targets }, { data: accounts }] = await Promise.all([
     supabase.from("campaigns").select("*").eq("workspace_id", workspace.id).order("created_at", { ascending: false }),
     supabase.from("publication_jobs").select("campaign_id, status, scheduled_at").eq("workspace_id", workspace.id).neq("status", "cancelled"),
+    supabase.from("campaign_targets").select("campaign_id, social_account_id").eq("workspace_id", workspace.id),
+    supabase.from("social_accounts").select("id, display_name").eq("workspace_id", workspace.id),
   ]);
+  // Publicação rápida: identificada pelos perfis (o nome sozinho repete quando é o mesmo vídeo no mesmo horário).
+  const accName = new Map((accounts ?? []).map((a) => [a.id, a.display_name]));
+  const profilesOf = new Map<string, string[]>();
+  for (const t of targets ?? []) profilesOf.set(t.campaign_id, [...(profilesOf.get(t.campaign_id) ?? []), accName.get(t.social_account_id) ?? "perfil removido"]);
   const stats = new Map<string, { total: number; published: number; next: string | null }>();
   const now = new Date().toISOString();
   for (const j of jobs ?? []) {
@@ -72,7 +78,14 @@ export default async function CampaignsPage({ params }: { params: Promise<{ work
                       <Link href={`/w/${slug}/campaigns/${c.id}`} className="font-medium hover:underline">
                         {c.name}
                       </Link>
-                      <span className="block text-xs text-muted-foreground">{MODE_LABELS[c.mode]}</span>
+                      {isQuickPublication(c.name) ? (
+                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <Badge variant="secondary">Publicação rápida</Badge>
+                          {(profilesOf.get(c.id) ?? []).join(", ") || "—"}
+                        </span>
+                      ) : (
+                        <span className="block text-xs text-muted-foreground">{MODE_LABELS[c.mode]}</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={campaignStatusView(c.status, c.summary).variant}>{campaignStatusView(c.status, c.summary).label}</Badge>

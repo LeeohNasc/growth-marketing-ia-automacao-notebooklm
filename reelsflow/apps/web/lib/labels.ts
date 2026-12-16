@@ -77,3 +77,15 @@ export const FRIENDLY_ERRORS: Record<string, string> = {
   lease_expired: "O envio foi interrompido. Vamos retomar automaticamente.",
 };
 export const friendlyError = (cls: string | null | undefined) => (cls ? (FRIENDLY_ERRORS[cls] ?? FRIENDLY_ERRORS.unknown!) : null);
+
+/** Publicação rápida = campanha de 1 item criada pelo Composer (nome começa com este prefixo; ver create/quick/actions.ts). */
+export const QUICK_PREFIX = "Publicação rápida";
+export const isQuickPublication = (name: string) => name.startsWith(`${QUICK_PREFIX} ·`);
+
+/** Rótulos para listas de filtro: nomes repetidos (ex.: 2 publicações rápidas do mesmo vídeo no mesmo horário)
+ * ganham um sufixo curto e estável do id, para serem distinguíveis. */
+export function campaignOptionLabels<T extends { id: string; name: string }>(list: T[]): (T & { label: string })[] {
+  const count = new Map<string, number>();
+  for (const c of list) count.set(c.name, (count.get(c.name) ?? 0) + 1);
+  return list.map((c) => ({ ...c, label: (count.get(c.name) ?? 0) > 1 ? `${c.name} · #${c.id.slice(0, 4)}` : c.name }));
+}

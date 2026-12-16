@@ -31,6 +31,7 @@ import {
   clipGain,
   clipGainAt,
   masterGain,
+  PeakLimiter,
   clipStarts,
   coverCrop,
   musicGainAt,
@@ -175,6 +176,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
 
   const ovReaders = new Map<string, PcmReader>();
   const master = masterGain(cfg.audio);
+  const limiter = new PeakLimiter(RATE);
   const pushAudio = async (target: number) => {
     if (!audio) return;
     while (audioDone < target) {
@@ -234,9 +236,11 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         }
       }
       for (let j = 0; j < n; j++) {
-        l[j] = Math.max(-1, Math.min(1, l[j]! * master));
-        r[j] = Math.max(-1, Math.min(1, r[j]! * master));
+        l[j]! *= master;
+        r[j]! *= master;
       }
+      // Limitador de pico (−1 dBFS, sem atraso): a soma clipe + música + 2ª trilha não satura nem sai do tempo.
+      limiter.process(l, r);
       const data = new Float32Array(n * 2);
       data.set(l, 0);
       data.set(r, n);

@@ -44,7 +44,8 @@ export type CalendarJob = {
   batchSize: number;
 };
 
-const EDITORIAL_LABEL = { planned: "Planejado", approved: "Aprovado" } as const;
+/** Rascunho de campanha aprovada ainda NÃO vai ao ar: mesmo termo da fila e do detalhe da campanha ("Rascunho"). */
+const EDITORIAL_LABEL = { planned: "Planejado", approved: "Rascunho" } as const;
 
 type Props = {
   slug: string;
@@ -728,7 +729,7 @@ export function CalendarView(p: Props) {
                         </span>
                       </span>
                       {j.editorial ? (
-                        <Badge variant={j.editorial === "planned" ? "outline" : "success"} className={cn(j.editorial === "planned" && "border-dashed text-muted-foreground")}>
+                        <Badge variant={j.editorial === "planned" ? "outline" : "secondary"} className={cn(j.editorial === "planned" && "border-dashed text-muted-foreground")}>
                           {EDITORIAL_LABEL[j.editorial]}
                         </Badge>
                       ) : (

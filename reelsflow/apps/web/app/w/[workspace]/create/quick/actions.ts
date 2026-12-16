@@ -10,7 +10,7 @@ import { campaignStatusAction } from "../../campaigns/actions";
 /** Antecedência mínima: bem acima da trava de edição do banco (2 min) e do ciclo do worker. */
 const MIN_LEAD_MIN = 10;
 const MAX_AHEAD_DAYS = 365;
-const QUICK_PREFIX = "Publicação rápida";
+import { QUICK_PREFIX } from "@/lib/labels";
 
 /** Limite de perfis por publicação (um alvo de campanha por perfil). */
 const MAX_ACCOUNTS = 20;

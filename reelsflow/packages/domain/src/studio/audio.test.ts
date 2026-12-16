@@ -105,3 +105,41 @@ describe("modelo: persistência e edição", () => {
     expect("audio" in setStudioAudio(addClip(EMPTY_STUDIO, makeClip("a", "m", 10)), { master: 1 })).toBe(false);
   });
 });
+
+import { LIMITER_CEILING, PeakLimiter } from "./audio";
+describe("PeakLimiter", () => {
+  const RATE = 48000;
+  const sine = (amp: number, n: number, f = 440) => Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * f * i) / RATE));
+  it("abaixo do teto: bit a bit igual (volume e qualidade preservados)", () => {
+    const l = sine(0.5, RATE), r = sine(0.5, RATE);
+    const l0 = l.slice(), r0 = r.slice();
+    new PeakLimiter(RATE).process(l, r);
+    expect(Array.from(l)).toEqual(Array.from(l0));
+    expect(Array.from(r)).toEqual(Array.from(r0));
+  });
+  it("soma acima de 0 dBFS: nunca passa do teto, sem atraso (o pico continua no mesmo sample)", () => {
+    const l = sine(1.8, RATE), r = sine(1.8, RATE);
+    const lim = new PeakLimiter(RATE);
+    lim.process(l.subarray(0, 1000), r.subarray(0, 1000));
+    lim.process(l.subarray(1000), r.subarray(1000)); // estado entre blocos
+    expect(Math.max(...Array.from(l, Math.abs))).toBeLessThanOrEqual(LIMITER_CEILING + 1e-6);
+    // sincronia: cruzamentos por zero continuam nos mesmos samples
+    const zc = (a: Float32Array) => Array.from(a).findIndex((v, i) => i > 50 && a[i - 1]! > 0 && v <= 0);
+    expect(zc(l)).toBe(zc(sine(1.8, RATE)));
+    expect(lim.reductionMaxDb).toBeGreaterThan(5);
+  });
+  it("estéreo ligado: o canal alto não muda a imagem (mesmo ganho nos dois)", () => {
+    const l = sine(1.6, 4800), r = sine(0.4, 4800);
+    const r0 = r.slice();
+    new PeakLimiter(RATE).process(l, r);
+    for (let i = 100; i < 4800; i += 97) if (Math.abs(r0[i]!) > 0.05) expect(l[i]! / r[i]!).toBeCloseTo(4, 3);
+  });
+  it("libera depois do pico: volta ao ganho ~1 em < 1 s", () => {
+    const n = RATE;
+    const l = new Float32Array(n), r = new Float32Array(n);
+    l[10] = r[10] = 1.5; // pico isolado
+    for (let i = 11; i < n; i++) l[i] = r[i] = 0.3;
+    new PeakLimiter(RATE).process(l, r);
+    expect(l[n - 1]).toBeCloseTo(0.3, 3);
+  });
+});

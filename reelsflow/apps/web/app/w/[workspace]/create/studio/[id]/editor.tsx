@@ -826,6 +826,15 @@ export function StudioEditor(props: Props) {
     if (!playingRef.current) draw();
   }, [draw, wmState, cfg.watermark]);
   const tRef = useRef(0);
+  // 2ª trilha: sem seleção válida (projeto recém-aberto/recarregado ou clipe removido) → seleciona o clipe sob o cursor,
+  // senão o primeiro, para os controles aparecerem sem clique extra. Só troca quando a seleção atual não existe mais.
+  const overlayIds = (cfg.overlays ?? []).map((o) => o.id).join(",");
+  useEffect(() => {
+    const list = cfg.overlays ?? [];
+    if (!list.length || (selectedOverlay && list.some((o) => o.id === selectedOverlay))) return;
+    setSelectedOverlay(overlayAt(cfg, tRef.current)?.overlay.id ?? list[0]!.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reage só à lista de ids e à seleção
+  }, [overlayIds, selectedOverlay]);
   tRef.current = t;
 
   /** Posiciona os elementos de mídia no instante `time` (pausado). */

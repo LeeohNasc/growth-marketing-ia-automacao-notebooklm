@@ -117,7 +117,7 @@ export function FeedPreview(p: {
                     onDragEnd={() => setDragId(null)}
                     onClick={() => (t.real && t.permalink ? window.open(t.permalink, "_blank", "noopener") : setOpenId(t.id))}
                     className={cn("block size-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", canMove && "cursor-grab active:cursor-grabbing", dragId === t.id && "opacity-50", !t.real && "opacity-90")}
-                    aria-label={`${t.real ? "Publicado" : "Simulação"} · ${t.name} · ${fmt(t.at)} · ${t.editorial === "planned" ? "Planejado" : t.editorial === "approved" ? "Aprovado" : (JOB_STATUS_LABELS[t.status as JobStatus] ?? t.status)}`}
+                    aria-label={`${t.real ? "Publicado" : "Simulação"} · ${t.name} · ${fmt(t.at)} · ${t.editorial === "planned" ? "Planejado" : t.editorial === "approved" ? "Rascunho" : (JOB_STATUS_LABELS[t.status as JobStatus] ?? t.status)}`}
                   >
                     {t.thumbUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- URL assinada temporária
@@ -134,7 +134,7 @@ export function FeedPreview(p: {
                         t.real ? "bg-success text-white" : t.editorial === "planned" ? "border border-dashed border-white bg-black/60 text-white" : "bg-primary text-primary-foreground",
                       )}
                     >
-                      {t.real ? "Publicado" : t.editorial === "planned" ? "Planejado" : t.editorial === "approved" ? "Aprovado" : "Agendado"}
+                      {t.real ? "Publicado" : t.editorial === "planned" ? "Planejado" : t.editorial === "approved" ? "Rascunho" : "Agendado"}
                     </span>
                     <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-black/55 px-1 py-0.5 text-[10px] text-white">
                       <span className="truncate">{fmt(t.at)}</span>

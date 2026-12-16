@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { campaignOptionLabels } from "@/lib/labels";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { can } from "@reelsflow/domain";
@@ -87,7 +88,7 @@ export default async function QueuePage({
         pageSize={PAGE}
         groups={GROUP_ORDER.map((key) => ({ key, label: GROUP_LABEL[key] ?? STATUS_GROUPS[key]!.label, count: count[key] ?? null }))}
         filters={{ group, campaign: sp.campaign ?? "", account: sp.account ?? "" }}
-        campaigns={campaigns ?? []}
+        campaigns={campaignOptionLabels(campaigns ?? []).map((c) => ({ id: c.id, name: c.label }))}
         accounts={accounts ?? []}
         canEdit={canEdit}
         queuePaused={workspace.queue_paused}

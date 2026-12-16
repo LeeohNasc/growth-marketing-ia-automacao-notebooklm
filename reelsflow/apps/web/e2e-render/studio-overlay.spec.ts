@@ -72,6 +72,31 @@ test.describe("Studio — 2ª trilha (PiP e tela dividida)", () => {
     writeFileSync(path.join(OUT, "studio-overlay-pip.txt"), rows.join("\n") + "\n");
   });
 
+  test("limitador: soma saturada (2 trilhas a 100% + master 200%) fica ≤ −1 dBFS, sem atraso e em sincronia com o vídeo", async ({ page }) => {
+    test.setTimeout(180_000);
+    // As amostras são baixas (pico ≈ −10 dBFS): normalização +12 dB no principal, volume 200% nos dois e master 200%
+    // garantem uma soma bem acima de 0 dBFS (sem limitador ela seria cortada em ±1).
+    const o = ov({ id: "l1", mediaId: B, sourceDurationS: 4, inS: 0, outS: 2, startAtS: 1, volume: 2 });
+    const audio = { master: 2, normalize: true, targetLufs: -12, loudness: { [A]: { lufs: -40, peak: 0.05 } } };
+    const cfg = { version: 1, clips: [main("m", A, 0, 4, { volume: 2 })], music: null, overlays: [o], audio };
+    const r = await render(page, cfg, "limiter");
+    const st = spawnSync("ffmpeg", ["-nostats", "-i", r.f, "-af", "astats=measure_overall=Peak_level:measure_perchannel=0", "-f", "null", "-"], { encoding: "utf8" });
+    const peak = Number(/Peak level dB: (-?[\d.]+)/.exec(st.stderr)?.[1] ?? 99);
+    const box = frameLayout(o as StudioOverlay, r.W, r.H, 720 / 1280).overlay!;
+    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    const pre = band(r.f, 880, 0.75, 0.2), post = band(r.f, 880, 1.03, 0.2), main440 = band(r.f, 440, 1.2, 0.6);
+    const rows = [`pico ${peak} dBFS`, `880 Hz 0,75–0,95 s ${pre} dB; 1,03–1,23 s ${post} dB; 440 Hz durante ${main440} dB`];
+    writeFileSync(path.join(OUT, "studio-overlay-limiter.txt"), rows.join("\n") + "\n");
+    // Teto do limitador −1 dBFS; o AAC acrescenta ~0,3 dB de sobressinal na decodificação → margem até −0,3 dBFS.
+    expect(peak).toBeLessThanOrEqual(-0.3); // nenhuma amostra em 0 dBFS (sem saturação)
+    expect(peak).toBeGreaterThan(-3); // volume preservado: limita, não abafa
+    expect(post - pre).toBeGreaterThan(15); // 880 Hz da 2ª trilha entra em 1,0 s, não antes (o 440 Hz alto vaza no filtro)
+    expect(post).toBeGreaterThan(-35);
+    expect(main440).toBeGreaterThan(-35); // principal continua audível
+    expect(near(px(r.f, 0.9, cx, cy), RED)).toBe(true); // vídeo da 2ª trilha entra junto com o áudio
+    expect(near(px(r.f, 1.1, cx, cy), BLUE)).toBe(true);
+  });
+
   test("tela dividida (cima/baixo e esquerda/direita em 16:9) e mesma mídia nas duas trilhas", async ({ page }) => {
     test.setTimeout(180_000);
     const o = ov({ id: "s1", mediaId: B, sourceDurationS: 4, inS: 0, outS: 2, startAtS: 0, layout: "split", side: "bottom" });
