@@ -67,6 +67,9 @@ beforeAll(async () => {
   user = (await db.query("insert into auth.users (email, email_confirmed_at) values ($1, now()) returning id", [`img-${Date.now()}@t.local`])).rows[0].id;
   ws = (await db.query("insert into public.workspaces (name, slug, created_by) values ('Imagens', $1, $2) returning id", [`img-${Date.now()}`, user])).rows[0].id;
   await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'owner')", [ws, user]);
+  // Isolamento: os testes de banco rodam antes, no mesmo banco, e deixam análises 'queued' sem arquivo. Cada tick pega
+  // só `concurrency` jobs; sem isto os jobs deste arquivo ficam atrás dos alheios e o resultado depende da ordem.
+  await db.query("delete from public.media_jobs where status = 'queued' and workspace_id <> $1", [ws]);
 });
 
 async function imageMedia(bytes: Uint8Array) {
