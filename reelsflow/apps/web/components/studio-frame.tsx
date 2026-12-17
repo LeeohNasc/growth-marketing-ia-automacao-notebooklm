@@ -25,7 +25,10 @@ export function StudioFrame({ className, children }: { className?: string; child
         return;
       }
       const top = el.getBoundingClientRect().top + window.scrollY;
-      el.style.height = `calc(100dvh - ${Math.round(top)}px - ${BOTTOM_GAP}px)`;
+      // No tablet (768–1023 px) a barra de navegação inferior do app fica fixa por cima: desconta a altura dela.
+      const bar = document.querySelector<HTMLElement>("[data-mobile-tabbar]");
+      const barH = bar && bar.offsetParent !== null ? bar.getBoundingClientRect().height : 0;
+      el.style.height = `calc(100dvh - ${Math.round(top)}px - ${BOTTOM_GAP + Math.round(barH)}px)`;
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(measure);

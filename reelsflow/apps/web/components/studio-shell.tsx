@@ -16,6 +16,7 @@ export function StudioShell({
   description,
   actions,
   fill = false,
+  bare = false,
   children,
 }: {
   backHref: string;
@@ -28,17 +29,26 @@ export function StudioShell({
    * perde os respiros grandes (regra em globals.css via [data-studio-fill]) e a barra do topo fica mais baixa.
    */
   fill?: boolean;
+  /**
+   * Workspace imersivo (Card Editorial): sem a barra própria da moldura — o editor desenha a sua (voltar, trilha,
+   * título e ações) e ocupa a moldura inteira, sem respiros. Combina com `fill`.
+   */
+  bare?: boolean;
   children: React.ReactNode;
 }) {
   const frame = cn(
     "dark flex w-full flex-col rounded-2xl border bg-background text-foreground shadow-lg",
-    fill
+    bare
+      ? "md:overflow-hidden"
+      : fill
       ? "gap-2 p-2"
       : // Tablet: janela − barra do celular (3.5rem) − respiros do <main>; desktop: janela − barra superior (3.75rem)
         // − respiros do <main> (1.25rem em cima, 3rem embaixo).
         "gap-3 p-3 md:h-[calc(100dvh-3.5rem-3rem)] lg:h-[calc(100dvh-3.75rem-4.25rem)]",
   );
-  const body = (
+  const body = bare ? (
+    <div className="md:min-h-0 md:flex-1">{children}</div>
+  ) : (
     <>
       <div className={cn("flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b", fill ? "pb-2" : "pb-3")}>
         <Link

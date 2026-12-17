@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import { AppNav } from "@/components/app-nav";
 import { CreateMenu } from "@/components/create-menu";
@@ -11,6 +12,9 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export const SIDEBAR_COOKIE = "cf_sidebar";
+
+/** Telas de edição imersivas: a barra começa recolhida (só ícones) para dar a largura ao editor. */
+const IMMERSIVE = /\/create\/editorial\/[0-9a-f-]{36}\/?$/;
 
 export type SidebarProps = {
   slug: string;
@@ -26,11 +30,17 @@ export type SidebarProps = {
  * Recolhe para ícones (alça na borda); a escolha fica num cookie (o servidor já renderiza no estado certo).
  */
 export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialCollapsed: boolean }) {
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [saved, setSaved] = useState(initialCollapsed);
+  const pathname = usePathname() ?? "";
+  const immersive = IMMERSIVE.test(pathname);
+  // Numa tela imersiva a escolha vale só para aquela tela (não muda a preferência salva no cookie).
+  const [override, setOverride] = useState<{ path: string; collapsed: boolean } | null>(null);
+  const collapsed = immersive ? (override?.path === pathname ? override.collapsed : true) : saved;
   const { t } = useI18n();
   const toggle = () => {
     const next = !collapsed;
-    setCollapsed(next);
+    if (immersive) return setOverride({ path: pathname, collapsed: next });
+    setSaved(next);
     document.cookie = `${SIDEBAR_COOKIE}=${next ? "collapsed" : "expanded"}; path=/; max-age=31536000; samesite=lax`;
   };
   const label = collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar;

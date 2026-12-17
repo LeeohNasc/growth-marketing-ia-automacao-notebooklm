@@ -82,11 +82,13 @@ export default async function EditorialCardPage({
     .order("display_name");
 
   return (
+    // Workspace imersivo: o editor desenha a própria barra (voltar, trilha, título e ações).
     <StudioShell
       backHref={`/w/${slug}/create`}
       backLabel="Voltar para Studio"
       tool="Card Editorial"
-      description="A prévia é desenhada pelo mesmo código que gera o arquivo final."
+      fill
+      bare
     >
       <EditorialEditor
         slug={slug}

@@ -39,6 +39,7 @@ export function MobileTabBar(p: SidebarProps) {
   return (
     <nav
       aria-label={t.nav.mainLabel}
+      data-mobile-tabbar
       className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center border-t bg-background/95 px-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-md lg:hidden"
     >
       {tab(`${base}/overview`, t.nav.items.overview!.label, House, /\/overview/)}

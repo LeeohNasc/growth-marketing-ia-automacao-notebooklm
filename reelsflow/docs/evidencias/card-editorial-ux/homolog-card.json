@@ -1,0 +1,734 @@
+{
+ "when": "2026-12-17T16:50:03.738Z",
+ "base": "https://criaflow-demo.vercel.app",
+ "pass": 145,
+ "total": 145,
+ "res": [
+  {
+   "name": "Card existente encontrado na demo",
+   "pass": true,
+   "info": "/w/estudio-aurora/create/editorial/<id>"
+  },
+  {
+   "name": "1366x768: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: página não rola (usa a altura útil)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: prévia inteira na janela",
+   "pass": true,
+   "info": "393×492"
+  },
+  {
+   "name": "1366x768: prévia ampla (≥ 45% da altura)",
+   "pass": true,
+   "info": "64%"
+  },
+  {
+   "name": "1366x768: palco sem barras de rolagem a 100%",
+   "pass": true,
+   "info": "{\"v\":0,\"hz\":0}"
+  },
+  {
+   "name": "1366x768: painel com rolagem própria",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: \"Salvar rascunho\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: \"Renderizar arquivo final\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: \"Mais ações\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: menu lateral recolhido (ícones)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: zoom + amplia a prévia",
+   "pass": true,
+   "info": "393→432"
+  },
+  {
+   "name": "1366x768: ajustar volta a 100%",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: painel redimensionável",
+   "pass": true,
+   "info": "359→379"
+  },
+  {
+   "name": "1366x768: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "1366x768: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.561"
+  },
+  {
+   "name": "1366x768: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.799"
+  },
+  {
+   "name": "1366x768: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: pendência compacta \"Falta … manchete\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: Renderizar bloqueado com pendência",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: aba Conteúdo mostra contador de pendências",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: \"Editar conteúdo\" volta à aba e foca o campo",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: dica real do vídeo (até 50 MB)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: Renderizar bloqueado sem mídia",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: menu com Duplicar e Excluir",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: excluir pede confirmação",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366x768: cancelar mantém o card aberto",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: página não rola (usa a altura útil)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: prévia inteira na janela",
+   "pass": true,
+   "info": "499×624"
+  },
+  {
+   "name": "1440x900: prévia ampla (≥ 45% da altura)",
+   "pass": true,
+   "info": "69%"
+  },
+  {
+   "name": "1440x900: palco sem barras de rolagem a 100%",
+   "pass": true,
+   "info": "{\"v\":0,\"hz\":0}"
+  },
+  {
+   "name": "1440x900: painel com rolagem própria",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: \"Salvar rascunho\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: \"Renderizar arquivo final\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: \"Mais ações\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: menu lateral recolhido (ícones)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: zoom + amplia a prévia",
+   "pass": true,
+   "info": "499→549"
+  },
+  {
+   "name": "1440x900: ajustar volta a 100%",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440x900: painel redimensionável",
+   "pass": true,
+   "info": "359→379"
+  },
+  {
+   "name": "1440x900: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "1440x900: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.562"
+  },
+  {
+   "name": "1440x900: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.800"
+  },
+  {
+   "name": "1440x900: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: página não rola (usa a altura útil)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: prévia inteira na janela",
+   "pass": true,
+   "info": "643×803"
+  },
+  {
+   "name": "1920x1080: prévia ampla (≥ 45% da altura)",
+   "pass": true,
+   "info": "74%"
+  },
+  {
+   "name": "1920x1080: palco sem barras de rolagem a 100%",
+   "pass": true,
+   "info": "{\"v\":0,\"hz\":0}"
+  },
+  {
+   "name": "1920x1080: painel com rolagem própria",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: \"Salvar rascunho\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: \"Renderizar arquivo final\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: \"Mais ações\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: menu lateral recolhido (ícones)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: zoom + amplia a prévia",
+   "pass": true,
+   "info": "643→707"
+  },
+  {
+   "name": "1920x1080: ajustar volta a 100%",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920x1080: painel redimensionável",
+   "pass": true,
+   "info": "359→379"
+  },
+  {
+   "name": "1920x1080: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "1920x1080: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.562"
+  },
+  {
+   "name": "1920x1080: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.801"
+  },
+  {
+   "name": "1920x1080: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: página não rola (usa a altura útil)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: prévia inteira na janela",
+   "pass": true,
+   "info": "380×475"
+  },
+  {
+   "name": "1024x768: prévia ampla (≥ 45% da altura)",
+   "pass": true,
+   "info": "62%"
+  },
+  {
+   "name": "1024x768: palco sem barras de rolagem a 100%",
+   "pass": true,
+   "info": "{\"v\":0,\"hz\":0}"
+  },
+  {
+   "name": "1024x768: painel com rolagem própria",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: \"Salvar rascunho\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: \"Renderizar arquivo final\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: \"Mais ações\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: menu lateral recolhido (ícones)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: zoom + amplia a prévia",
+   "pass": true,
+   "info": "380→418"
+  },
+  {
+   "name": "1024x768: ajustar volta a 100%",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024x768: painel redimensionável",
+   "pass": true,
+   "info": "359→379"
+  },
+  {
+   "name": "1024x768: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "1024x768: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.560"
+  },
+  {
+   "name": "1024x768: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.800"
+  },
+  {
+   "name": "1024x768: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: página não rola (usa a altura útil)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: prévia inteira na janela",
+   "pass": true,
+   "info": "388×485"
+  },
+  {
+   "name": "768x1024: prévia ampla (≥ 45% da altura)",
+   "pass": true,
+   "info": "47%"
+  },
+  {
+   "name": "768x1024: palco sem barras de rolagem a 100%",
+   "pass": true,
+   "info": "{\"v\":0,\"hz\":0}"
+  },
+  {
+   "name": "768x1024: painel com rolagem própria",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: \"Salvar rascunho\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: \"Renderizar arquivo final\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: \"Mais ações\" visível na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: zoom + amplia a prévia",
+   "pass": true,
+   "info": "388→427"
+  },
+  {
+   "name": "768x1024: ajustar volta a 100%",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768x1024: painel redimensionável",
+   "pass": true,
+   "info": "311→311"
+  },
+  {
+   "name": "768x1024: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "768x1024: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.562"
+  },
+  {
+   "name": "768x1024: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.800"
+  },
+  {
+   "name": "768x1024: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: prévia acima do formulário",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: prévia compacta (< 45% da altura)",
+   "pass": true,
+   "info": "309"
+  },
+  {
+   "name": "375x812: \"Salvar rascunho\" na barra fixa inferior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: \"Renderizar arquivo final\" na barra fixa inferior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: Assistente não cobre \"Renderizar\"",
+   "pass": true,
+   "info": "fab y=590 btn y=650"
+  },
+  {
+   "name": "375x812: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "375x812: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.563"
+  },
+  {
+   "name": "375x812: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.799"
+  },
+  {
+   "name": "375x812: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: pendência compacta \"Falta … manchete\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: Renderizar bloqueado com pendência",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: aba Conteúdo mostra contador de pendências",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: \"Editar conteúdo\" volta à aba e foca o campo",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: dica real do vídeo (até 50 MB)",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: Renderizar bloqueado sem mídia",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: menu com Duplicar e Excluir",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: excluir pede confirmação",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375x812: cancelar mantém o card aberto",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: sem rolagem horizontal",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: 3 abas fixas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: título editável na barra superior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: nenhum texto \"100 MB\"",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: prévia acima do formulário",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: prévia compacta (< 45% da altura)",
+   "pass": true,
+   "info": "243"
+  },
+  {
+   "name": "320x640: \"Salvar rascunho\" na barra fixa inferior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: \"Renderizar arquivo final\" na barra fixa inferior",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320x640: Assistente não cobre \"Renderizar\"",
+   "pass": true,
+   "info": "fab y=418 btn y=478"
+  },
+  {
+   "name": "320x640: formato square na proporção certa",
+   "pass": true,
+   "info": "1.000"
+  },
+  {
+   "name": "320x640: formato vertical na proporção certa",
+   "pass": true,
+   "info": "0.562"
+  },
+  {
+   "name": "320x640: formato feed na proporção certa",
+   "pass": true,
+   "info": "0.799"
+  },
+  {
+   "name": "320x640: alternar área segura",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "Sem erros de console",
+   "pass": true,
+   "info": ""
+  }
+ ],
+ "errors": []
+}

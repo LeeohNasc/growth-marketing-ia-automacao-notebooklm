@@ -65,14 +65,15 @@ test("editor de imagem: preencher, três formatos, salvar, renderizar e enviar o
   await page.getByLabel("Arquivo da foto").setInputFiles(path.join(FX, "photo1.jpg"));
   await expect(page.getByText("Envie a foto.")).toHaveCount(0);
 
-  for (const [label, file] of [["Feed 4:5", "editor-feed.png"], ["Quadrado 1:1", "editor-square.png"], ["Vertical 9:16", "editor-vertical.png"]] as const) {
-    await page.getByText(label, { exact: true }).click();
+  // formato: seletor na barra da prévia (Feed 4:5 · Quadrado 1:1 · Vertical 9:16)
+  for (const [value, file] of [["feed", "editor-feed.png"], ["square", "editor-square.png"], ["vertical", "editor-vertical.png"]] as const) {
+    await page.getByLabel("Formato do arquivo").selectOption(value);
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(OUT, file), fullPage: true });
   }
   // 9:16 em imagem: restrição do feed do Instagram visível ANTES de agendar
   await expect(page.getByText(/Imagem 9:16 não é aceita no feed do Instagram/)).toBeVisible();
-  await page.getByText("Feed 4:5", { exact: true }).click();
+  await page.getByLabel("Formato do arquivo").selectOption("feed");
 
   await page.getByRole("button", { name: "Salvar rascunho" }).click();
   await expect(page.getByText("Rascunho salvo.")).toBeVisible();
@@ -214,6 +215,7 @@ test("carregamento lento das origens salvas: campos bloqueados até terminar e n
   await expect(page.getByText(/Carregando arquivos salvos/)).toBeVisible();
   await expect(photo).toBeEnabled({ timeout: 15_000 });
   await photo.setInputFiles(path.join(FX, "photo1.jpg"));
+  await page.getByRole("tab", { name: "Exportação" }).click();
   await expect(page.getByRole("button", { name: "Baixar PNG" })).toBeEnabled();
   await page.getByRole("button", { name: "Salvar rascunho" }).click();
   await expect(page.getByText("Rascunho salvo.")).toBeVisible();
