@@ -2,9 +2,12 @@
 import { TIMEZONES } from "@/lib/timezones";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import * as React from "react";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   CalendarCheck,
   CalendarDays,
   Check,
@@ -27,7 +30,7 @@ import {
 } from "@reelsflow/domain";
 import { NetworkIcon } from "@/components/network-icon";
 import { PageHeader } from "@/components/page-header";
-import { ComposerFooter, ComposerModeSwitch, ComposerSection } from "@/components/composer/composer-ui";
+import { ComposerFooter, ComposerModeSwitch, Stepper } from "@/components/composer/composer-ui";
 import { PostPreview } from "@/components/post-preview";
 import { AiComposerPanel } from "@/components/ai/ai-composer-panel";
 import { takeAiDraft } from "@/components/ai/draft";
@@ -66,7 +69,6 @@ export type QuickAccount = {
   needsReauth?: boolean;
 };
 
-const TITLE = "Publicação rápida";
 const SUBTITLE = "Um vídeo ou imagem, um ou mais perfis, um horário. Nada vai ao ar antes do horário.";
 const netLabel = (platform: string) =>
   platform === "mock" ? "Simulada" : (SOCIAL_PLATFORM_LABELS[platform as SocialPlatform] ?? platform);
@@ -203,6 +205,61 @@ export function QuickPublish(props: {
   }, [date, time]);
 
   const ready = Boolean(video && account && date && time);
+  const blocked = chosen.filter((a) => a.paused || a.needsReauth);
+  const n = accountIds.length;
+  const isBlocked = (a: QuickAccount) => Boolean(a.paused || a.needsReauth);
+
+  // Etapas: Conteúdo · Destinos · Legenda · Horário e revisão. Só organização visual: o servidor revalida tudo.
+  const STEPS = ["Conteúdo", "Destinos", "Legenda", "Horário e revisão"] as const;
+  const [step, setStep] = useState(props.edit ? 3 : props.defaults.media ? 1 : 0);
+  const [stepError, setStepError] = useState<string | null>(null);
+  const stepOk = [Boolean(video), n > 0 && (blocked.length === 0 || acceptBlocked), Boolean(video), Boolean(date && time)];
+  const stepMsg = ["Escolha um vídeo ou imagem para continuar.", n === 0 ? "Marque pelo menos um perfil." : "Remova o perfil pausado ou confirme o agendamento mesmo assim.", "", "Escolha a data e o horário."];
+  // etapa mais avançada já aberta: só ela e as anteriores aparecem como concluídas
+  const [maxStep, setMaxStep] = useState(props.edit ? 3 : props.defaults.media ? 1 : 0);
+  const reached = (i: number) => i <= step || stepOk.slice(0, i).every(Boolean);
+  const go = (i: number) => {
+    setStepError(null);
+    setStep(i);
+    setMaxStep((m) => Math.max(m, i));
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const next = () => {
+    if (!stepOk[step]) return setStepError(stepMsg[step] || null);
+    go(Math.min(step + 1, STEPS.length - 1));
+  };
+  // Erro do servidor leva direto à etapa do campo com problema.
+  useEffect(() => {
+    if (result && !result.ok && result.field) {
+      const i = { media: 0, account: 1, when: 3 }[result.field as "media" | "account" | "when"];
+      if (i !== undefined) void Promise.resolve().then(() => setStep(i));
+    }
+  }, [result]);
+
+  // Horário no passado (aviso imediato; o servidor confere de novo com o fuso exato). Só no navegador, para não divergir na hidratação.
+  const [nowWall, setNowWall] = useState<string | null>(null);
+  useEffect(() => {
+    if (step !== 3) return;
+    const tick = () => {
+      try {
+        setNowWall(new Intl.DateTimeFormat("sv-SE", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.now() + 10 * 60_000)));
+      } catch {
+        setNowWall(null);
+      }
+    };
+    tick();
+    const t = setInterval(tick, 30_000);
+    return () => clearInterval(t);
+  }, [step, tz]);
+  const tooSoon = Boolean(nowWall && date && time && `${date} ${time}` < nowWall);
+
+  const issues: { msg: string; step: number }[] = [];
+  if (!video) issues.push({ msg: "Escolha o conteúdo.", step: 0 });
+  if (n === 0) issues.push({ msg: "Escolha pelo menos um perfil.", step: 1 });
+  if (blocked.length > 0 && !acceptBlocked) issues.push({ msg: "Há perfil pausado ou sem autorização: remova-o ou confirme.", step: 1 });
+  if (!date || !time) issues.push({ msg: "Escolha a data e o horário.", step: 3 });
+  else if (tooSoon) issues.push({ msg: "Escolha um horário a pelo menos 10 minutos de agora.", step: 3 });
+
   const submit = (m: "schedule" | "plan") =>
     start(async () => {
       setMode(m);
@@ -229,29 +286,42 @@ export function QuickPublish(props: {
       ? `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`
       : null;
   const [uploading, setUploading] = useState(false);
-  const blocked = chosen.filter((a) => a.paused || a.needsReauth);
-  const n = accountIds.length;
+  const last = step === STEPS.length - 1;
+
+  const planBtn = (primary: boolean) => (
+    <Button
+      type="button"
+      size="lg"
+      variant={primary ? "default" : "outline"}
+      className="flex-1 rounded-xl sm:flex-none"
+      disabled={!ready || pending}
+      title={!ready ? "Escolha conteúdo, perfil, data e horário" : undefined}
+      onClick={() => submit("plan")}
+    >
+      {pending && mode === "plan" ? <Loader2 className="animate-spin" /> : <CalendarDays />}
+      {pending && mode === "plan" ? "Salvando…" : "Salvar como planejado"}
+    </Button>
+  );
 
   const actions = (
     <>
-      <Button
-        type="button"
-        size="lg"
-        variant="outline"
-        className="flex-1 rounded-xl sm:flex-none"
-        disabled={!ready || pending}
-        onClick={() => submit("plan")}
-      >
-        {pending && mode === "plan" ? <Loader2 className="animate-spin" /> : <CalendarDays />}
-        {pending && mode === "plan" ? "Salvando…" : "Salvar como planejado"}
-      </Button>
-      {canSchedule && (
+      {step > 0 && (
+        <Button type="button" size="lg" variant="ghost" className="rounded-xl" onClick={() => go(step - 1)}>
+          <ArrowLeft /> Voltar
+        </Button>
+      )}
+      {!(last && !canSchedule) && planBtn(false)}
+      {!last ? (
+        <Button type="button" size="lg" className="flex-1 rounded-xl sm:flex-none" onClick={next}>
+          {step === 2 ? "Revisar agendamento" : "Continuar"} <ArrowRight />
+        </Button>
+      ) : canSchedule ? (
         <Button
           type="button"
           size="lg"
           className="flex-1 rounded-xl sm:flex-none"
-          disabled={!ready || pending || (blocked.length > 0 && !acceptBlocked)}
-          title={blocked.length > 0 && !acceptBlocked ? "Confirme o agendamento em perfil pausado ou sem autorização" : undefined}
+          disabled={!ready || pending || issues.length > 0}
+          title={issues[0]?.msg}
           onClick={() => submit("schedule")}
         >
           {pending && mode === "schedule" ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
@@ -265,13 +335,15 @@ export function QuickPublish(props: {
                   ? `Agendar ${n} publicações`
                   : "Agendar"}
         </Button>
+      ) : (
+        planBtn(true)
       )}
     </>
   );
 
   const header = (
     <PageHeader
-      title={TITLE}
+      title={props.edit ? "Editar publicação" : "Nova publicação"}
       description={SUBTITLE}
       tabs={false}
       actions={!props.edit && <ComposerModeSwitch slug={props.slug} current="quick" />}
@@ -304,7 +376,7 @@ export function QuickPublish(props: {
             </Button>
             <Button
               variant="outline"
-              onClick={() => (setResult(null), setMediaId(""))}
+              onClick={() => (setResult(null), setMediaId(""), setStep(0))}
             >
               Agendar outro conteúdo
             </Button>
@@ -313,6 +385,16 @@ export function QuickPublish(props: {
       </>
     );
   }
+
+  const reviewRow = (label: string, value: React.ReactNode, to: number) => (
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-start gap-3 py-2.5 text-sm">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{value}</dd>
+      <button type="button" onClick={() => go(to)} className="text-xs font-medium text-primary-on-tint underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+        Alterar<span className="sr-only"> {label.toLowerCase()}</span>
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -325,25 +407,29 @@ export function QuickPublish(props: {
       )}
       {!canSchedule && <Alert>Seu papel pode planejar conteúdo. Um administrador aprova e agenda no Calendário.</Alert>}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_23.75rem]">
-        <div className="grid min-w-0 gap-4">
-          {/* 1. Conteúdo: grade da Biblioteca com busca, filtro por tipo e envio de arquivo */}
-          <ComposerSection
-            n={1}
-            id="qp-1"
-            title="Conteúdo"
-            done={Boolean(video)}
-            hint={
-              video ? (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate">{video.name}</span>
-                  <span>· {video.kind === "image" ? "Imagem" : `Vídeo${fmtDur(video.durationMs) ? ` ${fmtDur(video.durationMs)}` : ""}`}</span>
-                </span>
-              ) : (
-                "Escolha um item da Biblioteca"
-              )
-            }
-          >
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_22.5rem]">
+        <section aria-labelledby="qp-step-title" className="grid min-w-0 gap-5 rounded-2xl border bg-card p-4 shadow-card sm:p-6" data-testid="composer-steps">
+          <Stepper
+            label="Etapas da publicação"
+            current={step}
+            onSelect={(i) => (reached(i) ? go(i) : setStepError(stepMsg[step] || null))}
+            steps={STEPS.map((l, i) => ({ label: l, done: Boolean(i < maxStep && stepOk[i]), enabled: reached(i) }))}
+          />
+          <div className="grid min-w-0 gap-4 border-t pt-5">
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+              <h2 id="qp-step-title" className="text-card-title" tabIndex={-1}>
+                {["Escolha o conteúdo", "Onde publicar", "Escreva a legenda", "Quando publicar e revisão"][step]}
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {step === 0 && (video ? `Selecionado: ${video.name}` : `${props.videos.length} ${props.videos.length === 1 ? "item pronto" : "itens prontos"} na Biblioteca`)}
+                {step === 1 && (n ? `${n} ${n === 1 ? "perfil selecionado" : "perfis selecionados"}` : "Marque um ou mais perfis")}
+                {step === 2 && "Hashtags no próprio texto"}
+                {step === 3 && "Mínimo de 10 minutos a partir de agora"}
+              </span>
+            </div>
+
+            {step === 0 && (
+              <>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-0 flex-1 basis-full sm:basis-0 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -379,7 +465,7 @@ export function QuickPublish(props: {
             <div
               role="radiogroup"
               aria-label="Itens da Biblioteca"
-              className="grid max-h-[26rem] auto-rows-max grid-cols-3 content-start gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
+              className="grid max-h-[22rem] auto-rows-max grid-cols-3 content-start gap-2 overflow-y-auto p-0.5 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]"
             >
               <button
                 type="button"
@@ -453,76 +539,88 @@ export function QuickPublish(props: {
                 </button>
               </p>
             </div>
-          </ComposerSection>
-
-          {/* 2. Onde publicar */}
-          <ComposerSection
-            n={2}
-            id="qp-3"
-            title="Onde publicar"
-            done={n > 0}
-            hint={n ? `${n} ${n === 1 ? "perfil selecionado" : "perfis selecionados"}` : "Marque um ou mais perfis"}
-          >
-            <div role="group" aria-labelledby="qp-3" className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
-              {props.accounts.map((a) => (
-                <label
-                  key={a.id}
-                  className={cn(
-                    "flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-sm transition-colors hover:bg-accent has-[:checked]:border-primary has-[:checked]:bg-primary-soft/50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                    a.platform === "mock" && "opacity-80",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    name="account"
-                    value={a.id}
-                    checked={accountIds.includes(a.id)}
-                    onChange={() => toggleAccount(a.id)}
-                    className="sr-only"
-                    aria-label={accountLabel(a)}
-                  />
-                  <NetworkIcon platform={a.platform} className="size-6 shrink-0" decorative />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="truncate font-medium">{a.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {a.platform === "mock"
-                        ? "Simulada · não publica de verdade"
-                        : a.username
-                          ? `@${a.username}`
-                          : netLabel(a.platform)}
-                      {a.needsReauth ? " · reconectar" : a.paused ? " · pausada" : ""}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "grid size-[1.125rem] shrink-0 place-items-center rounded-[5px] border-[1.5px]",
-                      accountIds.includes(a.id) ? "border-primary bg-primary text-primary-foreground" : "border-border-strong",
-                    )}
-                  >
-                    {accountIds.includes(a.id) && <Check className="size-3" />}
-                  </span>
-                </label>
-              ))}
-            </div>
-            {blocked.length > 0 && (
-              <p className="flex flex-wrap items-center gap-1.5 text-sm text-warning">
-                <AlertTriangle className="size-4 shrink-0" aria-hidden />
-                {blocked.length === 1 ? "1 perfil escolhido está" : `${blocked.length} perfis escolhidos estão`} pausado
-                {blocked.length === 1 ? "" : "s"} ou sem autorização. A publicação fica parada até a conta ser retomada.
-                <Link href={`/w/${props.slug}/accounts`} className="font-semibold text-primary-on-tint underline-offset-2 hover:underline">
-                  Ver contas
-                </Link>
-                <label className="flex basis-full items-center gap-2 text-foreground">
-                  <input type="checkbox" data-testid="accept-blocked" className="size-4 accent-primary" checked={acceptBlocked} onChange={(e) => setAcceptBlocked(e.target.checked)} />
-                  Agendar mesmo assim (fica parada até a conta voltar)
-                </label>
-              </p>
+              </>
             )}
-          </ComposerSection>
 
-          {/* 3. Legenda */}
-          <ComposerSection n={3} id="qp-2" title="Legenda" done={Boolean(video && finalText)} hint="Hashtags no próprio texto">
+            {step === 1 && (
+              <>
+                {props.accounts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Nenhum perfil conectado.{" "}
+                    <Link href={`/w/${props.slug}/accounts`} className="font-medium text-primary-on-tint underline-offset-2 hover:underline">Conectar uma conta</Link>
+                  </p>
+                ) : (
+                  <ul role="group" aria-labelledby="qp-step-title" className="divide-y rounded-xl border">
+                    {props.accounts.map((a) => {
+                      const on = accountIds.includes(a.id);
+                      // perfil pausado/sem autorização não entra em seleção nova; se já vier marcado (edição), pode ser desmarcado
+                      const off = isBlocked(a) && !on;
+                      return (
+                        <li key={a.id}>
+                          <label
+                            className={cn(
+                              "flex min-h-14 items-center gap-3 px-3 py-2.5 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring",
+                              off ? "cursor-not-allowed bg-muted/40 text-muted-foreground" : "cursor-pointer hover:bg-accent/60",
+                              on && "bg-primary-soft/40",
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              name="account"
+                              value={a.id}
+                              checked={on}
+                              disabled={off}
+                              onChange={() => toggleAccount(a.id)}
+                              className="size-4 shrink-0 accent-primary"
+                              aria-label={accountLabel(a)}
+                              aria-describedby={`acc-${a.id}`}
+                            />
+                            <NetworkIcon platform={a.platform} className={cn("size-6 shrink-0", off && "opacity-50")} decorative />
+                            <span className="grid min-w-0 flex-1">
+                              <span className="truncate font-medium">{a.name}</span>
+                              <span id={`acc-${a.id}`} className="truncate text-xs text-muted-foreground">
+                                {netLabel(a.platform)}
+                                {a.username ? ` · @${a.username}` : ""}
+                                {a.platform === "mock" ? " · não publica de verdade" : ""}
+                              </span>
+                            </span>
+                            {a.needsReauth ? (
+                              <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">Reconectar · não elegível</span>
+                            ) : a.paused ? (
+                              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Pausada · não elegível</span>
+                            ) : a.platform === "mock" ? (
+                              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Simulada</span>
+                            ) : null}
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {props.accounts.some(isBlocked) && blocked.length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Perfis pausados ou sem autorização não podem ser escolhidos.{" "}
+                    <Link href={`/w/${props.slug}/accounts`} className="font-medium text-primary-on-tint underline-offset-2 hover:underline">Gerenciar contas</Link>
+                  </p>
+                )}
+                {blocked.length > 0 && (
+                  <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning/5 p-3 text-sm">
+                    <p className="flex items-start gap-1.5 text-warning">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      {blocked.length === 1 ? "1 perfil escolhido está" : `${blocked.length} perfis escolhidos estão`} pausado
+                      {blocked.length === 1 ? "" : "s"} ou sem autorização. A publicação fica parada até a conta ser retomada.
+                    </p>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" data-testid="accept-blocked" className="size-4 accent-primary" checked={acceptBlocked} onChange={(e) => setAcceptBlocked(e.target.checked)} />
+                      Agendar mesmo assim (fica parada até a conta voltar)
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
+
+            {step === 2 && (
+              <>
             {props.canUseAi && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">Sem ideia? Gere, melhore, adapte ou analise o texto com IA.</span>
               <AiComposerPanel workspaceId={props.workspaceId} caption={caption} network={aiNetwork} onApply={applyAiText} />
@@ -544,10 +642,11 @@ export function QuickPublish(props: {
                 <span className="text-xs text-muted-foreground">Abre o editor com este conteúdo; ao terminar, “Agendar” volta para cá.</span>
               </form>
             )}
-          </ComposerSection>
+              </>
+            )}
 
-          {/* 4. Quando */}
-          <ComposerSection n={4} id="qp-4" title="Quando" done={Boolean(date && time)} hint="Mínimo 10 minutos a partir de agora">
+            {step === 3 && (
+              <>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.3fr)]">
               <div className="grid gap-1.5">
                 <Label htmlFor="qp-date" className="flex items-center gap-1.5">
@@ -578,15 +677,52 @@ export function QuickPublish(props: {
                 </select>
               </div>
             </div>
-          </ComposerSection>
-        </div>
+                {tooSoon && (
+                  <p className="flex items-center gap-1.5 text-sm text-warning" role="status">
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden /> Esse horário está a menos de 10 minutos de agora. Escolha um horário mais à frente.
+                  </p>
+                )}
+                <div className="grid gap-1 border-t pt-4">
+                  <h3 className="text-sm font-semibold">Revisão</h3>
+                  <dl className="divide-y" data-testid="composer-review">
+                    {reviewRow("Conteúdo", video ? `${video.name} · ${video.kind === "image" ? "Imagem" : `Vídeo${fmtDur(video.durationMs) ? ` ${fmtDur(video.durationMs)}` : ""}`}` : <span className="text-destructive">Não escolhido</span>, 0)}
+                    {reviewRow("Destinos", chosen.length ? chosen.map(accountLabel).join("; ") : <span className="text-destructive">Nenhum perfil</span>, 1)}
+                    {reviewRow("Legenda", finalText ? <span className="line-clamp-2">{finalText}</span> : <span className="text-muted-foreground">Sem legenda</span>, 2)}
+                    {reviewRow("Quando", date && time ? `${whenLabel} · ${tz.replaceAll("_", " ")}` : <span className="text-destructive">Não definido</span>, 3)}
+                  </dl>
+                  {issues.length > 0 ? (
+                    <ul className="mt-2 grid gap-1 text-sm" aria-label="O que falta antes de agendar">
+                      {issues.map((i) => (
+                        <li key={i.msg} className="flex items-center gap-1.5 text-warning">
+                          <AlertTriangle className="size-4 shrink-0" aria-hidden /> {i.msg}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 flex items-center gap-1.5 text-sm text-success">
+                      <Check className="size-4" aria-hidden /> Tudo pronto para {canSchedule ? "agendar" : "salvar como planejado"}.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {stepError && (
+              <p className="flex items-center gap-1.5 text-sm text-warning" role="alert">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden /> {stepError}
+              </p>
+            )}
+          </div>
+        </section>
 
         {/* Prévia fixa ao rolar (desktop) */}
-        <aside id="previa" aria-labelledby="qp-prev" className="grid min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-card lg:sticky lg:top-[4.75rem]">
+        <aside id="previa" aria-labelledby="qp-prev" className={`${step < 2 ? "max-lg:hidden " : ""}grid min-w-0 gap-3 rounded-2xl border bg-card p-4 shadow-card lg:sticky lg:top-[4.75rem]`}>
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="qp-prev" className="text-[0.9375rem] font-semibold">
               Prévia
             </h2>
+            {!account && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Perfil de exemplo</span>}
+
             {chosen.length > 1 ? (
               <div className="ml-auto flex flex-wrap gap-1" role="group" aria-label="Prévia por perfil">
                 {chosen.map((a) => (
@@ -620,17 +756,14 @@ export function QuickPublish(props: {
             durationMs={video?.durationMs}
             className="mx-auto w-full max-w-[15rem]"
           />
-          <p className="text-center text-xs text-muted-foreground">Prévia aproximada; cada rede pode cortar o texto e a imagem de outro jeito.</p>
-          <div className="grid gap-1.5 border-t pt-3">
-            <p className="text-sm font-medium">Texto que será publicado{chosen.length > 1 && account ? ` · ${netLabel(account.platform)}` : ""}</p>
-            {ready ? (
-              <p className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted p-2 text-xs" data-testid="final-text">
+          {ready && (
+            <details className="border-t pt-3 text-sm">
+              <summary className="cursor-pointer font-medium">Texto que será publicado{chosen.length > 1 && account ? ` · ${netLabel(account.platform)}` : ""}</summary>
+              <p className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted p-2 text-xs" data-testid="final-text">
                 {finalText || "— (sem legenda)"}
               </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">Escolha o conteúdo, os perfis, a data e o horário.</p>
-            )}
-          </div>
+            </details>
+          )}
         </aside>
       </div>
 
@@ -640,14 +773,7 @@ export function QuickPublish(props: {
         </Alert>
       )}
 
-      <ComposerFooter
-        checks={[
-          { label: "Conteúdo", ok: Boolean(video) },
-          { label: n > 1 ? `${n} perfis` : n === 1 ? "1 perfil" : "Perfis", ok: n > 0 },
-          { label: "Legenda", ok: Boolean(video && finalText) },
-          { label: date && time ? whenLabel : "Data e hora", ok: Boolean(date && time) },
-        ]}
-      >
+      <ComposerFooter checks={[]} note={`Etapa ${step + 1} de ${STEPS.length} · ${STEPS[step]}`}>
         {actions}
       </ComposerFooter>
     </>

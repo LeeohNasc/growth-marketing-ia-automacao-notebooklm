@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/page-header";
+import Link from "next/link";
 import { Bell } from "lucide-react";
 import { SubmitButton } from "@/components/form";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,8 +13,33 @@ import { markAllReadAction, savePreferencesAction } from "./actions";
 export const metadata: Metadata = { title: "Avisos" };
 
 
-export default async function NotificationsPage({ params }: { params: Promise<{ workspace: string }> }) {
+const PROBLEM_TYPES = new Set(["upload.failed", "publication.failed", "publication.late", "publication.needs_review", "account.disconnected", "account.token_expiring", "plan.limit_reached", "queue.low"]);
+const FILTERS = [
+  { key: "todas", label: "Todas" },
+  { key: "nao-lidas", label: "Não lidas" },
+  { key: "problemas", label: "Problemas" },
+  { key: "sistema", label: "Sistema" },
+] as const;
+type FilterKey = (typeof FILTERS)[number]["key"];
+/** Onde resolver cada tipo de aviso (só navegação; nenhuma ação é executada daqui). */
+const ACTION: Record<string, { href: string; cta: string }> = {
+  "publication.failed": { href: "queue", cta: "Abrir Publicações" },
+  "publication.late": { href: "queue", cta: "Abrir Publicações" },
+  "publication.needs_review": { href: "queue", cta: "Revisar" },
+  "account.disconnected": { href: "accounts", cta: "Ver contas" },
+  "account.token_expiring": { href: "accounts", cta: "Ver contas" },
+  "upload.failed": { href: "library", cta: "Abrir Biblioteca" },
+  "plan.limit_reached": { href: "billing", cta: "Ver plano" },
+  "queue.low": { href: "create/quick", cta: "Criar publicação" },
+  "system.worker_stalled": { href: "queue", cta: "Abrir Publicações" },
+};
+const matches = (f: FilterKey, n: { type: string; read_at: string | null }) =>
+  f === "todas" ? true : f === "nao-lidas" ? !n.read_at : f === "problemas" ? PROBLEM_TYPES.has(n.type) : n.type.startsWith("system.");
+
+export default async function NotificationsPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ filtro?: string }> }) {
   const { workspace: slug } = await params;
+  const sp = await searchParams;
+  const filtro: FilterKey = FILTERS.some((f) => f.key === sp.filtro) ? (sp.filtro as FilterKey) : "todas";
   const { user, workspace } = await requireWorkspace(slug);
   const supabase = await createClient();
   const { data: items } = await supabase
@@ -35,7 +61,8 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.default_timezone });
   const groups: { key: string; items: NonNullable<typeof items> }[] = [];
   const byKey = new Map<string, (typeof groups)[number]>();
-  for (const n of items ?? []) {
+  const counts = Object.fromEntries(FILTERS.map((f) => [f.key, (items ?? []).filter((n) => matches(f.key, n)).length])) as Record<FilterKey, number>;
+  for (const n of (items ?? []).filter((x) => matches(filtro, x))) {
     const key = `${n.type}|${dayOf.format(new Date(n.created_at))}`;
     const g = byKey.get(key);
     if (g) g.items.push(n);
@@ -49,7 +76,23 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   return (
     <div className="grid max-w-form gap-6">
       <PageHeader title="Início" description="Avisos do workspace: falhas, reconexões e o que mudou. Avisos repetidos no mesmo dia aparecem agrupados." />
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Filtrar avisos" className="flex gap-1 overflow-x-auto rounded-xl border bg-muted/60 p-1" data-testid="notifications-filters">
+          {FILTERS.map((f) => (
+            <Link
+              key={f.key}
+              href={f.key === "todas" ? `/w/${slug}/notifications` : `/w/${slug}/notifications?filtro=${f.key}`}
+              aria-current={filtro === f.key ? "page" : undefined}
+              className={cn(
+                "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                filtro === f.key ? "bg-card font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {f.label}
+              <span className="rounded-full bg-background/80 px-1.5 text-xs tabular-nums">{counts[f.key]}</span>
+            </Link>
+          ))}
+        </nav>
         {hasUnread && (
           <form action={markAllReadAction}>
             <input type="hidden" name="workspaceId" value={workspace.id} />
@@ -60,7 +103,9 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
           </form>
         )}
       </div>
-      {(items?.length ?? 0) === 0 ? (
+      {(items?.length ?? 0) > 0 && groups.length === 0 ? (
+        <p className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">Nenhum aviso neste filtro.</p>
+      ) : (items?.length ?? 0) === 0 ? (
         <Card>
           <CardContent className="grid place-items-center gap-2 py-12 text-center">
             <Bell className="size-8 text-muted-foreground" aria-hidden />
@@ -94,7 +139,17 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
                     {g.items.length > 1 ? "último: " : ""}
                     {fmt.format(new Date(n.created_at))}
                   </time>
+                  {ACTION[n.type] && (
+                    <Link href={`/w/${slug}/${ACTION[n.type]!.href}`} className="hidden shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary-on-tint hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex">
+                      {ACTION[n.type]!.cta}
+                    </Link>
+                  )}
                 </div>
+                {ACTION[n.type] && (
+                  <Link href={`/w/${slug}/${ACTION[n.type]!.href}`} className="ml-5 w-fit text-xs font-medium text-primary-on-tint underline-offset-2 hover:underline sm:hidden">
+                    {ACTION[n.type]!.cta}
+                  </Link>
+                )}
                 {g.items.length > 1 && (
                   <details className="pl-5 text-xs text-muted-foreground">
                     <summary className="cursor-pointer">Ver os {g.items.length} horários</summary>

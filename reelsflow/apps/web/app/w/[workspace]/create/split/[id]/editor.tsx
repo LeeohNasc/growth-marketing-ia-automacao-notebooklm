@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, Download, Loader2, Pause, Play, RotateCcw, Upload } from "lucide-react";
+import { ArrowUpDown, Download, Loader2, Pause, Play, RotateCcw, Upload, VolumeX } from "lucide-react";
+import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
 import {
   SPLIT_OUTPUT,
   SPLIT_RATIOS,
@@ -69,6 +70,7 @@ export function SplitEditor(props: Props) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rights, setRights] = useState(false);
+  const [tab, setTab] = useState<"fontes" | "enquadramento" | "trechos" | "audio">("fontes");
   const [render, setRender] = useState<{ phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; audioPath?: string }>({ phase: "idle", progress: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videos = { top: useRef<HTMLVideoElement>(null), bottom: useRef<HTMLVideoElement>(null) };
@@ -361,6 +363,7 @@ export function SplitEditor(props: Props) {
   }
 
   // ------------------------------------------------------------ UI
+  const silent = issues.find((i) => i.code === "audio_silent");
   const radio = "relative cursor-pointer rounded-md border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
   const pct = Math.round(render.progress * 100);
 
@@ -434,6 +437,20 @@ export function SplitEditor(props: Props) {
           </p>
         </section>
 
+        <EditorTabs
+          idPrefix="sp"
+          label="Ajustes da tela dividida"
+          value={tab}
+          onChange={setTab}
+          className="md:sticky md:top-0 md:z-10"
+          tabs={[
+            { key: "fontes", label: "Fontes" },
+            { key: "enquadramento", label: "Enquadramento" },
+            { key: "trechos", label: "Trechos" },
+            { key: "audio", label: "Áudio", badge: silent ? <VolumeX className="size-3.5 text-warning" aria-label="áudio silenciado" /> : undefined },
+          ]}
+        />
+        <EditorTabPanel idPrefix="sp" tab="fontes" current={tab}>
         <section className="grid gap-3 rounded-xl border p-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-medium">Vídeos</h2>
@@ -509,6 +526,8 @@ export function SplitEditor(props: Props) {
           </div>
         </section>
 
+        </EditorTabPanel>
+        <EditorTabPanel idPrefix="sp" tab="enquadramento" current={tab}>
         <section className="grid gap-4 rounded-xl border p-4">
           <h2 className="font-medium">Enquadramento</h2>
           {SLOTS.map((s) => (
@@ -536,6 +555,8 @@ export function SplitEditor(props: Props) {
           ))}
         </section>
 
+        </EditorTabPanel>
+        <EditorTabPanel idPrefix="sp" tab="trechos" current={tab}>
         <section className="grid gap-4 rounded-xl border p-4">
           <h2 className="font-medium">Trechos e duração</h2>
           {SLOTS.map((s) => (
@@ -590,6 +611,13 @@ export function SplitEditor(props: Props) {
           </fieldset>
         </section>
 
+        </EditorTabPanel>
+        <EditorTabPanel idPrefix="sp" tab="audio" current={tab}>
+          {silent && (
+            <p className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning/5 p-2.5 text-sm text-warning" data-testid="split-audio-silent">
+              <VolumeX className="mt-0.5 size-4 shrink-0" aria-hidden /> {silent.message}
+            </p>
+          )}
         <section className="grid gap-3 rounded-xl border p-4">
           <h2 className="font-medium">Áudio</h2>
           <fieldset className="grid gap-2" disabled={!edit}>
@@ -623,6 +651,8 @@ export function SplitEditor(props: Props) {
             Um só áudio em 100% é copiado sem perda. Mistura ou volume diferente de 100% recodifica o áudio (AAC). Volumes acima de 100% só se aplicam no arquivo final. Música de fundo: em breve.
           </p>
         </section>
+
+        </EditorTabPanel>
 
         <section id="gerar" className="grid scroll-mt-4 gap-3 rounded-xl border p-4">
           <h2 className="font-medium">Gerar vídeo final</h2>

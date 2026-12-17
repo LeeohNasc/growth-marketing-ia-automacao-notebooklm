@@ -25,6 +25,7 @@ import {
   type TranscribeLanguage,
   type TranscriptSegment,
 } from "@reelsflow/domain";
+import { Stepper } from "@/components/composer/composer-ui";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
@@ -476,10 +477,27 @@ video ? (
         )
   );
 
+  // Indicador de etapas (só navegação/progresso; as regras de cada etapa continuam nos blocos abaixo).
+  const clipSteps = [
+    { label: "Vídeo", done: Boolean(sourceReady), enabled: true, id: "clips-s1" },
+    { label: "Transcrição", done: Boolean(segments), enabled: true, id: "clips-s2" },
+    { label: "Momentos", done: items.length > 0, enabled: true, id: "clips-s3" },
+    { label: "Gerar cortes", done: Object.values(jobs).some((j) => j.phase === "done"), enabled: items.length > 0, id: "clips-s4" },
+  ];
+  const currentStep = Math.max(0, clipSteps.findIndex((x) => !x.done));
   return (
-    <div className="grid gap-4 md:h-full md:overflow-y-auto lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" data-testid="auto-clips">
+    <div className="grid gap-3 md:h-full md:min-h-0 md:grid-rows-[auto_minmax(0,1fr)]">
+    <div className="rounded-xl border bg-card px-3 py-2.5 shadow-card">
+      <Stepper
+        label="Etapas do Auto Clips"
+        current={clipSteps.every((x) => x.done) ? clipSteps.length - 1 : currentStep}
+        steps={clipSteps}
+        onSelect={(i) => document.getElementById(clipSteps[i]!.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+      />
+    </div>
+    <div className="grid gap-4 md:h-full md:min-h-0 md:overflow-y-auto lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" data-testid="auto-clips">
       <section className="grid content-start gap-3 rounded-xl border bg-card p-3 lg:overflow-y-auto" aria-label="Vídeo e transcrição">
-        <h2 className="text-sm font-semibold">1. Selecionar ou importar vídeo</h2>
+        <h2 id="clips-s1" className="scroll-mt-3 text-sm font-semibold">1. Selecionar ou importar vídeo</h2>
         <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Origem do vídeo" data-testid="clips-source-picker">
           {SOURCES.map(({ id, label, Icon }) => (
             <button
@@ -573,7 +591,7 @@ video ? (
         {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
 
         <fieldset disabled={!sourceReady} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", !sourceReady && "opacity-50")} data-testid="clips-step-transcribe">
-        <h2 className="pt-1 text-sm font-semibold">2. Transcrever</h2>
+        <h2 id="clips-s2" className="scroll-mt-3 pt-1 text-sm font-semibold">2. Transcrever</h2>
         <label className="grid gap-1 text-[11px] text-muted-foreground">
           Idioma falado
           <NativeSelect value={lang} onChange={(e) => setLang(TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt")} disabled={running}>
@@ -616,7 +634,7 @@ video ? (
         </fieldset>
 
         <fieldset disabled={!sourceReady || !segments} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", (!sourceReady || !segments) && "opacity-50")} data-testid="clips-step-find">
-        <h2 className="pt-1 text-sm font-semibold">3. Encontrar os melhores momentos</h2>
+        <h2 id="clips-s3" className="scroll-mt-3 pt-1 text-sm font-semibold">3. Encontrar os melhores momentos</h2>
         <label className="grid gap-1 text-[11px] text-muted-foreground">
           Duração aproximada
           <NativeSelect value={String(target)} onChange={(e) => setTarget((CLIP_TARGETS.find((x) => String(x) === e.target.value) ?? 30) as ClipTarget)} disabled={running}>
@@ -759,7 +777,7 @@ video ? (
 
         {items.length > 0 && (
           <div className="grid gap-2 rounded-xl border bg-card p-3">
-            <h2 className="text-sm font-semibold">4. Gerar os cortes (MP4 9:16)</h2>
+            <h2 id="clips-s4" className="scroll-mt-3 text-sm font-semibold">4. Gerar os cortes (MP4 9:16)</h2>
             <div className="flex flex-wrap items-center gap-4 text-xs">
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={withCaptions} onChange={(e) => setWithCaptions(e.target.checked)} disabled={running} /> Legendas no vídeo
@@ -808,6 +826,7 @@ video ? (
           </div>
         )}
       </section>
+    </div>
     </div>
   );
 }

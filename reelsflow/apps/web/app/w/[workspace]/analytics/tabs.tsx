@@ -40,25 +40,22 @@ export function ContentOverview({ slug, tz, period, data }: { slug: string; tz: 
           <h2 id="gain-h" className="text-lg font-semibold">Resultado no período ({period.label})</h2>
           <p className="text-xs text-muted-foreground">Última atualização das métricas: {updated ?? "nunca"}</p>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Quanto todos os vídeos ganharam dentro do período, inclusive os publicados antes dele. Calculado pela diferença entre as fotos diárias; vídeos sem foto anterior ao início ficam de fora (indicado abaixo).
-        </p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <TotalTile label="Visualizações" total={gain("views")} />
-          <TotalTile label="Curtidas" total={gain("likes")} />
-          <TotalTile label="Comentários" total={gain("comments")} />
-          <TotalTile label="Compartilhamentos" total={gain("shares")} />
+          <TotalTile label="Visualizações" total={gain("views")} tag="No período" />
+          <TotalTile label="Curtidas" total={gain("likes")} tag="No período" />
+          <TotalTile label="Comentários" total={gain("comments")} tag="No período" />
+          <TotalTile label="Compartilhamentos" total={gain("shares")} tag="No período" />
         </div>
       </section>
 
       <section aria-labelledby="life-h" className="grid gap-3">
         <h2 id="life-h" className="text-lg font-semibold">Vídeos publicados no período · resultado acumulado</h2>
-        <p className="text-sm text-muted-foreground">Total desde a publicação até a última atualização, só para os {data.inPeriod.length} vídeos publicados no período.</p>
+        <p className="text-sm text-muted-foreground">{data.inPeriod.length} {data.inPeriod.length === 1 ? "vídeo publicado" : "vídeos publicados"} no período.</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <TotalTile label="Visualizações" total={life("views")} />
-          <TotalTile label="Curtidas" total={life("likes")} />
-          <TotalTile label="Comentários" total={life("comments")} />
-          <TotalTile label="Compartilhamentos" total={life("shares")} />
+          <TotalTile label="Visualizações" total={life("views")} tag="Acumulado" />
+          <TotalTile label="Curtidas" total={life("likes")} tag="Acumulado" />
+          <TotalTile label="Comentários" total={life("comments")} tag="Acumulado" />
+          <TotalTile label="Compartilhamentos" total={life("shares")} tag="Acumulado" />
         </div>
       </section>
 
@@ -81,6 +78,17 @@ export function ContentOverview({ slug, tz, period, data }: { slug: string; tz: 
           )}
         </CardContent>
       </Card>
+
+      <details className="rounded-xl border bg-card p-4 text-sm" data-testid="methodology">
+        <summary className="cursor-pointer font-medium">Cobertura e metodologia</summary>
+        <ul className="mt-3 grid list-disc gap-1.5 pl-5 text-muted-foreground">
+          <li><strong className="text-foreground">No período:</strong> quanto todos os vídeos ganharam entre as datas escolhidas, inclusive os publicados antes. É a diferença entre as fotos diárias; vídeos sem foto anterior ao início ficam de fora e aparecem como “X de Y vídeos com o dado”.</li>
+          <li><strong className="text-foreground">Acumulado:</strong> total desde a publicação até a última atualização, só para os vídeos publicados no período.</li>
+          <li><strong className="text-foreground">Indisponível</strong> significa que a rede ou a integração não informou o dado. Não é tratado como zero e não entra nas somas.</li>
+          <li>As métricas são lidas das redes pela integração Zernio, a cada 3 horas, só para contas com permissão de métricas. Contas simuladas não têm métricas.</li>
+          <li>Última atualização registrada: {updated ?? "nunca"}.</li>
+        </ul>
+      </details>
     </div>
   );
 }

@@ -12,7 +12,7 @@ export default async function AiAssistantPage({ params }: { params: Promise<{ wo
   const { workspace, role } = await requireWorkspace(slug);
   return (
     <div className="grid gap-5">
-      <PageHeader title="Assistente de conteúdo" description="Ideias, revisões, variações, estratégia editorial e campanhas. Usa só os dados deste workspace." />
+      <PageHeader title="Assistente IA" description="Ideias, revisões, variações, estratégia editorial e campanhas. Usa só os dados deste workspace." />
       {can(role, "editContent") ? (
         <AiAssistant workspaceId={workspace.id} slug={slug} />
       ) : (

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
 import { ChevronDown, ChevronUp, Copy, Download, ImageIcon, Loader2, Maximize2, Minimize2, Pause, Play, Save, Sparkles, Trash2, Volume2, VolumeX } from "lucide-react";
 import {
   CARD_FORMATS,
@@ -77,6 +78,7 @@ export function EditorialEditor(props: {
   const supabase = useMemo(() => createClient(), []);
   const c = props.card;
   const [title, setTitle] = useState(c.title);
+  const [tab, setTab] = useState<"conteudo" | "estilo" | "exportacao">("conteudo");
   const ask = useConfirm();
   const deleteConfirmed = useRef(false);
   const [pageName, setPageName] = useState(c.page_name);
@@ -437,26 +439,25 @@ export function EditorialEditor(props: {
         onBlurCapture={onFormBlur}
         aria-label="Configuração do card"
       >
+        <EditorTabs
+          idPrefix="ec"
+          label="Ajustes do card"
+          value={tab}
+          onChange={setTab}
+          className="md:sticky md:top-0 md:z-10"
+          tabs={[
+            { key: "conteudo", label: "Conteúdo" },
+            { key: "estilo", label: "Estilo" },
+            { key: "exportacao", label: "Exportação" },
+          ]}
+        />
+        <EditorTabPanel idPrefix="ec" tab="conteudo" current={tab} className="gap-5">
         <section className="grid gap-3 rounded-xl border p-4">
-          <h2 className="font-medium">Card</h2>
+          <h2 className="font-medium">Identificação</h2>
           <div className="grid gap-1.5">
             <Label htmlFor="ec-title">Título interno</Label>
             <Input id="ec-title" value={title} maxLength={120} onChange={(e) => (setTitle(e.target.value), touch())} disabled={!props.canEdit} />
           </div>
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-medium">Formato</legend>
-            <div className="grid grid-cols-3 gap-2">
-              {CARD_FORMAT_KEYS.map((f) => (
-                <label key={f} className="relative flex cursor-pointer flex-col items-center gap-1 rounded-md border px-2 py-2 text-center text-xs has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-                  <input type="radio" name="format" className="sr-only" checked={format === f} onChange={() => (setFormat(f), setShowSafe(f === "vertical"), touch())} disabled={!props.canEdit} />
-                  <span className="font-medium">{f === "feed" ? "Feed 4:5" : f === "square" ? "Quadrado 1:1" : "Vertical 9:16"}</span>
-                  <span className="text-muted-foreground">
-                    {CARD_FORMATS[f].width}×{CARD_FORMATS[f].height}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
         </section>
 
         <section className="grid gap-3 rounded-xl border p-4">
@@ -583,6 +584,8 @@ export function EditorialEditor(props: {
           </fieldset>
         </section>
 
+        </EditorTabPanel>
+        <EditorTabPanel idPrefix="ec" tab="estilo" current={tab} className="gap-5">
         <section className="grid gap-3 rounded-xl border p-4">
           <h2 className="font-medium">Estilo — Clássico</h2>
           {!reelsLayout && (
@@ -637,6 +640,26 @@ export function EditorialEditor(props: {
           )}
         </section>
 
+        </EditorTabPanel>
+        <EditorTabPanel idPrefix="ec" tab="exportacao" current={tab} className="gap-5">
+        <section className="grid gap-3 rounded-xl border p-4">
+          <h2 className="font-medium">Formato do arquivo</h2>
+          <fieldset className="grid gap-2">
+            <legend className="sr-only">Formato</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {CARD_FORMAT_KEYS.map((f) => (
+                <label key={f} className="relative flex cursor-pointer flex-col items-center gap-1 rounded-md border px-2 py-2 text-center text-xs has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+                  <input type="radio" name="format" className="sr-only" checked={format === f} onChange={() => (setFormat(f), setShowSafe(f === "vertical"), touch())} disabled={!props.canEdit} />
+                  <span className="font-medium">{f === "feed" ? "Feed 4:5" : f === "square" ? "Quadrado 1:1" : "Vertical 9:16"}</span>
+                  <span className="text-muted-foreground">
+                    {CARD_FORMATS[f].width}×{CARD_FORMATS[f].height}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="text-xs text-muted-foreground">Foto gera JPEG; vídeo gera MP4. Use “Renderizar arquivo final”, ao lado da prévia, para salvar na Biblioteca.</p>
+        </section>
         <section className="grid gap-3 rounded-xl border p-4">
           <h2 className="font-medium">Legenda da postagem</h2>
           <p className="text-xs text-muted-foreground">Texto publicado na rede social, separado do texto impresso no card.</p>
@@ -645,6 +668,7 @@ export function EditorialEditor(props: {
             <Copy /> Copiar a manchete para a legenda
           </Button>
         </section>
+        </EditorTabPanel>
       </form>
 
       {/* Prévia: fixa (coluna de altura da janela) e redimensionada para caber inteira */}

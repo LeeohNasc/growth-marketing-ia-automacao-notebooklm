@@ -4,7 +4,7 @@ import { SimulatedBadge } from "@/components/platform-label";
 import { TechDetails } from "@/components/tech-details";
 import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
-import { BarChart3, Lightbulb, ListOrdered, PlaySquare } from "lucide-react";
+import { Activity, BarChart3, Lightbulb, ListOrdered, PlaySquare } from "lucide-react";
 import { SOCIAL_PLATFORM_LABELS } from "@reelsflow/domain";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ERROR_CLASS_LABELS } from "@/lib/labels";
@@ -12,7 +12,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { loadContentAnalytics, resolvePeriod, type Period } from "@/lib/content-analytics";
 import { AccountBars, DailyColumns, type AccountRow, type Day } from "./charts";
-import { PeriodPicker, SyncNotice } from "./content-ui";
+import { MetricLegend, NetworkFilter, PeriodPicker, StaleNotice, SyncNotice } from "./content-ui";
 import { ContentOverview, InsightsTab, RankingTab } from "./tabs";
 
 export const metadata: Metadata = { title: "Resultados" };
@@ -41,14 +41,15 @@ function fmtDelay(s: number | null) {
 const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1).replace(".", ",")}%`);
 
 const TABS = [
-  { key: "overview", label: "Visão geral", icon: BarChart3 },
+  { key: "overview", label: "Audiência", icon: BarChart3 },
+  { key: "operation", label: "Operação", icon: Activity },
   { key: "ranking", label: "Ranking de vídeos", icon: ListOrdered },
   { key: "video", label: "Análise individual", icon: PlaySquare },
   { key: "insights", label: "Insights com IA", icon: Lightbulb },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
-type Search = { days?: string; from?: string; to?: string; tab?: string; sort?: string; origin?: string; scope?: string };
+type Search = { days?: string; from?: string; to?: string; tab?: string; sort?: string; origin?: string; scope?: string; rede?: string };
 
 export default async function AnalyticsPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<Search> }) {
   const { workspace: slug } = await params;
@@ -59,39 +60,48 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
   const tab: TabKey = TABS.some((t) => t.key === sp.tab) ? (sp.tab as TabKey) : "overview";
   const base = `/w/${slug}/analytics`;
   const periodQs: Record<string, string> = period.key === "custom" ? { from: period.fromDay, to: period.toDay } : { days: period.key };
-  const content = await loadContentAnalytics(workspace.id, period);
+  const loaded = await loadContentAnalytics(workspace.id, period);
+  // Filtro por rede: só recorta os posts reais carregados; nada é recalculado ou estimado.
+  const networks = [...new Set(loaded.all.map((p) => p.platform as string))].sort();
+  const rede = sp.rede && networks.includes(sp.rede) ? sp.rede : "all";
+  const byNet = <T extends { platform: string }>(xs: T[]) => (rede === "all" ? xs : xs.filter((p) => p.platform === rede));
+  const content = { ...loaded, all: byNet(loaded.all), inPeriod: byNet(loaded.inPeriod) };
+  const contentTab = tab === "overview" || tab === "ranking" || tab === "video";
 
   return (
     <div className="grid max-w-page gap-6">
       <PageHeader title="Resultados" description="Resultados reais dos conteúdos nas redes e desempenho operacional das publicações. Nada aqui é estimado." />
-      <div className="flex flex-wrap items-end justify-end gap-3">
-        {tab !== "insights" && <PeriodPicker base={base} period={period} extra={{ tab, ...(sp.sort ? { sort: sp.sort } : {}), ...(sp.origin ? { origin: sp.origin } : {}) }} />}
-      </div>
 
-      <nav aria-label="Seções de resultados" className="flex flex-wrap gap-1 border-b">
+      <nav aria-label="Seções de resultados" className="flex gap-1 overflow-x-auto border-b">
         {TABS.map(({ key, label, icon: Icon }) => (
           <Link
             key={key}
-            href={`${base}?${new URLSearchParams({ ...periodQs, tab: key }).toString()}`}
+            href={`${base}?${new URLSearchParams({ ...periodQs, tab: key, ...(rede !== "all" && key !== "operation" && key !== "insights" ? { rede } : {}) }).toString()}`}
             aria-current={key === tab ? "page" : undefined}
-            className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm ${key === tab ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-sm ${key === tab ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
             <Icon className="size-4" aria-hidden /> {label}
           </Link>
         ))}
       </nav>
 
-      {tab !== "insights" && <SyncNotice sync={content.sync} slug={slug} />}
-
-      {tab === "overview" && (
-        <>
-          <ContentOverview slug={slug} tz={tz} period={period} data={content} />
-          <h2 className="mt-2 text-lg font-semibold">Operação das publicações</h2>
-          <OperationalSection workspaceId={workspace.id} tz={tz} period={period} />
-        </>
+      {tab !== "insights" && (
+        <div className="flex flex-wrap items-center justify-between gap-3" data-testid="analytics-filters">
+          <PeriodPicker base={base} period={period} extra={{ tab, ...(sp.sort ? { sort: sp.sort } : {}), ...(sp.origin ? { origin: sp.origin } : {}), ...(contentTab && rede !== "all" ? { rede } : {}) }} />
+          {contentTab && (
+            <NetworkFilter base={base} current={rede} networks={networks} labels={SOCIAL_PLATFORM_LABELS} extra={{ ...periodQs, tab, ...(sp.sort ? { sort: sp.sort } : {}), ...(sp.origin ? { origin: sp.origin } : {}) }} />
+          )}
+        </div>
       )}
+
+      {contentTab && <StaleNotice sync={content.sync} tz={tz} />}
+      {contentTab && <SyncNotice sync={content.sync} slug={slug} />}
+      {contentTab && <MetricLegend />}
+
+      {tab === "overview" && <ContentOverview slug={slug} tz={tz} period={period} data={content} />}
+      {tab === "operation" && <OperationalSection workspaceId={workspace.id} tz={tz} period={period} />}
       {(tab === "ranking" || tab === "video") && (
-        <RankingTab slug={slug} tz={tz} period={period} data={content} sort={sp.sort} origin={sp.origin} scope={sp.scope} mode={tab} periodQs={periodQs} />
+        <RankingTab slug={slug} tz={tz} period={period} data={content} sort={sp.sort} origin={sp.origin} scope={sp.scope} mode={tab} periodQs={{ ...periodQs, ...(rede !== "all" ? { rede } : {}) }} />
       )}
       {tab === "insights" && <InsightsTab />}
     </div>

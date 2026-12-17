@@ -25,11 +25,14 @@ export function Metric({ value, className }: { value: string | null; className?:
 }
 
 /** Total + cobertura ("de 8 vídeos com o dado"). */
-export function TotalTile({ label, total, hint }: { label: string; total: MetricTotal; hint?: string }) {
+export function TotalTile({ label, total, hint, tag }: { label: string; total: MetricTotal; hint?: string; tag?: string }) {
   const all = total.withData + total.withoutData;
   return (
-    <div className="rounded-xl border bg-card p-4">
-      <p className="text-sm text-muted-foreground">{label}</p>
+    <div className="rounded-xl border bg-card p-4 shadow-card">
+      <p className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm text-muted-foreground">
+        {label}
+        {tag && <span className="rounded-full bg-muted px-2 py-0.5 text-[0.6875rem] font-medium">{tag}</span>}
+      </p>
       <p className="mt-1 text-2xl font-semibold">
         <Metric value={fmtInt(total.value)} />
       </p>
@@ -76,6 +79,57 @@ export function SyncNotice({ sync, slug }: { sync: SyncState[]; slug: string }) 
             </Link>
           )}
         </Alert>
+      ))}
+    </div>
+  );
+}
+
+/** Métricas sem leitura bem-sucedida há mais de 6 h (a sincronização normal é a cada 3 h). Só usa datas reais do banco. */
+export function StaleNotice({ sync, tz }: { sync: SyncState[]; tz: string }) {
+  const last = sync.reduce<string | null>((acc, s) => (s.lastSuccessAt && (!acc || s.lastSuccessAt > acc) ? s.lastSuccessAt : acc), null);
+  if (!last) return null;
+  // eslint-disable-next-line react-hooks/purity -- componente de servidor: o "agora" é o momento da requisição
+  const hours = Math.floor((Date.now() - new Date(last).getTime()) / 3_600_000);
+  if (hours < 6) return null;
+  return (
+    <Alert variant="warning" data-testid="stale-notice">
+      <strong>Dados desatualizados.</strong> A última leitura bem-sucedida das métricas foi em {fmtDateTime(last, tz)} (há {hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} dias`}). Os números abaixo são dessa leitura; a sincronização normal é a cada 3 horas.
+    </Alert>
+  );
+}
+
+/** Como ler os números: zero, indisponível, acumulado e simulado não se confundem. */
+export function MetricLegend() {
+  const items = [
+    ["0", "a rede informou zero"],
+    ["Indisponível", "a rede não informou; não é zero"],
+    ["Acumulado", "total desde a publicação"],
+    ["No período", "ganho dentro das datas escolhidas"],
+    ["Simulado", "conta de teste; fica fora dos números"],
+  ] as const;
+  return (
+    <ul aria-label="Como ler os números" className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground" data-testid="metric-legend">
+      {items.map(([k, v]) => (
+        <li key={k} className="flex items-center gap-1.5">
+          <span className="rounded-md border bg-card px-1.5 py-0.5 font-medium text-foreground">{k}</span> {v}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Filtro por rede (links GET). Só aparece com conteúdos de mais de uma rede. */
+export function NetworkFilter({ base, current, networks, extra, labels }: { base: string; current: string; networks: string[]; extra: Record<string, string>; labels: Record<string, string> }) {
+  if (networks.length < 2) return null;
+  const href = (v: string) => `${base}?${new URLSearchParams({ ...extra, ...(v === "all" ? {} : { rede: v }) }).toString()}`;
+  return (
+    <div className="flex max-w-full flex-wrap rounded-md border p-0.5" role="group" aria-label="Rede">
+      {["all", ...networks].map((k) => (
+        <Button key={k} asChild size="sm" variant={k === current ? "secondary" : "ghost"} className="h-8">
+          <Link href={href(k)} aria-current={k === current}>
+            {k === "all" ? "Todas as redes" : (labels[k] ?? k)}
+          </Link>
+        </Button>
       ))}
     </div>
   );

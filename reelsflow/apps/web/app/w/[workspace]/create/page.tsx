@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import type { LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
-import { Clapperboard, Columns2, FolderOpen, Newspaper, Plus, Scissors } from "lucide-react";
+import { Clapperboard, Columns2, FolderOpen, Newspaper, Plus, Scissors, Search } from "lucide-react";
 import { CARD_FORMATS, can, isStaleStudioRender } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { CardRenderStatus } from "@/lib/database.types";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -37,20 +38,31 @@ const KIND: Record<Kind, { label: string; icon: LucideIcon; path: string; tile: 
   split: { label: "Tela dividida", icon: Columns2, path: "split", tile: "from-pink-500/25 to-orange-400/10", iconClass: "rotate-90" },
 };
 
-/** Filtros sobre a situação real de cada projeto (sem dados novos): todos, ainda não prontos, prontos. */
-const FILTERS = [
-  { key: "all", label: "Projetos recentes" },
-  { key: "draft", label: "Rascunhos" },
+/** Filtros da tabela "Meus projetos" (sobre a situação real de cada projeto; nada novo é calculado). */
+const STATUS_FILTERS = [
+  { key: "all", label: "Todas as situações" },
+  { key: "draft", label: "Rascunho ou em andamento" },
   { key: "ready", label: "Prontos" },
+  { key: "error", label: "Com erro" },
 ] as const;
-type Filter = (typeof FILTERS)[number]["key"];
+type StatusFilter = (typeof STATUS_FILTERS)[number]["key"];
+const SORTS = [
+  { key: "recent", label: "Editados recentemente" },
+  { key: "oldest", label: "Mais antigos" },
+  { key: "name", label: "Nome (A–Z)" },
+] as const;
+const PAGE = 20;
 
 type Project = { kind: Kind; id: string; title: string; meta: string; sub?: string; status: CardRenderStatus; stale: boolean; updatedAt: string };
 
-export default async function CreatePage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ e?: string; ok?: string; f?: string }> }) {
+export default async function CreatePage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ e?: string; ok?: string; f?: string; q?: string; tipo?: string; situacao?: string; ordem?: string; pagina?: string }> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
-  const filter: Filter = sp.f === "draft" || sp.f === "ready" ? sp.f : "all";
+  // `f` era o filtro antigo (links salvos continuam funcionando)
+  const situacao: StatusFilter = STATUS_FILTERS.some((f) => f.key === (sp.situacao ?? sp.f)) ? ((sp.situacao ?? sp.f) as StatusFilter) : "all";
+  const tipo: Kind | "all" = sp.tipo === "studio" || sp.tipo === "card" || sp.tipo === "split" ? sp.tipo : "all";
+  const ordem = SORTS.some((o) => o.key === sp.ordem) ? sp.ordem! : "recent";
+  const q = (sp.q ?? "").trim().slice(0, 80);
   const { workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
   const { data: cards } = await supabase
@@ -103,24 +115,33 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
       }),
     ),
   ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const counts: Record<Filter, number> = {
-    all: projects.length,
-    draft: projects.filter((p) => p.status !== "ready").length,
-    ready: projects.filter((p) => p.status === "ready").length,
+  const isError = (p: Project) => p.stale || p.status === "error";
+  const term = q.toLowerCase();
+  const filtered = projects
+    .filter((p) => tipo === "all" || p.kind === tipo)
+    .filter((p) => !term || p.title.toLowerCase().includes(term) || (p.sub ?? "").toLowerCase().includes(term))
+    .filter((p) => (situacao === "all" ? true : situacao === "ready" ? p.status === "ready" && !p.stale : situacao === "error" ? isError(p) : p.status !== "ready" && !isError(p)))
+    .sort((a, b) => (ordem === "name" ? a.title.localeCompare(b.title, "pt-BR") : ordem === "oldest" ? a.updatedAt.localeCompare(b.updatedAt) : 0));
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
+  const page = Math.min(pages, Math.max(1, Number.parseInt(sp.pagina ?? "1", 10) || 1));
+  const shown = filtered.slice((page - 1) * PAGE, page * PAGE);
+  const anyFilter = Boolean(q) || tipo !== "all" || situacao !== "all";
+  const pageHref = (n: number) => {
+    const u = new URLSearchParams({ ...(q ? { q } : {}), ...(tipo !== "all" ? { tipo } : {}), ...(situacao !== "all" ? { situacao } : {}), ...(ordem !== "recent" ? { ordem } : {}), pagina: String(n) });
+    return `/w/${slug}/create?${u.toString()}#meus-projetos`;
   };
-  const shown = filter === "all" ? projects : projects.filter((p) => (filter === "ready" ? p.status === "ready" : p.status !== "ready"));
 
-  const tools: { kind: Kind; title: string; text: string; cta: string; action: (fd: FormData) => Promise<void>; art: React.ReactNode }[] = [
+  const tools: { kind: Kind | "clips"; title: string; text: string; cta: string; action?: (fd: FormData) => Promise<void>; href?: string; art: React.ReactNode }[] = [
     {
       kind: "studio",
       title: "Editor de vídeo",
-      text: "Junte clipes da Biblioteca, corte, divida, ajuste volume e enquadramento e adicione música.",
+      text: "Junte clipes, corte, ajuste áudio e enquadramento, adicione música.",
       cta: "Novo vídeo",
       action: createStudioAction,
       art: (
         <div className="flex items-center gap-1.5" aria-hidden>
           {["from-violet-500 to-fuchsia-400", "from-teal-500 to-sky-400", "from-amber-400 to-rose-400"].map((g) => (
-            <span key={g} className={cn("h-[4.75rem] w-11 rounded-md bg-gradient-to-br shadow-md", g)} />
+            <span key={g} className={cn("h-16 w-9 rounded-md bg-gradient-to-br shadow-md", g)} />
           ))}
         </div>
       ),
@@ -128,11 +149,11 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
     {
       kind: "card",
       title: "Card Editorial",
-      text: "Manchete com sua foto, nome e @, em 4:5, 1:1 ou 9:16. Gera JPEG ou MP4.",
+      text: "Manchete com sua foto, nome e @. Gera JPEG ou MP4.",
       cta: "Novo Card Editorial",
       action: createCardAction,
       art: (
-        <span className="flex h-20 w-16 flex-col gap-1 rounded-md bg-white p-1.5 shadow-md" aria-hidden>
+        <span className="flex h-16 w-12 flex-col gap-1 rounded-md bg-white p-1.5 shadow-md" aria-hidden>
           <i className="h-1.5 w-3/4 rounded-sm bg-neutral-900" />
           <i className="h-1 w-11/12 rounded-sm bg-neutral-300" />
           <i className="flex-1 rounded-sm bg-gradient-to-br from-sky-400 to-indigo-500" />
@@ -142,12 +163,26 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
     {
       kind: "split",
       title: "Tela Dividida",
-      text: "Dois vídeos em um Reel vertical: proporção 50/50, 60/40 ou 40/60, com enquadramento e escolha do áudio.",
+      text: "Dois vídeos em um Reel vertical, com enquadramento e áudio.",
       cta: "Nova Tela Dividida",
       action: createSplitAction,
-      art: <span className="h-20 w-11 rounded-md bg-[linear-gradient(#0f766e_0_50%,#f97316_50%)] shadow-md" aria-hidden />,
+      art: <span className="h-16 w-9 rounded-md bg-[linear-gradient(#0f766e_0_50%,#f97316_50%)] shadow-md" aria-hidden />,
     },
   ];
+  tools.splice(1, 0, {
+    kind: "clips",
+    title: "Auto Clips",
+    text: "Cortes verticais com legendas a partir de um vídeo longo.",
+    cta: "Criar cortes",
+    href: `/w/${slug}/create/clips`,
+    art: (
+      <span className="flex items-end gap-1" aria-hidden>
+        {[10, 14, 8, 12].map((h, i) => (
+          <i key={i} className="w-3 rounded-sm bg-gradient-to-t from-emerald-500 to-teal-300 shadow-sm" style={{ height: `${h * 0.25}rem` }} />
+        ))}
+      </span>
+    ),
+  });
 
   return (
     <div className="grid max-w-list gap-6">
@@ -157,27 +192,33 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
       {sp.ok === "studio_deleted" && <Alert variant="success">Projeto excluído. Os vídeos de origem e as exportações continuam na Biblioteca.</Alert>}
       {sp.ok === "split_deleted" && <Alert variant="success">Projeto excluído. Os vídeos de origem e os vídeos finais continuam na Biblioteca.</Alert>}
 
-      <section aria-label="Ferramentas" className="grid gap-4 md:grid-cols-3">
+      <section aria-label="Ferramentas" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {tools.map((t) => {
-          const k = KIND[t.kind];
+          const k = t.kind === "clips" ? { icon: Scissors, tile: "from-emerald-500/20 to-teal-400/10", iconClass: undefined } : KIND[t.kind];
           return (
-            <div key={t.kind} className="flex flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-              <div className={cn("grid h-28 place-items-center bg-gradient-to-br", k.tile)}>{t.art}</div>
-              <div className="flex flex-1 flex-col gap-1.5 p-4">
-                <h2 className="flex items-center gap-2 font-semibold">
-                  <k.icon className={cn("size-4", k.iconClass)} aria-hidden /> {t.title}
+            <div key={t.kind} className="flex overflow-hidden rounded-xl border bg-card shadow-card xl:flex-col" data-testid={`tool-${t.kind}`}>
+              <div className={cn("grid w-24 shrink-0 place-items-center bg-gradient-to-br xl:h-24 xl:w-auto", k.tile)}>{t.art}</div>
+              <div className="flex min-w-0 flex-1 flex-col gap-1 p-3.5">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <k.icon className={cn("size-4 text-primary", k.iconClass)} aria-hidden /> {t.title}
                 </h2>
-                <p className="text-sm text-muted-foreground">{t.text}</p>
+                <p className="text-xs text-muted-foreground">{t.text}</p>
                 <div className="mt-auto pt-2">
-                  {canEdit ? (
+                  {!canEdit ? (
+                    <p className="text-xs text-muted-foreground">Somente editores podem criar projetos.</p>
+                  ) : t.href ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={t.href}>
+                        <Plus /> {t.cta}
+                      </Link>
+                    </Button>
+                  ) : (
                     <form action={t.action}>
                       <input type="hidden" name="slug" value={slug} />
-                      <Button type="submit" size="sm">
+                      <Button type="submit" size="sm" variant="outline">
                         <Plus /> {t.cta}
                       </Button>
                     </form>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">Somente editores podem criar projetos.</p>
                   )}
                 </div>
               </div>
@@ -186,81 +227,109 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
         })}
       </section>
 
-      <section aria-label="Auto Clips" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-xs">
-        <Scissors className="size-5 text-primary" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <h2 className="font-semibold">Auto Clips</h2>
-          <p className="text-sm text-muted-foreground">Transforme um vídeo longo em cortes verticais com legendas, a partir da fala.</p>
-        </div>
-        {canEdit ? (
-          <Button asChild size="sm">
-            <Link href={`/w/${slug}/create/clips`}>Criar cortes</Link>
-          </Button>
-        ) : (
-          <p className="text-sm text-muted-foreground">Somente editores podem criar cortes.</p>
-        )}
-      </section>
-
-      <section aria-labelledby="studio-projetos" className="grid gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h2 id="studio-projetos" className="text-base font-semibold">
-            Seus projetos
+      <section id="meus-projetos" aria-labelledby="studio-projetos" className="grid gap-3 rounded-2xl border bg-card p-4 shadow-card sm:p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="studio-projetos" className="text-card-title">
+            Meus projetos
           </h2>
-          <nav aria-label="Filtrar projetos" className="flex flex-wrap gap-1 rounded-lg border bg-card p-1">
-            {FILTERS.map((f) => (
-              <Link
-                key={f.key}
-                href={f.key === "all" ? `/w/${slug}/create` : `/w/${slug}/create?f=${f.key}`}
-                aria-current={filter === f.key ? "page" : undefined}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  filter === f.key && "bg-secondary text-foreground",
-                )}
-              >
-                {f.label}
-                <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{counts[f.key]}</span>
-              </Link>
-            ))}
-          </nav>
+          <p className="text-xs text-muted-foreground" data-testid="projects-count">
+            {filtered.length === projects.length ? `${projects.length} ${projects.length === 1 ? "projeto" : "projetos"}` : `${filtered.length} de ${projects.length} projetos`}
+          </p>
         </div>
+        <form method="get" action={`/w/${slug}/create#meus-projetos`} className="flex flex-wrap items-center gap-2" aria-label="Filtrar projetos">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-48">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input type="search" name="q" defaultValue={q} placeholder="Buscar projeto" aria-label="Buscar projeto pelo nome" className="pl-9" data-testid="projects-search" />
+          </div>
+          <select name="tipo" defaultValue={tipo} aria-label="Tipo" className="h-9 rounded-md border border-input bg-background px-2 text-sm" data-testid="projects-type">
+            <option value="all">Todos os tipos</option>
+            <option value="studio">Vídeo</option>
+            <option value="card">Card Editorial</option>
+            <option value="split">Tela dividida</option>
+          </select>
+          <select name="situacao" defaultValue={situacao} aria-label="Situação" className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+            {STATUS_FILTERS.map((f) => (
+              <option key={f.key} value={f.key}>{f.label}</option>
+            ))}
+          </select>
+          <select name="ordem" defaultValue={ordem} aria-label="Ordenar" className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+            {SORTS.map((o) => (
+              <option key={o.key} value={o.key}>{o.label}</option>
+            ))}
+          </select>
+          <Button type="submit" size="sm" variant="secondary">Filtrar</Button>
+          {anyFilter && (
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/w/${slug}/create#meus-projetos`}>Limpar filtros</Link>
+            </Button>
+          )}
+        </form>
 
         {shown.length === 0 ? (
           <EmptyState
             compact
             icon={FolderOpen}
-            title={filter === "all" ? "Nenhum projeto ainda" : filter === "ready" ? "Nenhum projeto pronto" : "Nenhum rascunho"}
-            description={filter === "all" ? "Comece por uma das ferramentas acima. Os projetos ficam salvos aqui." : "Veja todos os projetos em Projetos recentes."}
+            title={projects.length === 0 ? "Nenhum projeto ainda" : "Nenhum projeto encontrado"}
+            description={projects.length === 0 ? "Comece por uma das ferramentas acima. Os projetos ficam salvos aqui." : "Ajuste a busca ou limpe os filtros."}
           />
         ) : (
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
-            {shown.map((p) => {
-              const k = KIND[p.kind];
-              return (
-                <li key={`${p.kind}-${p.id}`}>
-                  <Link
-                    href={`/w/${slug}/create/${k.path}/${p.id}`}
-                    className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card shadow-xs transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <div className={cn("relative grid aspect-[5/3] place-items-center bg-gradient-to-br", k.tile)}>
-                      <k.icon className={cn("size-7 text-foreground/60", k.iconClass)} aria-hidden />
-                      <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-card/90 px-1.5 py-0.5 text-[0.6875rem] font-semibold">
-                        <k.icon className={cn("size-3", k.iconClass)} aria-hidden /> {k.label}
-                      </span>
-                    </div>
-                    <div className="grid gap-1 p-2.5">
-                      <p className="truncate text-sm font-medium group-hover:underline">{p.title}</p>
-                      {p.sub && <p className="truncate text-xs text-muted-foreground">{p.sub}</p>}
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-                        <span className="truncate">{p.meta}</span>
+          <div className="-mx-4 overflow-x-auto sm:mx-0">
+            <table className="w-full text-sm" data-testid="projects-table">
+              <thead>
+                <tr className="border-b text-left text-xs text-muted-foreground">
+                  <th scope="col" className="w-full py-2 pl-4 pr-3 font-medium sm:pl-0 md:w-1/2">Nome</th>
+                  <th scope="col" className="hidden px-3 py-2 font-medium md:table-cell">Tipo</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Situação</th>
+                  <th scope="col" className="hidden px-3 py-2 font-medium lg:table-cell">Editado</th>
+                  <th scope="col" className="py-2 pl-3 pr-4 text-right font-medium sm:pr-0"><span className="sr-only">Ação</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {shown.map((p) => {
+                  const k = KIND[p.kind];
+                  const href = `/w/${slug}/create/${k.path}/${p.id}`;
+                  return (
+                    <tr key={`${p.kind}-${p.id}`} className="hover:bg-accent/40">
+                      <td className="max-w-0 py-2.5 pl-4 pr-3 sm:pl-0">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br", k.tile)} aria-hidden>
+                            <k.icon className={cn("size-4 text-foreground/70", k.iconClass)} />
+                          </span>
+                          <span className="grid min-w-0">
+                            <Link href={href} className="truncate font-medium hover:underline">{p.title}</Link>
+                            <span className="truncate text-xs text-muted-foreground">
+                              <span className="md:hidden">{k.label} · </span>
+                              {p.sub ? `${p.sub} · ` : ""}
+                              {p.meta}
+                            </span>
+                          </span>
+                        </div>
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-2.5 text-muted-foreground md:table-cell">{k.label}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
                         {p.stale ? <Badge variant="outline">Exportação interrompida</Badge> : <Badge variant={STATUS[p.status].variant}>{STATUS[p.status].label}</Badge>}
-                      </div>
-                      <span className="text-[0.6875rem] text-tech text-muted-foreground">Editado {fmt.format(new Date(p.updatedAt))}</span>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground lg:table-cell">{fmt.format(new Date(p.updatedAt))}</td>
+                      <td className="py-2.5 pl-3 pr-4 text-right sm:pr-0">
+                        <Button asChild size="sm" variant="ghost" className="text-primary-on-tint">
+                          <Link href={href} aria-label={`Abrir ${p.title}`}>Abrir</Link>
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {pages > 1 && (
+          <nav aria-label="Páginas de projetos" className="flex items-center justify-between gap-2 border-t pt-3 text-sm">
+            <span className="text-muted-foreground">Página {page} de {pages}</span>
+            <span className="flex gap-2">
+              {page > 1 ? <Button asChild size="sm" variant="outline"><Link href={pageHref(page - 1)}>Anteriores</Link></Button> : null}
+              {page < pages ? <Button asChild size="sm" variant="outline"><Link href={pageHref(page + 1)}>Próximos</Link></Button> : null}
+            </span>
+          </nav>
         )}
       </section>
     </div>
