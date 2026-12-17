@@ -103,7 +103,7 @@ const pixel = (f, t) => {
   await p.getByText("Entrada", { exact: true }).waitFor();
   await p.locator("label", { hasText: "Entrada" }).locator('input[type="range"]').fill("2");
   await p.locator("label", { hasText: "Volume" }).first().locator('input[type="range"]').fill("1");
-  await p.getByText("Alterações salvas", { exact: true }).waitFor({ timeout: 15_000 });
+  await p.getByRole("status").filter({ hasText: /^Salvo$/ }).waitFor({ timeout: 15_000 });
   await p.waitForTimeout(400);
   await p.screenshot({ path: path.join(OUT, "03-editor-1440.png") });
 

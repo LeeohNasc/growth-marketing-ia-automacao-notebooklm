@@ -35,12 +35,7 @@ export default async function AutoClipsPage({ params, searchParams }: { params: 
     thumbUrl: m.thumbnail_path ? (thumbs.get(m.thumbnail_path) ?? null) : null,
   }));
   return (
-    <StudioShell
-      backHref={`/w/${slug}/create`}
-      backLabel="Voltar para Studio"
-      tool="Auto Clips"
-      description="Transforme um vídeo longo em cortes verticais: escolha os trechos sugeridos, ajuste e gere MP4 de verdade na Biblioteca. Nada é publicado automaticamente."
-    >
+    <StudioShell backHref={`/w/${slug}/create`} backLabel="Voltar para Studio" tool="Auto Clips" fill bare>
       <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} aiAvailable={process.env.CLIPS_AI_ENABLED === "1" && can(role, "editContent")} initialMediaId={typeof initialMediaId === "string" ? initialMediaId : undefined} maxBytes={await maxUploadBytes(workspace.id)} />
     </StudioShell>
   );

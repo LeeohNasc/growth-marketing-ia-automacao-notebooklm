@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Download, FileUp, FolderOpen, Link2, Loader2, Play, Scissors, Search, Send, Upload, Wand2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, AudioLines, Check, Download, FileText, FileUp, Link2, Loader2, Play, Scissors, Search, Send, Upload, X } from "lucide-react";
+import { EditorHeader, ResizeHandle, usePanelSize } from "@/components/editor/workspace";
 import {
   CAPTION_PRESET_IDS,
   classifyImportUrl,
@@ -43,28 +44,10 @@ import { Uploader } from "../../upload/uploader";
 export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null };
 type SourceMode = "library" | "youtube" | "link";
 
-const WIDE = "(min-width: 1024px)";
-const subscribeWide = (cb: () => void) => {
-  const mq = window.matchMedia(WIDE);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-};
-/** true no layout de duas colunas (lg); no servidor assume desktop. */
-const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
-
-/** Ícone minimalista do YouTube (o lucide não traz marcas). */
-function YouTubeIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" className={className} aria-hidden>
-      <rect x="2.5" y="5" width="19" height="14" rx="4" />
-      <path d="m10 9.2 5 2.8-5 2.8z" fill="currentColor" />
-    </svg>
-  );
-}
-const SOURCES: { id: SourceMode; label: string; Icon: (p: { className?: string }) => React.ReactNode }[] = [
-  { id: "library", label: "Biblioteca ou upload", Icon: FolderOpen },
-  { id: "link", label: "Drive, Dropbox ou URL", Icon: Link2 },
-  { id: "youtube", label: "YouTube (referência)", Icon: YouTubeIcon },
+const SOURCES: { id: SourceMode; label: string }[] = [
+  { id: "library", label: "Biblioteca" },
+  { id: "link", label: "Outro link" },
+  { id: "youtube", label: "YouTube (referência)" },
 ];
 const ORIGIN_LABEL: Record<string, string> = { library: "Biblioteca", gdrive: "Importado do Google Drive", dropbox: "Importado do Dropbox", direct: "Importado por link direto" };
 const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -83,7 +66,6 @@ const MAX_BATCH = 10;
 export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
-  const isWide = useWide();
   // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
   const [sourceMode, setSourceMode] = useState<SourceMode>("library");
   const [origin, setOrigin] = useState<string>("library");
@@ -123,6 +105,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const videoEl = useRef<HTMLVideoElement>(null);
   const stopAt = useRef<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Workspace: larguras dos painéis laterais (lembradas no navegador).
+  const [leftW, setLeftW, leftLimits] = usePanelSize("zellon:clips:left-width", { min: 260, max: 420, initial: 320 });
+  const [rightW, setRightW, rightLimits] = usePanelSize("zellon:clips:right-width", { min: 280, max: 460, initial: 340 });
 
   // trocou de vídeo: zera transcrição e cortes (pertencem ao vídeo anterior)
   const pickVideo = (id: string, from = "library") => {
@@ -169,6 +154,19 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setImported(id);
   };
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Prévia do vídeo selecionado: endereço assinado já usado pelo app (só metadados até a pessoa dar play).
+  // Ao pré-visualizar um corte, o arquivo baixado (blob) assume a prévia, como antes.
+  useEffect(() => {
+    if (!sourceReady || !mediaId) return;
+    const e = epoch.current;
+    void getPlaybackUrlAction(slug, mediaId)
+      .then((url) => {
+        const v = videoEl.current;
+        if (url && v && e === epoch.current && !blobRef.current && !v.getAttribute("src")) v.src = url;
+      })
+      .catch(() => undefined);
+  }, [mediaId, sourceReady, slug]);
 
   // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
   useEffect(() => {
@@ -430,104 +428,112 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setRunning(false);
   }
 
-  // vídeo selecionado / instruções de importação: no celular logo após a etapa 1 (antes das etapas bloqueadas); no desktop na coluna da direita
-  const statusCard = (
-video ? (
-          <div className="flex items-center gap-3 rounded-xl border border-primary/40 bg-card p-3" data-testid="clips-selected" data-media-id={video.id}>
-            <span className="grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded bg-muted">
-              {video.thumbUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={video.thumbUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <Play className="size-4 text-muted-foreground" aria-hidden />
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-muted-foreground">Vídeo que será processado</p>
-              <p className="truncate text-sm font-medium" data-testid="clips-selected-name">{video.name}</p>
-              <p className="text-[11px] text-muted-foreground">{[ORIGIN_LABEL[origin] ?? "Biblioteca", video.durationS ? fmt(video.durationS) : null, sourceReady ? null : "analisando…"].filter(Boolean).join(" · ")}</p>
-            </div>
-          </div>
-        ) : sourceMode === "youtube" && linkKind === "youtube" ? (
-          <div className="grid gap-3 rounded-xl border bg-card p-4 text-sm" data-testid="clips-youtube-waiting">
-            <p className="font-semibold">Vídeo do YouTube identificado (somente referência)</p>
-            <p className="text-xs text-muted-foreground">O Zellon AI não baixa vídeos do YouTube. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
-            <ol className="grid list-decimal gap-1 pl-5 text-xs text-muted-foreground">
-              <li>No YouTube Studio, abra <span className="text-foreground">Conteúdo</span>, clique em <span className="text-foreground">⋮</span> no vídeo e escolha <span className="text-foreground">Baixar</span>.</li>
-              <li>Envie o arquivo para a Biblioteca ou coloque no Google Drive/Dropbox e cole o link em “Drive, Dropbox ou URL”.</li>
-            </ol>
-            <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm" variant="outline">
-                <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">Abrir YouTube Studio</a>
-              </Button>
-              {canEdit && (
-                <Button type="button" size="sm" onClick={() => { chooseSource("library"); setUploadOpen(true); }} data-testid="clips-youtube-upload">
-                  <Upload aria-hidden /> Enviar arquivo original
-                </Button>
-              )}
-              <Button type="button" size="sm" variant="outline" onClick={() => chooseSource("link")}>
-                <Link2 aria-hidden /> Usar link do Drive ou Dropbox
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground" data-testid="clips-source-empty">
-            {sourceMode === "library" ? "Escolha um vídeo da Biblioteca para começar." : sourceMode === "youtube" ? "Cole o link do YouTube para identificar o vídeo e ver a prévia oficial (sem download)." : "Cole o link do Drive, Dropbox ou de um MP4/MOV e importe. O vídeo importado será o único selecionado."}
-          </div>
-        )
-  );
+  // Centro do palco quando não há vídeo selecionado: instruções do YouTube (só referência) ou estado vazio.
+  const emptyStage =
+    sourceMode === "youtube" && linkKind === "youtube" ? (
+      <div className="grid max-w-lg gap-3 rounded-xl border bg-card p-4 text-sm" data-testid="clips-youtube-waiting">
+        <p className="font-semibold">Vídeo do YouTube identificado (somente referência)</p>
+        <p className="text-xs text-muted-foreground">O Zellon AI não baixa vídeos do YouTube. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
+        <ol className="grid list-decimal gap-1 pl-5 text-xs text-muted-foreground">
+          <li>No YouTube Studio, abra <span className="text-foreground">Conteúdo</span>, clique em <span className="text-foreground">⋮</span> no vídeo e escolha <span className="text-foreground">Baixar</span>.</li>
+          <li>Envie o arquivo para a Biblioteca ou coloque no Google Drive/Dropbox e cole o link em “Outro link”.</li>
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">Abrir YouTube Studio</a>
+          </Button>
+          {canEdit && (
+            <Button type="button" size="sm" onClick={() => { chooseSource("library"); setUploadOpen(true); }} data-testid="clips-youtube-upload">
+              <Upload aria-hidden /> Enviar arquivo original
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="outline" onClick={() => chooseSource("link")}>
+            <Link2 aria-hidden /> Usar link do Drive ou Dropbox
+          </Button>
+        </div>
+      </div>
+    ) : (
+      <div className="grid max-w-sm justify-items-center gap-2 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground" data-testid="clips-source-empty">
+        <Play className="size-6" aria-hidden />
+        {sourceMode === "library" ? "Escolha um vídeo da Biblioteca para começar." : sourceMode === "youtube" ? "Cole o link do YouTube para identificar o vídeo e ver a prévia oficial (sem download)." : "Cole o link do Drive, Dropbox ou de um MP4/MOV e importe. O vídeo importado será o único selecionado."}
+      </div>
+    );
 
-  // Indicador de etapas (só navegação/progresso; as regras de cada etapa continuam nos blocos abaixo).
+  // Indicador de etapas: cada etapa só abre quando a anterior permite (regras inalteradas nos blocos abaixo).
   const clipSteps = [
     { label: "Vídeo", done: Boolean(sourceReady), enabled: true, id: "clips-s1" },
-    { label: "Transcrição", done: Boolean(segments), enabled: true, id: "clips-s2" },
-    { label: "Momentos", done: items.length > 0, enabled: true, id: "clips-s3" },
+    { label: "Transcrição", done: Boolean(segments), enabled: Boolean(sourceReady), id: "clips-s2" },
+    { label: "Momentos", done: items.length > 0, enabled: Boolean(sourceReady && segments), id: "clips-s3" },
     { label: "Gerar cortes", done: Object.values(jobs).some((j) => j.phase === "done"), enabled: items.length > 0, id: "clips-s4" },
   ];
   const currentStep = Math.max(0, clipSteps.findIndex((x) => !x.done));
-  return (
-    <div className="grid gap-3 md:h-full md:min-h-0 md:grid-rows-[auto_minmax(0,1fr)]">
-    <div className="rounded-xl border bg-card px-3 py-2.5 shadow-card">
-      <Stepper
-        label="Etapas do Auto Clips"
-        current={clipSteps.every((x) => x.done) ? clipSteps.length - 1 : currentStep}
-        steps={clipSteps}
-        onSelect={(i) => document.getElementById(clipSteps[i]!.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-      />
-    </div>
-    <div className="grid gap-4 md:h-full md:min-h-0 md:overflow-y-auto lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" data-testid="auto-clips">
-      <section className="grid content-start gap-3 rounded-xl border bg-card p-3 lg:overflow-y-auto" aria-label="Vídeo e transcrição">
-        <h2 id="clips-s1" className="scroll-mt-3 text-sm font-semibold">1. Selecionar ou importar vídeo</h2>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Origem do vídeo" data-testid="clips-source-picker">
-          {SOURCES.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={sourceMode === id}
-              disabled={Boolean(busy) || running}
-              onClick={() => chooseSource(id)}
-              data-testid={`clips-source-${id}`}
-              className={cn(
-                "flex flex-col items-center gap-1.5 rounded-lg border px-2 py-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
-                sourceMode === id ? "border-primary bg-primary/10 text-foreground" : "bg-muted/30 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-              )}
-            >
-              <Icon className={cn("size-5", sourceMode === id && "text-primary")} />
-              {label}
-            </button>
-          ))}
-        </div>
+  const goToStep = (i: number) => {
+    const el = document.getElementById(clipSteps[i]!.id);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // foco na primeira ação habilitada da etapa (teclado e leitores de tela acompanham a navegação)
+    el?.parentElement?.querySelector<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled)")?.focus({ preventScroll: true });
+  };
+  const nextStep = clipSteps.findIndex((x, i) => i > 0 && !x.done);
+  const canContinue = nextStep > 0 && clipSteps[nextStep]!.enabled;
+  const mb = Math.round(maxBytes / (1024 * 1024));
+  const segBtn = (on: boolean) =>
+    cn(
+      "flex min-h-9 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-center text-xs font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+      on ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+    );
 
-        {sourceMode === "library" && (
-          <div className="grid gap-2" data-testid="clips-library">
-            {videos.length > 0 ? (
-              <>
+  return (
+    <div className="flex flex-col md:h-full md:min-h-0">
+      <EditorHeader
+        backHref={`/w/${slug}/create`}
+        tool="Auto Clips"
+        icon={<Scissors />}
+        status={video ? <span className="hidden min-w-0 truncate text-sm text-muted-foreground lg:inline" aria-hidden>· {video.name}</span> : null}
+      />
+      <div className="shrink-0 border-b px-3 py-2 md:px-6">
+        <div className="mx-auto max-w-3xl">
+          <Stepper label="Etapas do Auto Clips" current={clipSteps.every((x) => x.done) ? clipSteps.length - 1 : currentStep} steps={clipSteps} onSelect={goToStep} />
+        </div>
+      </div>
+
+      <div
+        className="grid gap-0 md:min-h-0 md:flex-1 md:overflow-y-auto lg:grid-cols-[min(var(--left-w),30%)_minmax(0,1fr)_min(var(--right-w),34%)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden"
+        style={{ "--left-w": `${leftW}px`, "--right-w": `${rightW}px` } as React.CSSProperties}
+        data-testid="auto-clips"
+      >
+        {/* Origem do vídeo (etapa 1) */}
+        <section className="relative grid min-h-0 content-start gap-3 border-b p-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-4 scrollbar-rf" aria-label="Origem do vídeo">
+          <ResizeHandle label="Largura do painel de origem" value={leftW} {...leftLimits} onChange={setLeftW} className="absolute -right-1.5 top-0 hidden h-full lg:block" />
+          <h2 id="clips-s1" className="scroll-mt-3 text-sm font-semibold">Origem do vídeo</h2>
+          <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/40 p-1" role="radiogroup" aria-label="Origem do vídeo" data-testid="clips-source-picker">
+            {SOURCES.map(({ id, label }) => (
+              <button key={id} type="button" role="radio" aria-checked={sourceMode === id} disabled={Boolean(busy) || running} onClick={() => chooseSource(id)} data-testid={`clips-source-${id}`} className={segBtn(sourceMode === id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {sourceMode === "library" && (
+            <div className="grid gap-2" data-testid="clips-library">
+              {videos.length > 0 && (
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar na Biblioteca" aria-label="Buscar vídeo na Biblioteca" className="pl-8" />
+                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar vídeos…" aria-label="Buscar vídeo na Biblioteca" className="pl-8" />
                 </div>
-                <ul className="grid max-h-72 gap-1 overflow-y-auto pr-0.5" aria-label="Vídeos da Biblioteca">
+              )}
+              {canEdit && (
+                <details className="group rounded-lg border" open={uploadOpen} onToggle={(e) => setUploadOpen(e.currentTarget.open)}>
+                  <summary className="flex h-9 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                    <Upload className="size-4" aria-hidden /> Enviar novo arquivo
+                  </summary>
+                  <div className="border-t p-2">
+                    <Uploader workspaceId={workspaceId} slug={slug} maxBytes={maxBytes} embedded />
+                  </div>
+                </details>
+              )}
+              <p className="text-center text-[11px] text-muted-foreground">MP4 ou MOV até {mb} MB.</p>
+              {videos.length > 0 ? (
+                <ul className="grid gap-1 max-lg:max-h-64 max-lg:overflow-y-auto" aria-label="Vídeos da Biblioteca">
                   {libraryList.map((v) => {
                     const ready = v.status === "ready";
                     const on = v.id === mediaId;
@@ -538,9 +544,9 @@ video ? (
                           onClick={() => !on && pickVideo(v.id)}
                           disabled={!ready || Boolean(busy) || running}
                           aria-pressed={on}
-                          className={cn("flex w-full items-center gap-2 rounded-lg border p-1.5 text-left transition-colors disabled:cursor-not-allowed", on ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted/60", !ready && "opacity-60")}
+                          className={cn("flex w-full items-center gap-2.5 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed", on ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted/60", !ready && "opacity-60")}
                         >
-                          <span className="relative grid h-10 w-16 shrink-0 place-items-center overflow-hidden rounded bg-muted">
+                          <span className="relative grid h-11 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded bg-muted">
                             {v.thumbUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={v.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
@@ -549,7 +555,7 @@ video ? (
                             )}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium">{v.name}</span>
+                            <span className="block truncate text-sm font-medium">{v.name}</span>
                             <span className="block text-[11px] text-muted-foreground">{ready ? (v.durationS ? fmt(v.durationS) : "duração indisponível") : "Analisando…"}</span>
                           </span>
                           {on && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
@@ -559,274 +565,298 @@ video ? (
                   })}
                   {!libraryList.length && <li className="p-2 text-xs text-muted-foreground">Nenhum vídeo com esse nome.</li>}
                 </ul>
-              </>
-            ) : (
-              <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground" data-testid="clips-library-empty">Sua Biblioteca ainda não tem vídeos. Envie um arquivo abaixo ou importe por link.</p>
-            )}
-            {canEdit && (
-              <details className="rounded-lg border px-2 py-1.5" open={uploadOpen} onToggle={(e) => setUploadOpen(e.currentTarget.open)}>
-                <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium"><Upload className="size-3.5" aria-hidden /> Enviar novo arquivo</summary>
-                <div className="pt-2">
-                  <Uploader workspaceId={workspaceId} slug={slug} maxBytes={maxBytes} embedded />
-                </div>
-              </details>
-            )}
-          </div>
-        )}
-
-        {sourceMode !== "library" && (
-          <div className="grid gap-2" data-testid={`clips-${sourceMode}-panel`}>
-            <SmartImport key={sourceMode} slug={slug} workspaceId={workspaceId} canEdit={canEdit} maxBytes={maxBytes} sourceFilter={sourceMode === "youtube" ? "youtube" : "file"} disabled={Boolean(busy) || running} onUrlChange={linkChanged} onImported={linkImported} />
-            {sourceMode === "link" && canEdit && (
-              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <input type="checkbox" checked={autoRun} disabled={Boolean(busy) || running} onChange={(e) => setAutoRun(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
-                Ao terminar, transcrever e sugerir cortes automaticamente (usa a cota de transcrição)
-              </label>
-            )}
-            {imported && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Analisando o vídeo importado…</p>}
-            {video && <p className="flex items-center gap-1.5 text-xs font-medium text-success" data-testid="clips-link-selected"><Check className="size-3.5" aria-hidden /> Selecionado: {video.name}</p>}
-          </div>
-        )}
-        {!isWide && statusCard}
-        {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
-
-        <fieldset disabled={!sourceReady} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", !sourceReady && "opacity-50")} data-testid="clips-step-transcribe">
-        <h2 id="clips-s2" className="scroll-mt-3 pt-1 text-sm font-semibold">2. Transcrever</h2>
-        <label className="grid gap-1 text-[11px] text-muted-foreground">
-          Idioma falado
-          <NativeSelect value={lang} onChange={(e) => setLang(TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt")} disabled={running}>
-            {TRANSCRIBE_LANGUAGES.map((l) => (
-              <option key={l} value={l}>
-                {LANG_LABEL[l]}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
-            <Wand2 aria-hidden /> Transcrever
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => void loadSaved()} disabled={!sourceReady || Boolean(busy) || running}>
-            Usar salva
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>
-            <FileUp aria-hidden /> Importar SRT/VTT
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
-            className="hidden"
-            data-testid="clips-srt-input"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void importSrt(f);
-            }}
-          />
-        </div>
-        {segSource && segments && (
-          <p className="text-xs text-success" data-testid="clips-transcript-ok">
-            Pronto: {segSource}, {segments.length} trechos.
-          </p>
-        )}
-
-        </fieldset>
-
-        <fieldset disabled={!sourceReady || !segments} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", (!sourceReady || !segments) && "opacity-50")} data-testid="clips-step-find">
-        <h2 id="clips-s3" className="scroll-mt-3 pt-1 text-sm font-semibold">3. Encontrar os melhores momentos</h2>
-        <label className="grid gap-1 text-[11px] text-muted-foreground">
-          Duração aproximada
-          <NativeSelect value={String(target)} onChange={(e) => setTarget((CLIP_TARGETS.find((x) => String(x) === e.target.value) ?? 30) as ClipTarget)} disabled={running}>
-            {CLIP_TARGETS.map((x) => (
-              <option key={x} value={x}>
-                {x} s
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        <Button type="button" onClick={() => void findCuts()} disabled={!sourceReady || !segments || Boolean(busy) || running} data-testid="clips-find">
-          <Scissors aria-hidden /> Encontrar cortes
-        </Button>
-        {aiAvailable ? (
-          <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy)} data-testid="clips-use-ai" />
-            Analisar com IA (usa a cota de IA do workspace)
-          </label>
-        ) : null}
-        <p className="text-[11px] text-muted-foreground">
-          {aiAvailable
-            ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
-            : "A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA está desligada neste ambiente."}
-        </p>
-        {aiNote && <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-note">{aiNote}</p>}
-        </fieldset>
-        {busy && (
-          <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden /> {busy}
-            {(analyzing || transcribing) && (
-              <Button type="button" size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid={transcribing ? "clips-transcribe-cancel" : "clips-ai-cancel"}>
-                Cancelar
-              </Button>
-            )}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
-      </section>
-
-      <section className="grid content-start gap-3 lg:overflow-y-auto lg:pr-1" aria-label="Cortes sugeridos">
-        <video ref={videoEl} className={cn("max-h-64 w-full rounded-lg bg-black", !items.length && "hidden")} controls playsInline onTimeUpdate={(e) => {
-          if (stopAt.current !== null && e.currentTarget.currentTime >= stopAt.current) {
-            e.currentTarget.pause();
-            stopAt.current = null;
-          }
-        }} />
-        {items.length > 0 && <p className="text-[11px] text-muted-foreground">{CLIP_SCORE_DISCLAIMER}</p>}
-        {isWide && statusCard}
-        <ul className="grid gap-2" data-testid="clips-list">
-          {items.map((x) => {
-            const j = jobs[x.c.id];
-            return (
-              <li key={x.c.id} className={cn("grid gap-2 rounded-xl border bg-card p-3", x.approved && "border-primary")}>
-                <div className="flex flex-wrap items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <input
-                      type="text"
-                      value={x.c.title}
-                      maxLength={80}
-                      disabled={running}
-                      aria-label="Título do corte"
-                      data-testid="clip-title"
-                      onChange={(e) => update(x.c.id, (y) => ({ ...y, c: { ...y.c, title: e.target.value } }))}
-                      onBlur={(e) => !e.target.value.trim() && update(x.c.id, (y) => ({ ...y, c: { ...y.c, title: `Corte ${fmt(y.c.startS)}` } }))}
-                      className="w-full truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-medium hover:border-border focus:border-border"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · {editorialLabel(x.c.score)} (nota {x.c.score}/100) · {x.c.source === "ai" ? "IA" : "automático"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{x.c.reason}</p>
-                  </div>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => void preview(x.c)} aria-label="Ver trecho">
-                    <Play aria-hidden />
-                  </Button>
-                  <Button type="button" size="sm" variant={x.approved ? "default" : "outline"} onClick={() => update(x.c.id, (y) => ({ ...y, approved: !y.approved }))} disabled={running} aria-pressed={x.approved}>
-                    <Check aria-hidden /> {x.approved ? "Aprovado" : "Aprovar"}
-                  </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setItems((xs) => xs.filter((y) => y.c.id !== x.c.id))} disabled={running} aria-label="Descartar">
-                    <X aria-hidden />
-                  </Button>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                  <label className="flex items-center gap-1">
-                    Início (s)
-                    <input type="number" step={0.5} defaultValue={x.c.startS} key={`s${x.c.startS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { startS: Number(e.target.value) })} />
-                  </label>
-                  <label className="flex items-center gap-1">
-                    Fim (s)
-                    <input type="number" step={0.5} defaultValue={x.c.endS} key={`e${x.c.endS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { endS: Number(e.target.value) })} />
-                  </label>
-                  <label className="flex items-center gap-1">
-                    Enquadramento
-                    <input type="range" min={-1} max={1} step={0.05} value={x.offsetX} disabled={running} onChange={(e) => update(x.c.id, (y) => ({ ...y, offsetX: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Posição horizontal do enquadramento" />
-                    <span className="tabular-nums">{x.offsetX === 0 ? "centro" : x.offsetX < 0 ? "esq." : "dir."}</span>
-                  </label>
-                </div>
-                {j && (
-                  <div className="grid gap-1 text-xs" aria-live="polite">
-                    {(j.phase === "rendering" || j.phase === "uploading") && (
-                      <div className="h-1.5 overflow-hidden rounded bg-muted">
-                        <div className="h-full bg-primary" style={{ width: `${Math.round(j.progress * 100)}%` }} />
-                      </div>
-                    )}
-                    <span className={cn(j.phase === "error" ? "text-destructive" : "text-muted-foreground")}>
-                      {j.phase === "queued" ? "Na fila" : j.phase === "rendering" ? `Gerando… ${Math.round(j.progress * 100)}%` : j.phase === "uploading" ? "Enviando para a Biblioteca…" : j.phase === "done" ? "Pronto na Biblioteca" : j.phase === "canceled" ? "Cancelado" : j.message}
-                    </span>
-                    {j.phase === "done" && (
-                      <div className="flex flex-wrap gap-2">
-                        {j.url && (
-                          <Button asChild size="sm" variant="outline">
-                            <a href={j.url} download={`${x.c.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "corte"}.mp4`}>
-                              <Download aria-hidden /> Baixar
-                            </a>
-                          </Button>
-                        )}
-                        {j.projectId && (
-                          <Button asChild size="sm" variant="outline">
-                            <Link href={`/w/${slug}/create/studio/${j.projectId}`}>Editar no Studio</Link>
-                          </Button>
-                        )}
-                        {j.mediaId && (
-                          <Button asChild size="sm">
-                            <Link href={`/w/${slug}/create/quick?media=${j.mediaId}`}>
-                              <Send aria-hidden /> Enviar ao Composer
-                            </Link>
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-
-        {items.length > 0 && (
-          <div className="grid gap-2 rounded-xl border bg-card p-3">
-            <h2 id="clips-s4" className="scroll-mt-3 text-sm font-semibold">4. Gerar os cortes (MP4 9:16)</h2>
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={withCaptions} onChange={(e) => setWithCaptions(e.target.checked)} disabled={running} /> Legendas no vídeo
-              </label>
-              <label className="flex items-center gap-1.5">
-                Estilo
-                <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as CaptionPreset)} disabled={running || !withCaptions}>
-                  {CAPTION_PRESET_IDS.map((p) => (
-                    <option key={p} value={p}>
-                      {CAPTION_PRESET_LABEL[p]}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </label>
-              <label className="flex items-center gap-1.5">
-                Destino
-                <NativeSelect value={destination} onChange={(e) => setDestination((CLIP_DESTINATIONS.find((d) => d === e.target.value) ?? "reels") as ClipDestination)} disabled={running} data-testid="clips-destination">
-                  {CLIP_DESTINATIONS.map((d) => (
-                    <option key={d} value={d}>
-                      {CLIP_DESTINATION_SPEC[d].label}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </label>
-              <label className="flex items-center gap-1.5">
-                Resolução
-                <NativeSelect value={String(resolution)} onChange={(e) => setResolution(e.target.value === "1280" ? 1280 : 1920)} disabled={running}>
-                  <option value="1920">Alta (1080p)</option>
-                  <option value="1280">Média (720p)</option>
-                </NativeSelect>
-              </label>
-            </div>
-            {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">
-                {running ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
-                {approved.length ? `Gerar ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}` : "Aprove ao menos um corte"}
-              </Button>
-              {running && (
-                <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>
-                  Cancelar
-                </Button>
+              ) : (
+                <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground" data-testid="clips-library-empty">Sua Biblioteca ainda não tem vídeos. Envie um arquivo ou importe por link.</p>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground">Os cortes são gerados no seu navegador, um por vez; mantenha a aba aberta. Nada é publicado automaticamente.</p>
+          )}
+
+          {sourceMode !== "library" && (
+            <div className="grid gap-2" data-testid={`clips-${sourceMode}-panel`}>
+              <SmartImport key={sourceMode} slug={slug} workspaceId={workspaceId} canEdit={canEdit} maxBytes={maxBytes} sourceFilter={sourceMode === "youtube" ? "youtube" : "file"} disabled={Boolean(busy) || running} onUrlChange={linkChanged} onImported={linkImported} />
+              {sourceMode === "link" && canEdit && (
+                <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <input type="checkbox" checked={autoRun} disabled={Boolean(busy) || running} onChange={(e) => setAutoRun(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
+                  Ao terminar, transcrever e sugerir cortes automaticamente (usa a cota de transcrição)
+                </label>
+              )}
+              {imported && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Analisando o vídeo importado…</p>}
+              {video && <p className="flex items-center gap-1.5 text-xs font-medium text-success" data-testid="clips-link-selected"><Check className="size-3.5" aria-hidden /> Selecionado: {video.name}</p>}
+            </div>
+          )}
+        </section>
+
+        {/* Palco: prévia ampla do vídeo selecionado (só ele) e, abaixo, os momentos sugeridos */}
+        <section className="grid min-h-0 content-start gap-3 bg-muted/30 p-3 lg:overflow-y-auto lg:p-4 scrollbar-rf" aria-label="Prévia e cortes sugeridos">
+          <div className={cn("grid place-items-center", video ? "" : "min-h-56 lg:min-h-[50%]")}>
+            <video
+              ref={videoEl}
+              poster={video?.thumbUrl ?? undefined}
+              aria-label={video ? `Prévia: ${video.name}` : undefined}
+              className={cn("max-h-[min(62dvh,34rem)] w-full rounded-xl bg-black", !video && "hidden")}
+              controls
+              playsInline
+              preload="metadata"
+              onTimeUpdate={(e) => {
+                if (stopAt.current !== null && e.currentTarget.currentTime >= stopAt.current) {
+                  e.currentTarget.pause();
+                  stopAt.current = null;
+                }
+              }}
+            />
+            {!video && emptyStage}
           </div>
-        )}
-      </section>
-    </div>
+          {video && (
+            <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-testid="clips-selected" data-media-id={video.id}>
+              <span className="truncate font-medium text-foreground" data-testid="clips-selected-name">{video.name}</span>
+              <span className="shrink-0">{[ORIGIN_LABEL[origin] ?? "Biblioteca", video.durationS ? fmt(video.durationS) : null, sourceReady ? null : "analisando…"].filter(Boolean).join(" · ")}</span>
+            </div>
+          )}
+          {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
+          {items.length > 0 && <p className="text-[11px] text-muted-foreground">{CLIP_SCORE_DISCLAIMER}</p>}
+          <ul className="grid gap-2" data-testid="clips-list" aria-label="Momentos sugeridos">
+            {items.map((x) => {
+              const j = jobs[x.c.id];
+              return (
+                <li key={x.c.id} className={cn("grid gap-2 rounded-xl border bg-background p-3", x.approved && "border-primary")}>
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <input
+                        type="text"
+                        value={x.c.title}
+                        maxLength={80}
+                        disabled={running}
+                        aria-label="Título do corte"
+                        data-testid="clip-title"
+                        onChange={(e) => update(x.c.id, (y) => ({ ...y, c: { ...y.c, title: e.target.value } }))}
+                        onBlur={(e) => !e.target.value.trim() && update(x.c.id, (y) => ({ ...y, c: { ...y.c, title: `Corte ${fmt(y.c.startS)}` } }))}
+                        className="w-full truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-medium hover:border-border focus:border-border"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · {editorialLabel(x.c.score)} (nota {x.c.score}/100) · {x.c.source === "ai" ? "IA" : "automático"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{x.c.reason}</p>
+                    </div>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => void preview(x.c)} aria-label="Ver trecho">
+                      <Play aria-hidden />
+                    </Button>
+                    <Button type="button" size="sm" variant={x.approved ? "default" : "outline"} onClick={() => update(x.c.id, (y) => ({ ...y, approved: !y.approved }))} disabled={running} aria-pressed={x.approved}>
+                      <Check aria-hidden /> {x.approved ? "Aprovado" : "Aprovar"}
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setItems((xs) => xs.filter((y) => y.c.id !== x.c.id))} disabled={running} aria-label="Descartar">
+                      <X aria-hidden />
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                    <label className="flex items-center gap-1">
+                      Início (s)
+                      <input type="number" step={0.5} defaultValue={x.c.startS} key={`s${x.c.startS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { startS: Number(e.target.value) })} />
+                    </label>
+                    <label className="flex items-center gap-1">
+                      Fim (s)
+                      <input type="number" step={0.5} defaultValue={x.c.endS} key={`e${x.c.endS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { endS: Number(e.target.value) })} />
+                    </label>
+                    <label className="flex items-center gap-1">
+                      Enquadramento
+                      <input type="range" min={-1} max={1} step={0.05} value={x.offsetX} disabled={running} onChange={(e) => update(x.c.id, (y) => ({ ...y, offsetX: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Posição horizontal do enquadramento" />
+                      <span className="tabular-nums">{x.offsetX === 0 ? "centro" : x.offsetX < 0 ? "esq." : "dir."}</span>
+                    </label>
+                  </div>
+                  {j && (
+                    <div className="grid gap-1 text-xs" aria-live="polite">
+                      {(j.phase === "rendering" || j.phase === "uploading") && (
+                        <div className="h-1.5 overflow-hidden rounded bg-muted">
+                          <div className="h-full bg-primary" style={{ width: `${Math.round(j.progress * 100)}%` }} />
+                        </div>
+                      )}
+                      <span className={cn(j.phase === "error" ? "text-destructive" : "text-muted-foreground")}>
+                        {j.phase === "queued" ? "Na fila" : j.phase === "rendering" ? `Gerando… ${Math.round(j.progress * 100)}%` : j.phase === "uploading" ? "Enviando para a Biblioteca…" : j.phase === "done" ? "Pronto na Biblioteca" : j.phase === "canceled" ? "Cancelado" : j.message}
+                      </span>
+                      {j.phase === "done" && (
+                        <div className="flex flex-wrap gap-2">
+                          {j.url && (
+                            <Button asChild size="sm" variant="outline">
+                              <a href={j.url} download={`${x.c.title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "corte"}.mp4`}>
+                                <Download aria-hidden /> Baixar
+                              </a>
+                            </Button>
+                          )}
+                          {j.projectId && (
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={`/w/${slug}/create/studio/${j.projectId}`}>Editar no Studio</Link>
+                            </Button>
+                          )}
+                          {j.mediaId && (
+                            <Button asChild size="sm">
+                              <Link href={`/w/${slug}/create/quick?media=${j.mediaId}`}>
+                                <Send aria-hidden /> Enviar ao Composer
+                              </Link>
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* Ações contextuais das etapas 2–4 */}
+        <section className="relative flex min-h-0 flex-col border-t lg:border-l lg:border-t-0" aria-label="Etapas do processamento">
+          <ResizeHandle label="Largura do painel de etapas" value={rightW} {...rightLimits} onChange={setRightW} grow="left" className="absolute -left-1.5 top-0 hidden h-full lg:block" />
+          <div className="scrollbar-rf min-h-0 flex-1 px-3 lg:overflow-y-auto lg:px-4">
+            <fieldset disabled={!sourceReady} className={cn("m-0 grid min-w-0 gap-3 border-0 border-b py-4", !sourceReady && "opacity-50")} data-testid="clips-step-transcribe">
+              <div>
+                <h2 id="clips-s2" className="scroll-mt-3 text-base font-semibold">Transcrição</h2>
+                <p className="text-xs text-muted-foreground">A transcrição permite sugerir momentos do vídeo.</p>
+              </div>
+              <label className="grid gap-1 text-[11px] text-muted-foreground">
+                Idioma falado
+                <NativeSelect value={lang} onChange={(e) => setLang(TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt")} disabled={running}>
+                  {TRANSCRIBE_LANGUAGES.map((l) => (
+                    <option key={l} value={l}>
+                      {LANG_LABEL[l]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+              <Button type="button" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
+                <AudioLines aria-hidden /> Transcrever áudio
+              </Button>
+              <Button type="button" variant="outline" onClick={() => void loadSaved()} disabled={!sourceReady || Boolean(busy) || running}>
+                <FileText aria-hidden /> Usar transcrição salva
+              </Button>
+              <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>
+                <FileUp aria-hidden /> Importar SRT/VTT
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
+                className="hidden"
+                data-testid="clips-srt-input"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void importSrt(f);
+                }}
+              />
+              {segSource && segments && (
+                <p className="text-xs text-success" data-testid="clips-transcript-ok">
+                  Pronto: {segSource}, {segments.length} trechos.
+                </p>
+              )}
+            </fieldset>
+
+            <fieldset disabled={!sourceReady || !segments} className={cn("m-0 grid min-w-0 gap-3 border-0 border-b py-4", (!sourceReady || !segments) && "opacity-50")} data-testid="clips-step-find">
+              <h2 id="clips-s3" className="scroll-mt-3 text-base font-semibold">Momentos</h2>
+              <label className="grid gap-1 text-[11px] text-muted-foreground">
+                Duração aproximada
+                <NativeSelect value={String(target)} onChange={(e) => setTarget((CLIP_TARGETS.find((x) => String(x) === e.target.value) ?? 30) as ClipTarget)} disabled={running}>
+                  {CLIP_TARGETS.map((x) => (
+                    <option key={x} value={x}>
+                      {x} s
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+              {aiAvailable ? (
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy)} data-testid="clips-use-ai" />
+                  Analisar com IA (usa a cota de IA do workspace)
+                </label>
+              ) : null}
+              <Button type="button" onClick={() => void findCuts()} disabled={!sourceReady || !segments || Boolean(busy) || running} data-testid="clips-find">
+                <Scissors aria-hidden /> Encontrar cortes
+              </Button>
+              <p className="text-[11px] text-muted-foreground">
+                {aiAvailable
+                  ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
+                  : "A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA está desligada neste ambiente."}
+              </p>
+              {aiNote && <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-note">{aiNote}</p>}
+            </fieldset>
+
+            <fieldset disabled={!items.length} className={cn("m-0 grid min-w-0 gap-3 border-0 py-4", !items.length && "opacity-50")} data-testid="clips-step-generate">
+              <h2 id="clips-s4" className="scroll-mt-3 text-base font-semibold">Gerar cortes (MP4 9:16)</h2>
+              {items.length > 0 ? (
+                <>
+                  <label className="flex items-center gap-1.5 text-xs">
+                    <input type="checkbox" checked={withCaptions} onChange={(e) => setWithCaptions(e.target.checked)} disabled={running} /> Legendas no vídeo
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+                    <label className="grid gap-1">
+                      Estilo
+                      <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as CaptionPreset)} disabled={running || !withCaptions}>
+                        {CAPTION_PRESET_IDS.map((p) => (
+                          <option key={p} value={p}>
+                            {CAPTION_PRESET_LABEL[p]}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                    <label className="grid gap-1">
+                      Destino
+                      <NativeSelect value={destination} onChange={(e) => setDestination((CLIP_DESTINATIONS.find((d) => d === e.target.value) ?? "reels") as ClipDestination)} disabled={running} data-testid="clips-destination">
+                        {CLIP_DESTINATIONS.map((d) => (
+                          <option key={d} value={d}>
+                            {CLIP_DESTINATION_SPEC[d].label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                    <label className="col-span-2 grid gap-1">
+                      Resolução
+                      <NativeSelect value={String(resolution)} onChange={(e) => setResolution(e.target.value === "1280" ? 1280 : 1920)} disabled={running}>
+                        <option value="1920">Alta (1080p)</option>
+                        <option value="1280">Média (720p)</option>
+                      </NativeSelect>
+                    </label>
+                  </div>
+                  {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">
+                      {running ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
+                      {approved.length ? `Gerar ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}` : "Aprove ao menos um corte"}
+                    </Button>
+                    {running && (
+                      <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>
+                        Cancelar
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">Os cortes são gerados no seu navegador, um por vez; mantenha a aba aberta. Nada é publicado automaticamente.</p>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">Aprove momentos sugeridos para gerar os cortes.</p>
+              )}
+            </fieldset>
+          </div>
+          {/* Rodapé: andamento, erro e "Continuar" (leva à próxima etapa liberada) */}
+          <div className="grid shrink-0 gap-2 border-t bg-background px-3 py-3 empty:hidden lg:px-4">
+            {busy && (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+                <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden /> {busy}
+                {(analyzing || transcribing) && (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid={transcribing ? "clips-transcribe-cancel" : "clips-ai-cancel"}>
+                    Cancelar
+                  </Button>
+                )}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+                {error}
+              </p>
+            )}
+            <Button type="button" variant="secondary" className="justify-self-end" onClick={() => goToStep(nextStep)} disabled={!canContinue} title={canContinue ? `Ir para: ${clipSteps[nextStep]!.label}` : "Conclua a etapa atual para continuar"}>
+              Continuar <ArrowRight aria-hidden />
+            </Button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

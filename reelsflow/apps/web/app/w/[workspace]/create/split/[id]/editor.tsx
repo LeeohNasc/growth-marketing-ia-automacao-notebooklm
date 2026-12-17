@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, Download, Loader2, Pause, Play, RotateCcw, Upload, VolumeX } from "lucide-react";
+import { ArrowUpDown, Columns2, Download, Loader2, Pause, Play, RotateCcw, Upload, VolumeX } from "lucide-react";
+import { EditorHeader, PanelSection, ResizeHandle, SaveStatus, TitleInput, useFitBox, usePanelSize } from "@/components/editor/workspace";
 import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
 import {
   SPLIT_OUTPUT,
@@ -19,7 +20,6 @@ import {
   type SplitConfig,
   type SplitSlot,
 } from "@reelsflow/domain";
-import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,7 +44,8 @@ type Props = {
 
 const SLOTS: SplitSlot[] = ["top", "bottom"];
 const NAME: Record<SplitSlot, string> = { top: "superior", bottom: "inferior" };
-const PREVIEW_W = 360;
+// Resolução de desenho da prévia (só tela; o arquivo final continua 1080×1920 pelo motor de render).
+const PREVIEW_W = 540;
 const SCALE = PREVIEW_W / SPLIT_OUTPUT.width;
 const fmtS = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const num = (v: string, d: number) => (v.trim() === "" || !Number.isFinite(Number(v.replace(",", "."))) ? d : Number(v.replace(",", ".")));
@@ -78,6 +79,10 @@ export function SplitEditor(props: Props) {
   // Último quadro bom de cada vídeo: durante uma busca (seek) a prévia mantém a imagem em vez de piscar.
   const lastFrame = useRef<Record<SplitSlot, HTMLCanvasElement | null>>({ top: null, bottom: null });
   const first = useRef(true);
+  // Workspace: largura do painel lateral (lembrada no navegador).
+  const [panelW, resizePanel, panelLimits] = usePanelSize("zellon:split:panel-width", { min: 340, max: 560, initial: 400 });
+  const stageRef = useRef<HTMLDivElement>(null);
+  const fit = useFitBox(stageRef, SPLIT_OUTPUT.width / SPLIT_OUTPUT.height);
 
   const durations = { top: src.top?.info.durationS ?? 0, bottom: src.bottom?.info.durationS ?? 0 };
   const ready = Boolean(src.top && src.bottom);
@@ -366,360 +371,406 @@ export function SplitEditor(props: Props) {
   const silent = issues.find((i) => i.code === "audio_silent");
   const radio = "relative cursor-pointer rounded-md border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
   const pct = Math.round(render.progress * 100);
+  // "Exportar" (barra superior) leva ao bloco de geração, que fica sempre no rodapé do painel.
+  const goToExport = () => {
+    const el = document.getElementById("gerar");
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    (el?.querySelector<HTMLElement>(rights ? "[data-split-generate]" : "input[type=checkbox]") ?? el)?.focus({ preventScroll: true });
+  };
 
   return (
-    <div className="grid gap-4 md:h-full md:min-h-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
-      {/* Palco da prévia: área dominante, sempre em superfície escura (a classe .dark só redefine os tokens deste trecho;
-          o tema do resto da tela continua o escolhido pela pessoa). Escuro favorece a leitura de cor e contraste do vídeo. */}
-      <section aria-label="Prévia" className="dark grid content-start justify-items-center gap-3 rounded-2xl border bg-background p-4 text-foreground md:min-h-0 md:overflow-y-auto md:content-center md:p-6">
-        <canvas
-          ref={canvasRef}
-          width={PREVIEW_W}
-          height={Math.round(SPLIT_OUTPUT.height * SCALE)}
-          className="h-auto max-h-[62dvh] w-auto max-w-full rounded-xl border bg-black md:max-h-[calc(100dvh-22rem)]"
-          role="img"
-          aria-label="Prévia da tela dividida (9:16)"
-        />
-        {SLOTS.map((s) => (
-          <video key={s} ref={videos[s]} src={src[s]?.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" aria-hidden tabIndex={-1} />
-        ))}
-        <div className="grid w-full max-w-[360px] gap-1">
-          <div className="flex items-center gap-2">
-            <Button type="button" size="icon" variant="secondary" onClick={togglePlay} disabled={!ready} aria-label={playing ? "Pausar" : "Reproduzir"}>
-              {playing ? <Pause /> : <Play />}
+    <div className="flex flex-col md:h-full md:min-h-0">
+      <EditorHeader
+        backHref={`/w/${props.slug}/create`}
+        tool="Tela Dividida"
+        icon={<Columns2 />}
+        title={<TitleInput id="split-title" label="Nome do projeto" value={title} placeholder="Tela dividida sem título" disabled={!edit} onChange={setTitle} />}
+        status={props.canEdit ? <SaveStatus state={saveState} className="max-sm:sr-only" /> : <span className="text-xs text-muted-foreground">Somente leitura</span>}
+        actions={
+          <>
+            {busy && (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground max-sm:sr-only" aria-hidden>
+                <Loader2 className="size-3.5 animate-spin" /> {render.phase === "rendering" ? `${pct}%` : "Enviando…"}
+              </span>
+            )}
+            <Button type="button" size="sm" onClick={goToExport} aria-controls="gerar">
+              <Download aria-hidden /> Exportar
             </Button>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0.1, total)}
-              step={0.05}
-              value={Math.min(t, total)}
-              onChange={(e) => (setPlaying(false), seek(Number(e.target.value)))}
-              disabled={!ready}
-              aria-label="Posição na linha do tempo"
-              className="min-w-0 flex-1 accent-[var(--color-primary)]"
+          </>
+        }
+      />
+
+      <div className="grid md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,1fr)_min(var(--panel-w),48%)] md:grid-rows-[minmax(0,1fr)]" style={{ "--panel-w": `${panelW}px` } as React.CSSProperties}>
+        {/* Palco: prévia vertical ampla e centralizada (mesmas regras do arquivo final) e controles logo abaixo */}
+        <section aria-label="Prévia" className="flex min-h-0 flex-col items-center gap-3 bg-muted/30 p-3 md:p-4">
+          <div ref={stageRef} className="grid min-h-0 w-full flex-1 place-items-center max-md:h-[58dvh] max-md:flex-none">
+            <canvas
+              ref={canvasRef}
+              width={PREVIEW_W}
+              height={Math.round(SPLIT_OUTPUT.height * SCALE)}
+              style={fit ? { width: fit.w, height: fit.h } : undefined}
+              className="max-h-full max-w-full rounded-xl border bg-black shadow-sm"
+              role="img"
+              aria-label="Prévia da tela dividida (9:16)"
             />
-            <span className="w-24 text-right text-xs text-tech text-muted-foreground">
-              {fmtS(t)} / {fmtS(total)}
-            </span>
-          </div>
-          {ready && (
-            <div className="grid gap-1 text-xs text-muted-foreground" aria-label="Trechos usados">
-              {SLOTS.map((s) => {
-                const len = clipLength(cfg[s], durations[s]);
-                const shown = Math.min(1, len / Math.max(0.1, total));
-                return (
-                  <div key={s} className="flex items-center gap-2">
-                    <span className="w-14 capitalize">{NAME[s]}</span>
-                    <span className="relative h-1.5 flex-1 overflow-hidden rounded bg-muted">
-                      <span className={`absolute inset-y-0 left-0 rounded ${s === cfg.main ? "bg-primary" : "bg-primary/50"}`} style={{ width: `${(cfg.duration === "loop_other" && s !== cfg.main ? 1 : shown) * 100}%` }} />
-                    </span>
-                    <span className="w-28 text-right text-tech">
-                      {fmtS(cfg[s].startS)}–{fmtS(cfg[s].startS + len)}
-                      {s === cfg.main ? " · principal" : cfg.duration === "loop_other" ? " · repete" : len < total ? " · congela" : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Ferramentas (rolagem independente) */}
-      <div className="scrollbar-rf grid content-start gap-4 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:pr-3">
-        {!props.canEdit && <Alert>Você tem acesso de leitura: pode ver, mas não editar.</Alert>}
-        <section className="grid gap-2 rounded-xl border p-4">
-          <Label htmlFor="split-title">Nome do projeto</Label>
-          <Input id="split-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} disabled={!edit} />
-          <p className="text-xs text-muted-foreground" aria-live="polite">
-            {saveState === "pending" ? "Salvando…" : saveState === "error" ? "Não foi possível salvar. Verifique a conexão." : "Alterações salvas."}
-          </p>
-        </section>
-
-        <EditorTabs
-          idPrefix="sp"
-          label="Ajustes da tela dividida"
-          value={tab}
-          onChange={setTab}
-          className="md:sticky md:top-0 md:z-10"
-          tabs={[
-            { key: "fontes", label: "Fontes" },
-            { key: "enquadramento", label: "Enquadramento" },
-            { key: "trechos", label: "Trechos" },
-            { key: "audio", label: "Áudio", badge: silent ? <VolumeX className="size-3.5 text-warning" aria-label="áudio silenciado" /> : undefined },
-          ]}
-        />
-        <EditorTabPanel idPrefix="sp" tab="fontes" current={tab}>
-        <section className="grid gap-3 rounded-xl border p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-medium">Vídeos</h2>
-            <Button type="button" size="sm" variant="outline" onClick={swap} disabled={!edit}>
-              <ArrowUpDown /> Trocar posição
-            </Button>
           </div>
           {SLOTS.map((s) => (
-            <div key={s} className="grid gap-1.5">
-              <Label htmlFor={`src-${s}`}>Vídeo {NAME[s]}</Label>
-              <div className="flex flex-wrap gap-2">
-                <NativeSelect
-                  id={`src-${s}`}
-                  className="min-w-0 flex-1"
-                  value={ids[s] ?? ""}
-                  disabled={!edit || Boolean(loading[s])}
-                  onChange={(e) => {
-                    const v = e.target.value || null;
-                    setIds((x) => ({ ...x, [s]: v }));
-                    void loadFromLibrary(s, v);
-                  }}
-                >
-                  <option value="">Escolher da Biblioteca…</option>
-                  {library.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                      {m.durationS ? ` · ${fmtS(m.durationS)}` : ""}
-                      {m.size ? ` · ${m.size}` : ""}
-                    </option>
-                  ))}
-                </NativeSelect>
-                <label className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent ${!edit ? "pointer-events-none opacity-60" : ""}`}>
-                  <Upload className="size-4" aria-hidden /> Enviar
-                  <input
-                    type="file"
-                    accept="video/mp4,video/quicktime"
-                    className="sr-only"
-                    aria-label={`Enviar vídeo ${NAME[s]}`}
-                    disabled={!edit}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = "";
-                      if (f) void uploadFor(s, f);
-                    }}
-                  />
-                </label>
-              </div>
-              <p className="text-xs text-muted-foreground" aria-live="polite">
-                {loading[s] ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Loader2 className="size-3 animate-spin" aria-hidden /> {loading[s]}
-                  </span>
-                ) : src[s] ? (
-                  `${fmtS(src[s]!.info.durationS)} · ${src[s]!.info.width}×${src[s]!.info.height} · ${src[s]!.info.hasAudio ? `áudio ${src[s]!.info.audioCodec ?? ""}` : "sem áudio"}`
-                ) : (
-                  "MP4 ou MOV até 50 MB. Use só vídeos seus ou que você tem autorização para usar."
-                )}
-              </p>
-              {slotError[s] && <p className="text-xs text-destructive" role="alert">{slotError[s]}</p>}
-            </div>
+            <video key={s} ref={videos[s]} src={src[s]?.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" aria-hidden tabIndex={-1} />
           ))}
-        </section>
-
-        <section className="grid gap-3 rounded-xl border p-4">
-          <h2 className="font-medium">Divisão</h2>
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Proporção da divisão">
-            {SPLIT_RATIOS.map((r) => (
-              <label key={r} className={radio}>
-                <input type="radio" name="ratio" className="sr-only" checked={cfg.ratio === r} onChange={() => setCfg((c) => ({ ...c, ratio: r }))} disabled={!edit} />
-                {r} <span className="text-xs text-muted-foreground">({splitRects(r).top.h}/{splitRects(r).bottom.h} px)</span>
-              </label>
-            ))}
-          </div>
-        </section>
-
-        </EditorTabPanel>
-        <EditorTabPanel idPrefix="sp" tab="enquadramento" current={tab}>
-        <section className="grid gap-4 rounded-xl border p-4">
-          <h2 className="font-medium">Enquadramento</h2>
-          {SLOTS.map((s) => (
-            <fieldset key={s} className="grid gap-2" disabled={!edit || !src[s]}>
-              <div className="flex items-center justify-between">
-                <legend className="text-sm font-medium capitalize">{NAME[s]}</legend>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setClip(s, { zoom: 1, offsetX: 0, offsetY: 0 })}>
-                  <RotateCcw /> Centralizar
-                </Button>
-              </div>
-              {(
-                [
-                  ["zoom", "Zoom", 1, 3, 0.05, (v: number) => `${Math.round(v * 100)}%`],
-                  ["offsetX", "Horizontal", -1, 1, 0.02, (v: number) => (v === 0 ? "centro" : v < 0 ? "esquerda" : "direita")],
-                  ["offsetY", "Vertical", -1, 1, 0.02, (v: number) => (v === 0 ? "centro" : v < 0 ? "acima" : "abaixo")],
-                ] as const
-              ).map(([k, label, min, max, step, show]) => (
-                <label key={k} className="grid grid-cols-[6rem_minmax(0,1fr)_4.5rem] items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">{label}</span>
-                  <input type="range" min={min} max={max} step={step} value={cfg[s][k]} onChange={(e) => setClip(s, { [k]: Number(e.target.value) })} className="accent-[var(--color-primary)]" />
-                  <span className="text-right text-xs tabular-nums text-muted-foreground">{show(cfg[s][k])}</span>
-                </label>
-              ))}
-            </fieldset>
-          ))}
-        </section>
-
-        </EditorTabPanel>
-        <EditorTabPanel idPrefix="sp" tab="trechos" current={tab}>
-        <section className="grid gap-4 rounded-xl border p-4">
-          <h2 className="font-medium">Trechos e duração</h2>
-          {SLOTS.map((s) => (
-            <fieldset key={s} className="grid gap-2" disabled={!edit || !src[s]}>
-              <legend className="text-sm font-medium capitalize">{NAME[s]}</legend>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="grid gap-1 text-xs text-muted-foreground">
-                  Início (s)
-                  <Input inputMode="decimal" value={String(cfg[s].startS)} onChange={(e) => setClip(s, { startS: Math.max(0, num(e.target.value, 0)) })} />
-                </label>
-                <label className="grid gap-1 text-xs text-muted-foreground">
-                  Fim (s) — vazio = até o final
-                  <Input inputMode="decimal" value={cfg[s].endS === null ? "" : String(cfg[s].endS)} onChange={(e) => setClip(s, { endS: e.target.value.trim() === "" ? null : num(e.target.value, 0) })} />
-                </label>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => setClip(s, { startS: Math.round(currentSourceTime(s) * 10) / 10 })}>
-                  Início = posição atual
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setClip(s, { endS: Math.round(currentSourceTime(s) * 10) / 10 })}>
-                  Fim = posição atual
-                </Button>
-              </div>
-            </fieldset>
-          ))}
-          <fieldset className="grid gap-2" disabled={!edit}>
-            <legend className="text-sm font-medium">Vídeo principal (define a duração)</legend>
-            <div className="flex flex-wrap gap-2">
-              {SLOTS.map((s) => (
-                <label key={s} className={radio}>
-                  <input type="radio" name="main" className="sr-only" checked={cfg.main === s} onChange={() => setCfg((c) => ({ ...c, main: s }))} />
-                  <span className="capitalize">{NAME[s]}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <fieldset className="grid gap-2" disabled={!edit}>
-            <legend className="text-sm font-medium">Quando o outro vídeo for mais curto</legend>
-            {(
-              [
-                ["main", "Encerrar com o principal (o outro para no último quadro)"],
-                ["loop_other", "Repetir o outro vídeo até o principal acabar"],
-                ["shortest", "Encerrar quando o mais curto acabar"],
-              ] as [DurationMode, string][]
-            ).map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 text-sm">
-                <input type="radio" name="duration" checked={cfg.duration === k} onChange={() => setCfg((c) => ({ ...c, duration: k }))} />
-                {label}
-              </label>
-            ))}
-            {ready && <p className="text-xs text-muted-foreground">Duração final: {fmtS(total)}</p>}
-          </fieldset>
-        </section>
-
-        </EditorTabPanel>
-        <EditorTabPanel idPrefix="sp" tab="audio" current={tab}>
-          {silent && (
-            <p className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning/5 p-2.5 text-sm text-warning" data-testid="split-audio-silent">
-              <VolumeX className="mt-0.5 size-4 shrink-0" aria-hidden /> {silent.message}
-            </p>
-          )}
-        <section className="grid gap-3 rounded-xl border p-4">
-          <h2 className="font-medium">Áudio</h2>
-          <fieldset className="grid gap-2" disabled={!edit}>
-            <legend className="sr-only">Origem do áudio</legend>
-            {(
-              [
-                ["top", "Só o áudio do vídeo superior"],
-                ["bottom", "Só o áudio do vídeo inferior"],
-                ["mix", "Misturar os dois"],
-                ["mute", "Silenciar ambos"],
-              ] as [AudioMode, string][]
-            ).map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 text-sm">
-                <input type="radio" name="audio" checked={cfg.audio.mode === k} onChange={() => setCfg((c) => ({ ...c, audio: { ...c.audio, mode: k } }))} />
-                {label}
-              </label>
-            ))}
-          </fieldset>
-          {cfg.audio.mode !== "mute" &&
-            SLOTS.filter((s) => cfg.audio.mode === "mix" || cfg.audio.mode === s).map((s) => {
-              const key = s === "top" ? "topVolume" : "bottomVolume";
-              return (
-                <label key={s} className="grid grid-cols-[6rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
-                  <span className="capitalize text-muted-foreground">Volume {NAME[s]}</span>
-                  <input type="range" min={0} max={2} step={0.05} value={cfg.audio[key]} disabled={!edit} onChange={(e) => setCfg((c) => ({ ...c, audio: { ...c.audio, [key]: Number(e.target.value) } }))} className="accent-[var(--color-primary)]" />
-                  <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round(cfg.audio[key] * 100)}%</span>
-                </label>
-              );
-            })}
-          <p className="text-xs text-muted-foreground">
-            Um só áudio em 100% é copiado sem perda. Mistura ou volume diferente de 100% recodifica o áudio (AAC). Volumes acima de 100% só se aplicam no arquivo final. Música de fundo: em breve.
-          </p>
-        </section>
-
-        </EditorTabPanel>
-
-        <section id="gerar" className="grid scroll-mt-4 gap-3 rounded-xl border p-4">
-          <h2 className="font-medium">Gerar vídeo final</h2>
-          {issues.length > 0 && (
-            <ul className="grid gap-1 text-sm" aria-label="Pendências">
-              {issues.map((i) => (
-                <li key={i.code} className={i.blocking ? "text-destructive" : "text-warning"}>
-                  {i.blocking ? "• " : "Aviso: "}
-                  {i.message}
-                </li>
-              ))}
-            </ul>
-          )}
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5" checked={rights} onChange={(e) => setRights(e.target.checked)} disabled={!edit} />
-            Confirmo que os dois vídeos são meus ou que tenho autorização para usá-los e publicá-los.
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={generate} disabled={!edit || !ready || blocking.length > 0 || !rights}>
-              {render.phase === "rendering" || render.phase === "uploading" ? <Loader2 className="animate-spin" /> : null} Gerar vídeo final
-            </Button>
-            {render.phase === "rendering" && (
-              <Button type="button" variant="ghost" onClick={() => abortRef.current?.abort()}>
-                Cancelar
+          <div className="grid w-full max-w-xl shrink-0 gap-1.5">
+            <div className="flex items-center gap-2 rounded-xl border bg-background/80 px-2 py-1.5">
+              <Button type="button" size="icon-sm" variant="secondary" onClick={togglePlay} disabled={!ready} aria-label={playing ? "Pausar" : "Reproduzir"}>
+                {playing ? <Pause /> : <Play />}
               </Button>
+              <span className="w-[5.5rem] shrink-0 text-xs tabular-nums text-muted-foreground text-tech">
+                {fmtS(t)} / {fmtS(total)}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0.1, total)}
+                step={0.05}
+                value={Math.min(t, total)}
+                onChange={(e) => (setPlaying(false), seek(Number(e.target.value)))}
+                disabled={!ready}
+                aria-label="Posição na linha do tempo"
+                className="min-w-0 flex-1 accent-[var(--color-primary)]"
+              />
+            </div>
+            {ready && (
+              <div className="grid gap-1 px-1 text-xs text-muted-foreground" aria-label="Trechos usados">
+                {SLOTS.map((s) => {
+                  const len = clipLength(cfg[s], durations[s]);
+                  const shown = Math.min(1, len / Math.max(0.1, total));
+                  return (
+                    <div key={s} className="flex items-center gap-2">
+                      <span className="w-14 capitalize">{NAME[s]}</span>
+                      <span className="relative h-1.5 flex-1 overflow-hidden rounded bg-muted">
+                        <span className={`absolute inset-y-0 left-0 rounded ${s === cfg.main ? "bg-primary" : "bg-primary/50"}`} style={{ width: `${(cfg.duration === "loop_other" && s !== cfg.main ? 1 : shown) * 100}%` }} />
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap text-right text-tech">
+                        {fmtS(cfg[s].startS)}–{fmtS(cfg[s].startS + len)}
+                        {s === cfg.main ? " · principal" : cfg.duration === "loop_other" ? " · repete" : len < total ? " · congela" : ""}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
-          {(render.phase === "rendering" || render.phase === "uploading") && (
-            <div className="grid gap-1" aria-live="polite">
-              <div className="h-2 overflow-hidden rounded bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Progresso da renderização">
-                <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {render.phase === "rendering" ? `Renderizando no seu navegador… ${pct}%. Mantenha esta aba aberta.` : "Enviando para a Biblioteca…"}
-              </p>
-            </div>
-          )}
-          {render.phase === "error" && <Alert variant="destructive">{render.message}</Alert>}
-          {render.phase === "done" && (
-            <Alert variant="success">
-              Vídeo gerado e salvo na Biblioteca como uma mídia nova (os vídeos de origem não foram alterados). Ele fica pronto para agendar depois da verificação automática.{" "}
-              <Link href={`/w/${props.slug}/library`} className="underline">
-                Abrir Biblioteca
-              </Link>
-            </Alert>
-          )}
-          {render.url && (
-            <div className="grid justify-items-start gap-2">
-              <video src={render.url} controls playsInline className="max-h-80 rounded-lg border bg-black" aria-label="Vídeo final gerado" />
-              <Button asChild size="sm" variant="outline">
-                <a href={render.url} download={`${(title || "tela-dividida").replace(/[\\/:*?"<>|]+/g, " ").trim()}.mp4`}>
-                  <Download /> Baixar MP4
-                </a>
-              </Button>
-            </div>
-          )}
-          {render.phase === "idle" && interrupted && (
-            <Alert>A exportação anterior foi interrompida. Gere o vídeo novamente para retomar.</Alert>
-          )}
-          {render.phase === "idle" && props.rendered && (
-            <p className="text-xs text-muted-foreground">
-              Último vídeo gerado: {props.rendered.status === "ready" ? "pronto na Biblioteca" : props.rendered.status === "failed" ? "recusado na verificação" : "em verificação"}.
-              {props.project.renderStatus === "draft" ? " A configuração mudou desde então; gere de novo para atualizar." : ""}
-            </p>
-          )}
-          {props.project.renderError && render.phase === "idle" && props.project.renderStatus === "error" && <p className="text-xs text-destructive">Última tentativa: {props.project.renderError}</p>}
         </section>
+
+        {/* Painel lateral: abas fixas, conteúdo com rolagem própria e geração sempre visível no rodapé */}
+        <aside aria-label="Ajustes" className="relative flex min-h-0 flex-col border-t md:border-l md:border-t-0">
+          <ResizeHandle
+            label="Largura do painel de ajustes"
+            value={panelW}
+            {...panelLimits}
+            onChange={resizePanel}
+            grow="left"
+            className="absolute -left-1.5 top-0 hidden h-full md:block"
+          />
+          <div className="shrink-0 px-3 pt-3 md:px-4">
+            {!props.canEdit && <p className="mb-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">Você tem acesso de leitura: pode ver, mas não editar.</p>}
+            <EditorTabs
+              idPrefix="sp"
+              label="Ajustes da tela dividida"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: "fontes", label: "Fontes" },
+                { key: "enquadramento", label: "Enquadramento" },
+                { key: "trechos", label: "Trechos" },
+                { key: "audio", label: "Áudio", badge: silent ? <VolumeX className="size-3.5 text-warning" aria-label="áudio silenciado" /> : undefined },
+              ]}
+            />
+          </div>
+          <div className="scrollbar-rf min-h-0 flex-1 px-3 md:overflow-y-auto md:overscroll-contain md:px-4">
+            <EditorTabPanel idPrefix="sp" tab="fontes" current={tab} className="gap-0">
+              <PanelSection
+                title="Vídeos"
+                action={
+                  <Button type="button" size="sm" variant="outline" onClick={swap} disabled={!edit}>
+                    <ArrowUpDown /> Trocar posição
+                  </Button>
+                }
+              >
+                {SLOTS.map((s) => (
+                  <div key={s} className="grid gap-2" data-testid={`split-source-${s}`}>
+                    <h3 className="text-sm font-medium">Vídeo {NAME[s]}</h3>
+                    {src[s] && (
+                      <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-2">
+                        {/* Miniatura real: o primeiro quadro do próprio vídeo carregado */}
+                        <video src={`${src[s]!.url}#t=0.1`} muted playsInline preload="metadata" className="h-12 w-20 shrink-0 rounded object-cover bg-black" aria-hidden tabIndex={-1} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{src[s]!.name}</p>
+                          <p className="text-xs text-muted-foreground text-tech">
+                            {fmtS(src[s]!.info.durationS)} · {src[s]!.info.width}×{src[s]!.info.height} · {src[s]!.info.hasAudio ? `áudio ${src[s]!.info.audioCodec ?? ""}` : "sem áudio"}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <Label htmlFor={`src-${s}`} className="sr-only">
+                        Vídeo {NAME[s]} da Biblioteca
+                      </Label>
+                      <NativeSelect
+                        id={`src-${s}`}
+                        className="min-w-0 flex-1"
+                        value={ids[s] ?? ""}
+                        disabled={!edit || Boolean(loading[s])}
+                        onChange={(e) => {
+                          const v = e.target.value || null;
+                          setIds((x) => ({ ...x, [s]: v }));
+                          void loadFromLibrary(s, v);
+                        }}
+                      >
+                        <option value="">{src[s] ? "Trocar pela Biblioteca…" : "Escolher da Biblioteca…"}</option>
+                        {library.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                            {m.durationS ? ` · ${fmtS(m.durationS)}` : ""}
+                            {m.size ? ` · ${m.size}` : ""}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      <label className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${!edit ? "pointer-events-none opacity-60" : ""}`}>
+                        <Upload className="size-4" aria-hidden /> Enviar
+                        <input
+                          type="file"
+                          accept="video/mp4,video/quicktime"
+                          className="sr-only"
+                          aria-label={`Enviar vídeo ${NAME[s]}`}
+                          disabled={!edit}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (f) void uploadFor(s, f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <p className="text-xs text-muted-foreground" aria-live="polite">
+                      {loading[s] ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Loader2 className="size-3 animate-spin" aria-hidden /> {loading[s]}
+                        </span>
+                      ) : (
+                        "MP4 ou MOV até 50 MB. Use só vídeos seus ou que você tem autorização para usar."
+                      )}
+                    </p>
+                    {slotError[s] && <p className="text-xs text-destructive" role="alert">{slotError[s]}</p>}
+                  </div>
+                ))}
+              </PanelSection>
+              <PanelSection title="Divisão">
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Proporção da divisão">
+                  {SPLIT_RATIOS.map((r) => (
+                    <label key={r} className={radio}>
+                      <input type="radio" name="ratio" className="sr-only" checked={cfg.ratio === r} onChange={() => setCfg((c) => ({ ...c, ratio: r }))} disabled={!edit} />
+                      {r} <span className="text-xs text-muted-foreground">({splitRects(r).top.h}/{splitRects(r).bottom.h} px)</span>
+                    </label>
+                  ))}
+                </div>
+              </PanelSection>
+            </EditorTabPanel>
+
+            <EditorTabPanel idPrefix="sp" tab="enquadramento" current={tab} className="gap-0">
+              {SLOTS.map((s) => (
+                <PanelSection key={s}>
+                  <fieldset className="grid gap-2" disabled={!edit || !src[s]}>
+                    <div className="flex items-center justify-between">
+                      <legend className="text-sm font-semibold">Enquadramento {NAME[s]}</legend>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setClip(s, { zoom: 1, offsetX: 0, offsetY: 0 })}>
+                        <RotateCcw /> Centralizar
+                      </Button>
+                    </div>
+                    {(
+                      [
+                        ["zoom", "Zoom", 1, 3, 0.05, (v: number) => `${Math.round(v * 100)}%`],
+                        ["offsetX", "Horizontal", -1, 1, 0.02, (v: number) => (v === 0 ? "centro" : v < 0 ? "esquerda" : "direita")],
+                        ["offsetY", "Vertical", -1, 1, 0.02, (v: number) => (v === 0 ? "centro" : v < 0 ? "acima" : "abaixo")],
+                      ] as const
+                    ).map(([k, label, min, max, step, show]) => (
+                      <label key={k} className="grid grid-cols-[6rem_minmax(0,1fr)_4.5rem] items-center gap-2 text-sm">
+                        <span className="text-muted-foreground">{label}</span>
+                        <input type="range" min={min} max={max} step={step} value={cfg[s][k]} onChange={(e) => setClip(s, { [k]: Number(e.target.value) })} className="accent-[var(--color-primary)]" />
+                        <span className="text-right text-xs tabular-nums text-muted-foreground">{show(cfg[s][k])}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </PanelSection>
+              ))}
+            </EditorTabPanel>
+
+            <EditorTabPanel idPrefix="sp" tab="trechos" current={tab} className="gap-0">
+              {SLOTS.map((s) => (
+                <PanelSection key={s}>
+                  <fieldset className="grid gap-2" disabled={!edit || !src[s]}>
+                    <legend className="text-sm font-semibold">Trecho {NAME[s]}</legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="grid gap-1 text-xs text-muted-foreground">
+                        Início (s)
+                        <Input inputMode="decimal" value={String(cfg[s].startS)} onChange={(e) => setClip(s, { startS: Math.max(0, num(e.target.value, 0)) })} />
+                      </label>
+                      <label className="grid gap-1 text-xs text-muted-foreground">
+                        Fim (s) — vazio = até o final
+                        <Input inputMode="decimal" value={cfg[s].endS === null ? "" : String(cfg[s].endS)} onChange={(e) => setClip(s, { endS: e.target.value.trim() === "" ? null : num(e.target.value, 0) })} />
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setClip(s, { startS: Math.round(currentSourceTime(s) * 10) / 10 })}>
+                        Início = posição atual
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setClip(s, { endS: Math.round(currentSourceTime(s) * 10) / 10 })}>
+                        Fim = posição atual
+                      </Button>
+                    </div>
+                  </fieldset>
+                </PanelSection>
+              ))}
+              <PanelSection title="Duração">
+                <fieldset className="grid gap-2" disabled={!edit}>
+                  <legend className="text-sm text-muted-foreground">Vídeo principal (define a duração)</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {SLOTS.map((s) => (
+                      <label key={s} className={radio}>
+                        <input type="radio" name="main" className="sr-only" checked={cfg.main === s} onChange={() => setCfg((c) => ({ ...c, main: s }))} />
+                        <span className="capitalize">{NAME[s]}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset className="grid gap-2" disabled={!edit}>
+                  <legend className="text-sm text-muted-foreground">Quando o outro vídeo for mais curto</legend>
+                  {(
+                    [
+                      ["main", "Encerrar com o principal (o outro para no último quadro)"],
+                      ["loop_other", "Repetir o outro vídeo até o principal acabar"],
+                      ["shortest", "Encerrar quando o mais curto acabar"],
+                    ] as [DurationMode, string][]
+                  ).map(([k, label]) => (
+                    <label key={k} className="flex items-center gap-2 text-sm">
+                      <input type="radio" name="duration" checked={cfg.duration === k} onChange={() => setCfg((c) => ({ ...c, duration: k }))} />
+                      {label}
+                    </label>
+                  ))}
+                  {ready && <p className="text-xs text-muted-foreground">Duração final: {fmtS(total)}</p>}
+                </fieldset>
+              </PanelSection>
+            </EditorTabPanel>
+
+            <EditorTabPanel idPrefix="sp" tab="audio" current={tab} className="gap-0">
+              <PanelSection title="Áudio">
+                {silent && (
+                  <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 px-2.5 py-2 text-xs text-warning" data-testid="split-audio-silent">
+                    <VolumeX className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {silent.message}
+                  </p>
+                )}
+                <fieldset className="grid gap-2" disabled={!edit}>
+                  <legend className="sr-only">Origem do áudio</legend>
+                  {(
+                    [
+                      ["top", "Só o áudio do vídeo superior"],
+                      ["bottom", "Só o áudio do vídeo inferior"],
+                      ["mix", "Misturar os dois"],
+                      ["mute", "Silenciar ambos"],
+                    ] as [AudioMode, string][]
+                  ).map(([k, label]) => (
+                    <label key={k} className="flex items-center gap-2 text-sm">
+                      <input type="radio" name="audio" checked={cfg.audio.mode === k} onChange={() => setCfg((c) => ({ ...c, audio: { ...c.audio, mode: k } }))} />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+                {cfg.audio.mode !== "mute" &&
+                  SLOTS.filter((s) => cfg.audio.mode === "mix" || cfg.audio.mode === s).map((s) => {
+                    const key = s === "top" ? "topVolume" : "bottomVolume";
+                    return (
+                      <label key={s} className="grid grid-cols-[6rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
+                        <span className="capitalize text-muted-foreground">Volume {NAME[s]}</span>
+                        <input type="range" min={0} max={2} step={0.05} value={cfg.audio[key]} disabled={!edit} onChange={(e) => setCfg((c) => ({ ...c, audio: { ...c.audio, [key]: Number(e.target.value) } }))} className="accent-[var(--color-primary)]" />
+                        <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round(cfg.audio[key] * 100)}%</span>
+                      </label>
+                    );
+                  })}
+                <p className="text-xs text-muted-foreground">
+                  Um só áudio em 100% é copiado sem perda. Mistura ou volume diferente de 100% recodifica o áudio (AAC). Volumes acima de 100% só se aplicam no arquivo final. Música de fundo: em breve.
+                </p>
+              </PanelSection>
+            </EditorTabPanel>
+          </div>
+
+          {/* Gerar vídeo final: sempre visível (rodapé do painel), com pendências compactas */}
+          <section id="gerar" aria-labelledby="gerar-title" className="scrollbar-rf grid shrink-0 gap-2 border-t bg-background px-3 py-3 md:max-h-[45%] md:overflow-y-auto md:px-4">
+            <h2 id="gerar-title" className="text-sm font-semibold">
+              Gerar vídeo final
+            </h2>
+            {issues.length > 0 && (
+              <ul className="grid gap-0.5 text-xs" aria-label="Pendências">
+                {issues.map((i) => (
+                  <li key={i.code} className={i.blocking ? "text-destructive" : "text-warning"}>
+                    {i.blocking ? "• " : "Aviso: "}
+                    {i.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label className="flex items-start gap-2 text-xs">
+              <input type="checkbox" className="mt-0.5" checked={rights} onChange={(e) => setRights(e.target.checked)} disabled={!edit} />
+              Confirmo que os dois vídeos são meus ou que tenho autorização para usá-los e publicá-los.
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" data-split-generate onClick={generate} disabled={!edit || !ready || blocking.length > 0 || !rights}>
+                {busy ? <Loader2 className="animate-spin" /> : null} Gerar vídeo final
+              </Button>
+              {render.phase === "rendering" && (
+                <Button type="button" size="sm" variant="ghost" onClick={() => abortRef.current?.abort()}>
+                  Cancelar
+                </Button>
+              )}
+              {render.url && (
+                <Button asChild size="sm" variant="outline">
+                  <a href={render.url} download={`${(title || "tela-dividida").replace(/[\\/:*?"<>|]+/g, " ").trim()}.mp4`}>
+                    <Download /> Baixar MP4
+                  </a>
+                </Button>
+              )}
+            </div>
+            {busy && (
+              <div className="grid gap-1" aria-live="polite">
+                <div className="h-1.5 overflow-hidden rounded bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Progresso da renderização">
+                  <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {render.phase === "rendering" ? `Renderizando no seu navegador… ${pct}%. Mantenha esta aba aberta.` : "Enviando para a Biblioteca…"}
+                </p>
+              </div>
+            )}
+            {render.phase === "error" && (
+              <p role="alert" className="text-xs text-destructive">
+                {render.message}
+              </p>
+            )}
+            {render.phase === "done" && (
+              <p role="status" className="text-xs text-success">
+                Vídeo gerado e salvo na Biblioteca como uma mídia nova (os vídeos de origem não foram alterados). Ele fica pronto para agendar depois da verificação automática.{" "}
+                <Link href={`/w/${props.slug}/library`} className="underline">
+                  Abrir Biblioteca
+                </Link>
+              </p>
+            )}
+            {render.url && <video src={render.url} controls playsInline className="max-h-48 justify-self-start rounded-lg border bg-black" aria-label="Vídeo final gerado" />}
+            {render.phase === "idle" && interrupted && <p className="text-xs text-muted-foreground">A exportação anterior foi interrompida. Gere o vídeo novamente para retomar.</p>}
+            {render.phase === "idle" && props.rendered && (
+              <p className="text-xs text-muted-foreground">
+                Último vídeo gerado: {props.rendered.status === "ready" ? "pronto na Biblioteca" : props.rendered.status === "failed" ? "recusado na verificação" : "em verificação"}.
+                {props.project.renderStatus === "draft" ? " A configuração mudou desde então; gere de novo para atualizar." : ""}
+              </p>
+            )}
+            {props.project.renderError && render.phase === "idle" && props.project.renderStatus === "error" && <p className="text-xs text-destructive">Última tentativa: {props.project.renderError}</p>}
+          </section>
+        </aside>
       </div>
     </div>
   );

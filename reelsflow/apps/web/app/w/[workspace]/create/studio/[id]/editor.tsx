@@ -26,6 +26,7 @@ import {
   Scissors,
   Trash2,
   Captions,
+  Clapperboard,
   Type,
   Undo2,
   Upload,
@@ -111,7 +112,7 @@ import { measureSourceLoudness } from "@/lib/studio/loudness";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Input, NativeSelect } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { EditorHeader, PanelSection, ResizeHandle, SaveStatus, TitleInput, usePanelSize } from "@/components/editor/workspace";
 import type { CardRenderStatus } from "@/lib/database.types";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
@@ -297,6 +298,9 @@ export function StudioEditor(props: Props) {
   // Layout do workspace: painéis recolhíveis (lembrados neste navegador) e modo foco.
   const [libOpen, setLibOpen] = useState(true);
   const [propsOpen, setPropsOpen] = useState(true);
+  // Larguras das colunas laterais (desktop), ajustáveis pela alça e lembradas neste navegador.
+  const [libW, resizeLib, libLimits] = usePanelSize("zellon:studio:lib-width", { min: 208, max: 360, initial: 240 });
+  const [propsW, resizeProps, propsLimits] = usePanelSize("zellon:studio:props-width", { min: 256, max: 420, initial: 300 });
   const [focus, setFocus] = useState(false);
   const beforeFocus = useRef<{ lib: boolean; props: boolean } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1302,16 +1306,6 @@ export function StudioEditor(props: Props) {
     setTlH(v);
     store("rf.studio.tlh", String(v));
   };
-  const startResize = (e: React.PointerEvent) => {
-    const y0 = e.clientY;
-    const h0 = tlEff;
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => setTimelineHeight(h0 - (ev.clientY - y0));
-    const up = () => (el.removeEventListener("pointermove", move), el.removeEventListener("pointerup", up));
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-  };
 
   // ------------------------------------------------------------ workspace: painéis, modo foco e tamanho da prévia
   // No modo foco o editor cobre a janela; a página por baixo não rola.
@@ -1325,23 +1319,17 @@ export function StudioEditor(props: Props) {
     };
   }, [focus]);
 
-  // "Exportar" do topo da página: garante que o painel com a exportação esteja aberto e leva até ele.
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      const link = e.target instanceof Element ? e.target.closest("[data-studio-export]") : null;
-      if (!link) return;
-      e.preventDefault();
-      setPropsOpen(true);
-      store("rf.studio.props", "1");
-      requestAnimationFrame(() => {
-        const el = document.getElementById("exportar");
-        el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        el?.focus({ preventScroll: true });
-      });
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, []);
+  // "Exportar" da barra superior: garante que o painel com a exportação esteja aberto (saindo do modo foco) e leva até ele.
+  const goToExport = () => {
+    if (focus) exitFocus();
+    setPropsOpen(true);
+    store("rf.studio.props", "1");
+    requestAnimationFrame(() => {
+      const el = document.getElementById("exportar");
+      el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      el?.focus({ preventScroll: true });
+    });
+  };
 
   // Altura do editor (limita a linha do tempo) e maior retângulo no formato do projeto que cabe na área da prévia, sem cortes.
   useEffect(() => {
@@ -1455,7 +1443,9 @@ export function StudioEditor(props: Props) {
   const atCursor = locate(cfg, t)?.clip ?? null;
   const canCompare = Boolean(atCursor && !isNeutralColor(atCursor.color));
   // Colunas do desktop: trilho de ferramentas, Biblioteca (recolhível), prévia (o que sobra), Propriedades (recolhível).
-  const cols = ["3.5rem", libOpen && "minmax(13rem,15rem)", "minmax(0,1fr)", propsOpen && "minmax(16rem,18rem)"].filter(Boolean).join(" ");
+  const cols = ["3.5rem", libOpen && `min(${libW}px,24%)`, "minmax(0,1fr)", propsOpen && `min(${propsW}px,30%)`].filter(Boolean).join(" ");
+  const undoDisabled = !edit || (hist.past.length === 0 && capHist.current.past.length === 0);
+  const redoDisabled = !edit || (hist.future.length === 0 && capHist.current.future.length === 0);
   const PanelIcon = propsOpen ? PanelRightClose : PanelRightOpen;
 
   return (
@@ -1463,15 +1453,42 @@ export function StudioEditor(props: Props) {
       ref={rootRef}
       data-studio-focus={focus ? "on" : undefined}
       className={cn(
-        "flex h-full min-h-0 flex-col gap-2",
+        "flex h-full min-h-0 flex-col",
         // Modo foco: o editor cobre a janela inteira (acima da barra lateral, do topo e do assistente).
-        focus ? "fixed inset-0 z-50 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto lg:overflow-hidden",
+        focus ? "fixed inset-0 z-50 gap-2 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto lg:overflow-hidden",
       )}
     >
-      {!props.canEdit && !focus && <Alert>Você tem acesso de leitura: pode ver, mas não editar.</Alert>}
-      <div className={cn("contents lg:grid lg:min-h-0 lg:flex-1 lg:gap-2", focus && "max-lg:flex max-lg:min-h-0 max-lg:flex-1 max-lg:flex-col")} style={{ gridTemplateColumns: cols }}>
+      {!focus && (
+        <EditorHeader
+          backHref={`/w/${props.slug}/create`}
+          tool="Editor de vídeo"
+          icon={<Clapperboard />}
+          title={<TitleInput id="studio-title" label="Nome do projeto" value={title} placeholder="Vídeo sem título" disabled={!edit} onChange={setTitle} />}
+          status={props.canEdit ? <SaveStatus state={saveState} className="max-sm:sr-only" /> : <span className="text-xs text-muted-foreground">Somente leitura</span>}
+          actions={
+            <>
+              <Button type="button" size="icon" variant="ghost" className="size-8" onClick={undo} disabled={undoDisabled} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
+                <Undo2 />
+              </Button>
+              <Button type="button" size="icon" variant="ghost" className="size-8" onClick={redo} disabled={redoDisabled} aria-label="Refazer (Ctrl+Shift+Z)" title="Refazer (Ctrl+Shift+Z)">
+                <Redo2 />
+              </Button>
+              {busy && (
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground max-sm:sr-only" aria-hidden>
+                  <Loader2 className="size-3.5 animate-spin" /> {render.phase === "rendering" ? `${pct}%` : "Salvando…"}
+                </span>
+              )}
+              <Button type="button" size="sm" onClick={goToExport} aria-controls="exportar" data-studio-export>
+                <Download aria-hidden /> Exportar
+              </Button>
+            </>
+          }
+        />
+      )}
+      {!props.canEdit && !focus && <p className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">Você tem acesso de leitura: pode ver, mas não editar.</p>}
+      <div className={cn("contents lg:grid lg:min-h-0 lg:flex-1", focus && "max-lg:flex max-lg:min-h-0 max-lg:flex-1 max-lg:flex-col")} style={{ gridTemplateColumns: cols }}>
         {/* ferramentas: só as que funcionam de ponta a ponta; o último botão recolhe/abre o painel (desktop) */}
-        <nav aria-label="Ferramentas" className={cn("order-3 flex gap-1 rounded-xl border p-1 lg:order-none lg:flex-col", focus && "max-lg:hidden")}>
+        <nav aria-label="Ferramentas" className={cn("order-3 flex shrink-0 gap-1 border-y p-1 lg:order-none lg:flex-col lg:border-y-0 lg:border-r", focus && "max-lg:hidden")}>
           <div role="tablist" aria-label="Ferramentas" className="flex flex-1 gap-1 lg:flex-none lg:flex-col">
             {toolBtn("media", Film, "Mídia")}
             {toolBtn("audio", Music, "Áudio")}
@@ -1496,7 +1513,7 @@ export function StudioEditor(props: Props) {
           role="tabpanel"
           aria-label={tool === "media" ? "Mídia" : tool === "audio" ? "Áudio" : "Texto"}
           className={cn(
-            "scrollbar-rf order-4 grid max-h-[60dvh] content-start gap-3 overflow-y-auto rounded-xl border p-3 lg:order-none lg:max-h-none lg:min-h-0",
+            "scrollbar-rf relative order-4 grid max-h-[60dvh] shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto border-b p-3 lg:order-none lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r",
             !libOpen && "lg:hidden",
             focus && "max-lg:hidden",
           )}
@@ -1582,7 +1599,7 @@ export function StudioEditor(props: Props) {
               {videos.length === 0 ? (
                 <p className="text-xs text-muted-foreground">Nenhum vídeo na Biblioteca. Envie um MP4 ou MOV (até 50 MB).</p>
               ) : (
-                <ul className="grid gap-1.5" aria-label="Vídeos da Biblioteca">
+                <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5" aria-label="Vídeos da Biblioteca">
                   {videos.map((m) => (
                     <li key={m.id} className="flex items-center gap-2 rounded-lg border px-2 py-1.5">
                       <div className="min-w-0 flex-1">
@@ -1702,7 +1719,7 @@ export function StudioEditor(props: Props) {
               <p className="text-[11px] text-muted-foreground">
                 A música pode ser um MP3 ou M4A, ou o áudio de um vídeo da Biblioteca, e termina junto com o vídeo. Use apenas músicas que você tem direito de usar; o Zellon AI não oferece biblioteca de músicas.
               </p>
-              <section className="grid gap-2 rounded-lg border p-2" aria-label="Mistura do projeto">
+              <section className="grid gap-2 border-t pt-3" aria-label="Mistura do projeto">
                 <h3 className="text-xs font-semibold">Mistura do projeto</h3>
                 {slider("Volume geral", mixMaster(cfg.audio), 0, 2, 0.05, `${Math.round(mixMaster(cfg.audio) * 100)}%`, (v) => apply((c) => setStudioAudio(c, { master: v }), "a-master"))}
                 <label className="flex items-start gap-2 text-sm">
@@ -1745,7 +1762,14 @@ export function StudioEditor(props: Props) {
         </section>
 
         {/* prévia */}
-        <section aria-label="Prévia" className={cn("@container order-1 flex min-h-0 flex-col items-center gap-2 rounded-xl border bg-black/30 p-2 lg:order-none", focus && "max-lg:flex-1")}>
+        <section aria-label="Prévia" className={cn("@container relative order-1 flex min-h-0 flex-col items-center gap-2 bg-black/25 p-3 lg:order-none", focus ? "max-lg:flex-1" : "max-lg:shrink-0")}>
+          {/* Alças nas bordas da prévia: ajustam a largura dos painéis vizinhos (a prévia ocupa o que sobra). */}
+          {libOpen && (
+            <ResizeHandle label="Largura do painel de ferramentas" value={libW} {...libLimits} onChange={resizeLib} grow="right" className="absolute -left-1.5 top-0 hidden h-full lg:block" />
+          )}
+          {propsOpen && (
+            <ResizeHandle label="Largura do painel de propriedades" value={propsW} {...propsLimits} onChange={resizeProps} grow="left" className="absolute -right-1.5 top-0 hidden h-full lg:block" />
+          )}
           {/* Palco: a prévia ocupa o maior retângulo no formato do projeto que cabe aqui (medido), com a proporção do arquivo final. */}
           <div ref={stageRef} className={cn("relative flex min-h-0 w-full items-center justify-center", focus ? "flex-1" : "h-[56dvh] lg:h-auto lg:flex-1")}>
             <canvas
@@ -1817,12 +1841,16 @@ export function StudioEditor(props: Props) {
           <div className="flex w-full flex-wrap items-center justify-center gap-1.5 @md:grid @md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <span className="hidden @md:block" aria-hidden />
             <div className="flex flex-wrap items-center justify-center gap-1.5">
-              <Button type="button" size="icon" variant="ghost" onClick={undo} disabled={!edit || (hist.past.length === 0 && capHist.current.past.length === 0)} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
-                <Undo2 />
-              </Button>
-              <Button type="button" size="icon" variant="ghost" onClick={redo} disabled={!edit || (hist.future.length === 0 && capHist.current.future.length === 0)} aria-label="Refazer (Ctrl+Shift+Z)" title="Refazer (Ctrl+Shift+Z)">
-                <Redo2 />
-              </Button>
+              {focus && (
+                <>
+                  <Button type="button" size="icon" variant="ghost" onClick={undo} disabled={undoDisabled} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
+                    <Undo2 />
+                  </Button>
+                  <Button type="button" size="icon" variant="ghost" onClick={redo} disabled={redoDisabled} aria-label="Refazer (Ctrl+Shift+Z)" title="Refazer (Ctrl+Shift+Z)">
+                    <Redo2 />
+                  </Button>
+                </>
+              )}
               <Button type="button" size="icon" variant="secondary" onClick={togglePlay} disabled={total <= 0} aria-label={playing ? "Pausar (espaço)" : "Reproduzir (espaço)"}>
                 {playing ? <Pause /> : <Play />}
               </Button>
@@ -1879,15 +1907,9 @@ export function StudioEditor(props: Props) {
         <aside
           id="studio-props"
           aria-label="Propriedades"
-          className={cn("scrollbar-rf order-5 grid content-start gap-3 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:pr-1", !propsOpen && "lg:hidden", focus && "max-lg:hidden")}
+          className={cn("scrollbar-rf relative order-5 grid shrink-0 grid-cols-[minmax(0,1fr)] content-start px-4 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:border-l", !propsOpen && "lg:hidden", focus && "max-lg:hidden")}
         >
-          <section className="grid gap-2 rounded-xl border p-3">
-            <Label htmlFor="studio-title">Nome do projeto</Label>
-            <Input id="studio-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} disabled={!edit} />
-          </section>
-
-          <section className="grid gap-3 rounded-xl border p-3" aria-label="Clipe selecionado">
-            <h2 className="text-sm font-semibold">{sel ? `Clipe ${selIndex + 1} de ${cfg.clips.length}` : "Clipe"}</h2>
+          <PanelSection title={sel ? `Clipe ${selIndex + 1} de ${cfg.clips.length}` : "Clipe"} aria-label="Clipe selecionado">
             {!sel ? (
               <p className="text-xs text-muted-foreground">Selecione um clipe na linha do tempo para cortar, ajustar o áudio ou o enquadramento.</p>
             ) : (
@@ -1941,13 +1963,17 @@ export function StudioEditor(props: Props) {
                 </div>
               </fieldset>
             )}
-          </section>
+          </PanelSection>
 
           {sel && (
-            <section className="grid gap-3 rounded-xl border p-3" aria-label="Cor do clipe">
-              <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-                <Palette className="size-4" aria-hidden /> Cor do clipe {selIndex + 1}
-              </h2>
+            <PanelSection
+              aria-label="Cor do clipe"
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <Palette className="size-4" aria-hidden /> Cor do clipe {selIndex + 1}
+                </span>
+              }
+            >
               <fieldset className="grid gap-3" disabled={!edit}>
                 <legend className="sr-only">Filtro e correção de cor</legend>
                 <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtro">
@@ -1984,10 +2010,10 @@ export function StudioEditor(props: Props) {
                 </div>
                 <p className="text-[11px] text-muted-foreground">A prévia usa o mesmo cálculo de cor do arquivo exportado. Os vídeos originais não são alterados.</p>
               </fieldset>
-            </section>
+            </PanelSection>
           )}
 
-          <section id="exportar" tabIndex={-1} className="grid scroll-mt-4 gap-3 rounded-xl border p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <section id="exportar" tabIndex={-1} className="grid scroll-mt-4 gap-3 border-b py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <h2 className="text-sm font-semibold">Exportar</h2>
             {pendingLoad && (
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
@@ -2124,7 +2150,7 @@ export function StudioEditor(props: Props) {
           </section>
 
           {props.canEdit && (
-            <section className="flex flex-wrap gap-1 rounded-xl border p-2" aria-label="Projeto">
+            <section className="flex flex-wrap gap-1 py-3" aria-label="Projeto">
               <form action={duplicateStudioAction}>
                 <input type="hidden" name="slug" value={props.slug} />
                 <input type="hidden" name="project" value={props.project.id} />
@@ -2160,33 +2186,22 @@ export function StudioEditor(props: Props) {
       <section
         ref={tlRef}
         aria-label="Linha do tempo"
-        className={cn("relative order-2 grid shrink-0 grid-rows-[auto_minmax(0,1fr)] gap-1 rounded-xl border p-2 lg:h-[var(--tl-h)]", focus && "h-[var(--tl-h)]")}
+        className={cn("relative order-2 grid shrink-0 grid-rows-[auto_minmax(0,1fr)] gap-1 border-t px-3 pb-2 pt-1.5 lg:h-[var(--tl-h)]", focus && "h-[var(--tl-h)] rounded-lg border")}
         style={{ ["--tl-h" as string]: `${tlEff}px` }}
       >
-        <div
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Ajustar altura da linha do tempo"
-          aria-valuemin={TL_MIN}
-          aria-valuemax={tlCap}
-          aria-valuenow={tlEff}
-          tabIndex={0}
-          onPointerDown={startResize}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-            e.preventDefault();
-            setTimelineHeight(tlEff + (e.key === "ArrowUp" ? 16 : -16));
-          }}
-          title="Arraste para ajustar a altura da linha do tempo"
-          className="group absolute -top-2 left-1/2 z-10 hidden h-4 w-24 -translate-x-1/2 cursor-ns-resize touch-none place-items-center focus-visible:outline-none lg:grid"
-        >
-          <span className="h-1.5 w-16 rounded-full bg-border transition-colors group-hover:bg-primary/70 group-focus-visible:bg-primary group-focus-visible:ring-2 group-focus-visible:ring-ring" />
-        </div>
+        <ResizeHandle
+          label="Ajustar altura da linha do tempo"
+          axis="y"
+          value={tlEff}
+          min={TL_MIN}
+          max={tlCap}
+          initial={TL_DEFAULT}
+          onChange={setTimelineHeight}
+          className="absolute -top-1.5 left-0 hidden w-full lg:block"
+        />
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Linha do tempo</span>
-          <span aria-live="polite" className={saveState === "error" ? "text-destructive" : undefined}>
-            {saveState === "pending" ? "Salvando…" : saveState === "error" ? "Não foi possível salvar. Verifique a conexão." : "Alterações salvas"}
-          </span>
+          {focus && <SaveStatus state={saveState} />}
           <span>
             {cfg.clips.length} {cfg.clips.length === 1 ? "clipe" : "clipes"} · {fmtP(total)}
           </span>

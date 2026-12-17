@@ -2,13 +2,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
+import { EditorHeader, ResizeHandle, TitleInput, usePanelSize } from "@/components/editor/workspace";
 import {
   AlertCircle,
-  ArrowLeft,
   CalendarPlus,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Copy,
   Download,
@@ -19,7 +18,6 @@ import {
   Minus,
   MoreHorizontal,
   Pause,
-  Pencil,
   Play,
   Plus,
   Save,
@@ -484,29 +482,7 @@ export function EditorialEditor(props: {
   const filesDisabled = !props.canEdit || loadingSources;
 
   // ——— Interface do workspace (só apresentação: não altera dados, validações nem o motor de render) ———
-  const [panelW, setPanelW] = useState(PANEL_DEFAULT);
-  useEffect(() => {
-    // Lido após a hidratação (o servidor não conhece o armazenamento do navegador).
-    const raf = requestAnimationFrame(() => {
-      try {
-        const v = Number(localStorage.getItem(PANEL_KEY));
-        if (v >= PANEL_MIN && v <= PANEL_MAX) setPanelW(v);
-      } catch {
-        /* armazenamento indisponível: fica a largura padrão */
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  const resizePanel = (w: number) => {
-    const v = Math.round(Math.min(PANEL_MAX, Math.max(PANEL_MIN, w)));
-    setPanelW(v);
-    try {
-      localStorage.setItem(PANEL_KEY, String(v));
-    } catch {
-      /* sem persistência */
-    }
-  };
-  const dragFrom = useRef<{ x: number; w: number } | null>(null);
+  const [panelW, resizePanel, panelLimits] = usePanelSize(PANEL_KEY, { min: PANEL_MIN, max: PANEL_MAX, initial: PANEL_DEFAULT });
 
   // Zoom da prévia: 100% = caber inteira no palco (medido); o canvas mantém a resolução REAL do arquivo.
   const [zoom, setZoom] = useState(1);
@@ -574,36 +550,12 @@ export function EditorialEditor(props: {
   return (
     <div className="flex flex-col md:h-full md:min-h-0">
       {/* Barra superior: voltar, trilha, título editável, estado e ações principais */}
-      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-2 md:gap-2 md:px-3">
-        <Link
-          href={`/w/${props.slug}/create`}
-          aria-label="Voltar para Studio"
-          title="Voltar para Studio"
-          className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-        </Link>
-        <div className="flex shrink-0 items-center gap-1.5 max-xl:sr-only">
-          <span className="flex items-center gap-1 text-sm text-muted-foreground">
-            Studio <Sparkles className="size-3.5 text-sidebar-sparkle" aria-hidden />
-          </span>
-          <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
-          <h1 className="whitespace-nowrap text-sm font-semibold">Card Editorial</h1>
-        </div>
-        <span aria-hidden className="mx-1 hidden h-5 w-px shrink-0 bg-border xl:block" />
-        <div className="relative min-w-0 flex-1 md:max-w-[18rem]">
-          <input
-            id="ec-title"
-            aria-label="Título interno"
-            value={title}
-            maxLength={120}
-            placeholder="Card sem título"
-            onChange={(e) => (setTitle(e.target.value), touch())}
-            disabled={!props.canEdit}
-            className="h-8 w-full truncate rounded-md border border-transparent bg-transparent pl-2 pr-7 text-sm font-medium transition-colors placeholder:text-muted-foreground hover:border-input focus-visible:border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-          />
-          {props.canEdit && <Pencil className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />}
-        </div>
+      <EditorHeader
+        backHref={`/w/${props.slug}/create`}
+        tool="Card Editorial"
+        title={<TitleInput id="ec-title" label="Título interno" value={title} placeholder="Card sem título" disabled={!props.canEdit} onChange={(v) => (setTitle(v), touch())} />}
+        status={
+          <>
         <Badge variant={STATUS[status].variant} className="min-w-0 max-w-[9rem] shrink truncate">
           {STATUS[status].label}
         </Badge>
@@ -615,7 +567,10 @@ export function EditorialEditor(props: {
             <span className="max-xl:sr-only">Alterações não salvas</span>
           </Badge>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+          </>
+        }
+        actions={
+          <>
           {props.canEdit && <div className="flex items-center gap-2 max-md:hidden">{mainActions}</div>}
           {props.canEdit && (
             <DropdownMenu modal={false}>
@@ -635,8 +590,9 @@ export function EditorialEditor(props: {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-        </div>
-      </header>
+        </>
+        }
+      />
 
       {/* Corpo: painel de propriedades (redimensionável) + palco da prévia. No celular as partes viram uma coluna. */}
       <div className="contents md:grid md:min-h-0 md:flex-1 md:grid-rows-[minmax(0,1fr)]" style={{ gridTemplateColumns: `min(${panelW}px, 42%) minmax(0,1fr)` }}>
@@ -882,35 +838,13 @@ export function EditorialEditor(props: {
             </EditorTabPanel>
           </form>
           {/* Alça de redimensionamento do painel (arrastar, setas do teclado; duplo clique volta ao padrão) */}
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Largura do painel de propriedades"
-            aria-valuemin={PANEL_MIN}
-            aria-valuemax={PANEL_MAX}
-            aria-valuenow={panelW}
-            tabIndex={0}
-            title="Arraste para redimensionar"
-            className="group absolute -right-1.5 top-0 z-20 hidden h-full w-3 cursor-col-resize touch-none focus-visible:outline-none md:block"
-            onPointerDown={(e) => {
-              dragFrom.current = { x: e.clientX, w: panelW };
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={(e) => dragFrom.current && resizePanel(dragFrom.current.w + e.clientX - dragFrom.current.x)}
-            onPointerUp={() => (dragFrom.current = null)}
-            onPointerCancel={() => (dragFrom.current = null)}
-            onDoubleClick={() => resizePanel(PANEL_DEFAULT)}
-            onKeyDown={(e) => {
-              const d = e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0;
-              if (e.key === "Home") resizePanel(PANEL_MIN);
-              else if (e.key === "End") resizePanel(PANEL_MAX);
-              else if (d) resizePanel(panelW + d);
-              else return;
-              e.preventDefault();
-            }}
-          >
-            <span aria-hidden className="mx-auto block h-full w-px bg-transparent transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary" />
-          </div>
+          <ResizeHandle
+            label="Largura do painel de propriedades"
+            value={panelW}
+            {...panelLimits}
+            onChange={resizePanel}
+            className="absolute -right-1.5 top-0 hidden h-full md:block"
+          />
         </div>
 
         {/* Palco da prévia */}

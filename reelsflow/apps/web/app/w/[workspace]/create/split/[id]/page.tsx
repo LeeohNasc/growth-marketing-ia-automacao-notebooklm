@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { Download } from "lucide-react";
 import { StudioShell } from "@/components/studio-shell";
-import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { can, normalizeSplit } from "@reelsflow/domain";
 import { requireWorkspace } from "@/lib/session";
@@ -59,19 +57,7 @@ export default async function SplitProjectPage({
   }
 
   return (
-    <StudioShell
-      backHref={`/w/${slug}/create`}
-      backLabel="Voltar para Studio"
-      tool="Tela Dividida"
-      description="A prévia usa as mesmas regras de enquadramento e tempo do arquivo final. Os vídeos de origem nunca são alterados."
-      actions={
-        <Button asChild size="sm">
-          <a href="#gerar">
-            <Download aria-hidden /> Exportar
-          </a>
-        </Button>
-      }
-    >
+    <StudioShell backHref={`/w/${slug}/create`} backLabel="Voltar para Studio" tool="Tela Dividida" fill bare>
       <SplitEditor
         slug={slug}
         workspaceId={workspace.id}

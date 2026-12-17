@@ -169,7 +169,11 @@ export function AssistantWidget({ slug, workspaceId, userId, canEdit }: Props) {
       const r = btn.getBoundingClientRect();
       const base = { left: r.left - 8, right: r.right + 8, top: r.top + liftRef.current - 8, bottom: r.bottom + liftRef.current + 8 };
       // Geometria (não elementsFromPoint): botões desabilitados não recebem ponteiro, mas continuam sendo controles.
+      // Página que não rola (editores imersivos que ocupam a janela): nenhum controle sai de baixo do botão ao rolar,
+      // então todos contam como fixos.
+      const pageFixed = document.documentElement.scrollHeight <= window.innerHeight + 1;
       const persistent = (el: Element) => {
+        if (pageFixed) return true;
         for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
           const pos = getComputedStyle(node).position;
           if (pos === "fixed" || pos === "sticky") return true;

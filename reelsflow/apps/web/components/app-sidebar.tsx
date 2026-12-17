@@ -13,8 +13,8 @@ import { cn } from "@/lib/utils";
 
 export const SIDEBAR_COOKIE = "cf_sidebar";
 
-/** Telas de edição imersivas: a barra começa recolhida (só ícones) para dar a largura ao editor. */
-const IMMERSIVE = /\/create\/editorial\/[0-9a-f-]{36}\/?$/;
+/** Editores imersivos do Studio: o menu principal entra recolhido (a pessoa pode expandir; não altera a preferência salva). */
+const IMMERSIVE = /\/create\/(?:(?:editorial|studio|split)\/[0-9a-f-]{36}|clips)\/?$/;
 
 export type SidebarProps = {
   slug: string;

@@ -1,6 +1,6 @@
 import * as React from "react";
 import Link from "next/link";
-import { Check, Layers, Send } from "lucide-react";
+import { Check, Layers, Lock, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -146,10 +146,10 @@ export function Stepper({
                         : "border-border-strong bg-card text-muted-foreground",
                   )}
                 >
-                  {s.done && !active ? <Check className="size-3.5" /> : i + 1}
+                  {s.done && !active ? <Check className="size-3.5" /> : !s.enabled && !active ? <Lock className="size-3.5" /> : i + 1}
                 </span>
                 <span className="sr-only sm:not-sr-only sm:truncate">{s.label}</span>
-                <span className="sr-only">{s.done ? " (concluída)" : ""}</span>
+                <span className="sr-only">{s.done ? " (concluída)" : !s.enabled ? " (bloqueada)" : ""}</span>
               </button>
               {i < steps.length - 1 && <span aria-hidden className={cn("h-px min-w-3 flex-1", s.done ? "bg-primary/50" : "bg-border")} />}
             </li>
