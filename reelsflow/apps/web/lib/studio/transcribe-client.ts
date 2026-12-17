@@ -31,6 +31,27 @@ const asResult = (r: RouteReply): TranscribeResult =>
     ? { ok: true, segments: r.segments as TranscriptSegment[], cached: Boolean(r.cached) }
     : { ok: false, code: r.code ?? "error", message: r.message ?? "Não foi possível transcrever agora." };
 
+/**
+ * Vídeo → áudio já extraído dele (só neste navegador). Evita extrair e enviar o mesmo áudio de novo
+ * (gasta armazenamento) e deixa a transcrição em cache da rota ser reaproveitada sem custo.
+ */
+const AUDIO_KEY = (videoId: string) => `zellon:audio-of:${videoId}`;
+export function extractedAudioFor(videoId: string): string | null {
+  try {
+    return localStorage.getItem(AUDIO_KEY(videoId));
+  } catch {
+    return null;
+  }
+}
+function rememberExtractedAudio(videoId: string, audioId: string | null) {
+  try {
+    if (audioId) localStorage.setItem(AUDIO_KEY(videoId), audioId);
+    else localStorage.removeItem(AUDIO_KEY(videoId));
+  } catch {
+    /* sem armazenamento local: apenas não reaproveita */
+  }
+}
+
 export async function transcribeMedia(args: {
   supabase: SupabaseClient;
   workspaceId: string;
@@ -49,10 +70,23 @@ export async function transcribeMedia(args: {
     const first = await callRoute(workspaceId, mediaId, language, signal);
     if (first.code !== "unsupported_format" && first.code !== "file_too_large") return asResult(first);
 
+    // áudio extraído antes (e ainda na Biblioteca): transcreve direto, sem extrair/enviar de novo
+    const known = extractedAudioFor(mediaId);
+    if (known) {
+      const { data } = await supabase.from("media_assets").select("id, duration_ms, status, deleted_at").eq("id", known).maybeSingle();
+      const row = data as { duration_ms: number | null; status: string; deleted_at: string | null } | null;
+      if (row && !row.deleted_at && row.status !== "failed" && row.duration_ms) {
+        args.onStep?.("transcribing");
+        return asResult(await callRoute(workspaceId, known, language, signal));
+      }
+      rememberExtractedAudio(mediaId, null);
+    }
+
     args.onStep?.("extracting", 0);
     const audio = await extractSpeechAudio(await args.getBlob(), { signal, onProgress: (p) => args.onStep?.("extracting", p) });
     args.onStep?.("uploading");
     const { mediaId: audioId } = await uploadToLibrary(supabase, { workspaceId, blob: audio.blob, name: `Áudio de ${args.mediaName}`.slice(0, 80), mime: "audio/mp4" });
+    rememberExtractedAudio(mediaId, audioId);
     // a rota usa a duração gravada pela análise do worker: espera ela aparecer
     args.onStep?.("waiting");
     const deadline = Date.now() + (args.waitMs ?? 120_000);

@@ -251,6 +251,8 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     }
   };
 
+  // Em erro/cancelamento, os iteradores de quadros abertos são encerrados (libera decodificadores e quadros em espera).
+  let releaseIterators: () => Promise<void> = async () => {};
   try {
     const canvas = document.createElement("canvas");
     canvas.width = W;
@@ -278,6 +280,10 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     // 2ª trilha: um iterador por clipe da sobreposição (quadros [primeiro, último] dentro do vídeo final)
     const ovFrames = overlays.map((o) => ({ o, first: Math.ceil(o.startAtS * fps - 1e-6), last: Math.min(frames, Math.ceil(overlayEnd(o) * fps - 1e-6)) - 1 }));
     let ovCur: { id: string; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
+    releaseIterators = async () => {
+      await cur?.iter.return(undefined);
+      await ovCur?.iter.return(undefined);
+    };
     const overlayFrame = async (i: number) => {
       const x = ovFrames.find((f) => i >= f.first && i <= f.last);
       if (!x) {
@@ -397,6 +403,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     throw new SplitRenderError("encode_failed", `Falha ao gerar o vídeo: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     opts.signal?.removeEventListener("abort", abort);
+    await releaseIterators().catch(() => undefined);
   }
 }
 

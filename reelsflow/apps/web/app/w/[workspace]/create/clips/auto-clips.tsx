@@ -15,6 +15,7 @@ import {
   TRANSCRIBE_LANGUAGES,
   adjustCandidate,
   buildClipProject,
+  estimateStudioExportBytes,
   findClipCandidates,
   mergeWithFallback,
   parseSrt,
@@ -26,11 +27,11 @@ import {
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
-import { uploadToLibrary } from "@/lib/split/library";
+import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
 import { createClient } from "@/lib/supabase/client";
 import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
-import { transcribeMedia } from "@/lib/studio/transcribe-client";
+import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
 import { analyzeClipsWithAi } from "@/lib/studio/clips-ai-client";
 import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
@@ -74,6 +75,8 @@ type Item = { c: ClipCandidate; approved: boolean; offsetX: number };
 const LANG_LABEL: Record<TranscribeLanguage, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 /** Cortes gerados em sequência (um por vez): memória e CPU sob controle em aparelhos modestos. */
+/** Rótulo editorial a partir da nota (clareza, gancho, contexto). Não é previsão de alcance. */
+const editorialLabel = (score: number) => (score >= 75 ? "destaque forte" : score >= 55 ? "bom trecho" : "trecho regular");
 const MAX_BATCH = 10;
 
 export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number }) {
@@ -106,6 +109,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [useAi, setUseAi] = useState(aiAvailable);
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [withCaptions, setWithCaptions] = useState(true);
   const [preset, setPreset] = useState<CaptionPreset>("bold");
@@ -218,7 +222,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setError(null);
     setBusy("Procurando transcrição salva…");
     const e = epoch.current;
-    const { data } = await supabase.from("studio_transcripts").select("segments, language").eq("media_id", mediaId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    // a transcrição pode estar no vídeo ou no áudio extraído dele (MOV ou acima de 24 MB)
+    const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
+    const { data } = await supabase.from("studio_transcripts").select("segments, language").in("media_id", ids).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (e !== epoch.current) return;
     setBusy(null);
     const segs = (data as { segments: unknown } | null)?.segments;
@@ -232,7 +238,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     setError(null);
     setBusy("Pedindo a transcrição…");
     const e = epoch.current;
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    setTranscribing(true);
     const r = await transcribeMedia({
+      signal: ctl.signal,
       supabase,
       workspaceId,
       mediaId,
@@ -241,9 +251,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       getBlob: async () => (await sourceBlob()).blob,
       onStep: (st, p) => e === epoch.current && setBusy(st === "extracting" ? `Extraindo o áudio… ${Math.round((p ?? 0) * 100)}%` : st === "uploading" ? "Enviando o áudio…" : st === "waiting" ? "Analisando o áudio…" : "Transcrevendo…"),
     });
+    if (abortRef.current === ctl) abortRef.current = null;
+    setTranscribing(false);
     if (e !== epoch.current) return;
     setBusy(null);
-    if (!r.ok) return setError(r.message);
+    if (!r.ok) return r.code === "canceled" ? undefined : setError(r.message);
     if (!r.segments.length) return setError("Nenhuma fala encontrada no vídeo.");
     setSegments(r.segments);
     setSegSource(r.cached ? "transcrição salva" : "transcrição");
@@ -253,14 +265,14 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!sourceReady) return;
     setError(null);
     if (file.size > 2_000_000) return setError("Arquivo grande demais (máximo 2 MB).");
-    setBusy("Lendo o SRT…");
+    setBusy("Lendo as legendas…");
     try {
       const r = parseSrt(await file.text());
-      if (!r.ok || !r.cues.length) return setError("Não foi possível ler o arquivo SRT.");
+      if (!r.ok || !r.cues.length) return setError("Não foi possível ler o arquivo de legendas (SRT ou VTT).");
       setSegments(r.cues.map((c) => ({ s: c.s, e: c.e, t: c.t })));
       setSegSource(`SRT (${r.cues.length} trechos)`);
     } catch {
-      setError("Não foi possível ler o arquivo SRT.");
+      setError("Não foi possível ler o arquivo de legendas (SRT ou VTT).");
     } finally {
       setBusy(null);
     }
@@ -324,9 +336,21 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaId, video?.status, segments, busy, error]);
 
-  function preview(c: ClipCandidate) {
+  async function preview(c: ClipCandidate) {
     const v = videoEl.current;
-    if (!v || !sourceReady || blobRef.current?.id !== mediaId) return;
+    if (!v || !sourceReady) return;
+    if (blobRef.current?.id !== mediaId) {
+      // o vídeo ainda não foi baixado (ex.: cortes vindos de transcrição salva): baixa agora em vez de não fazer nada
+      setBusy("Carregando o vídeo para a prévia…");
+      try {
+        await sourceBlob();
+      } catch (e) {
+        setBusy(null);
+        return setError(e instanceof SplitRenderError ? e.message : "Não foi possível carregar o vídeo para a prévia.");
+      }
+      setBusy(null);
+    }
+    if (!blobRef.current) return;
     if (v.src !== blobRef.current.url) v.src = blobRef.current.url;
     v.currentTime = c.startS;
     stopAt.current = c.endS;
@@ -385,7 +409,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         projectId = ins.data.id;
         set(x.c.id, { projectId });
         await supabase.rpc("set_studio_render_state", { p_project: projectId, p_state: "rendering" });
-        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: "high", captions: p.captions, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
+        // corte longo em 1080p pode passar de 50 MB: usa qualidade média antes de renderizar, em vez de falhar no envio
+        const clipQuality = estimateStudioExportBytes(x.c.endS - x.c.startS, resolution, "high") <= MAX_SPLIT_BYTES ? "high" : "medium";
+        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: clipQuality, captions: p.captions, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
         const url = URL.createObjectURL(r.blob);
         set(x.c.id, { phase: "uploading", progress: 1, url });
         const { mediaId: out } = await uploadToLibrary(supabase, { workspaceId, blob: r.blob, name: p.title, thumbnail: r.thumbnail });
@@ -566,12 +592,12 @@ video ? (
             Usar salva
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>
-            <FileUp aria-hidden /> Importar SRT
+            <FileUp aria-hidden /> Importar SRT/VTT
           </Button>
           <input
             ref={fileRef}
             type="file"
-            accept=".srt,application/x-subrip,text/plain"
+            accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
             className="hidden"
             data-testid="clips-srt-input"
             onChange={(e) => {
@@ -620,8 +646,8 @@ video ? (
         {busy && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
             <Loader2 className="size-3.5 animate-spin" aria-hidden /> {busy}
-            {analyzing && (
-              <Button type="button" size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid="clips-ai-cancel">
+            {(analyzing || transcribing) && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid={transcribing ? "clips-transcribe-cancel" : "clips-ai-cancel"}>
                 Cancelar
               </Button>
             )}
@@ -650,13 +676,23 @@ video ? (
               <li key={x.c.id} className={cn("grid gap-2 rounded-xl border bg-card p-3", x.approved && "border-primary")}>
                 <div className="flex flex-wrap items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{x.c.title}</p>
+                    <input
+                      type="text"
+                      value={x.c.title}
+                      maxLength={80}
+                      disabled={running}
+                      aria-label="Título do corte"
+                      data-testid="clip-title"
+                      onChange={(e) => update(x.c.id, (y) => ({ ...y, c: { ...y.c, title: e.target.value } }))}
+                      onBlur={(e) => !e.target.value.trim() && update(x.c.id, (y) => ({ ...y, c: { ...y.c, title: `Corte ${fmt(y.c.startS)}` } }))}
+                      className="w-full truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-medium hover:border-border focus:border-border"
+                    />
                     <p className="text-xs text-muted-foreground">
-                      {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · nota {x.c.score}/100 · {x.c.source === "ai" ? "IA" : "automático"}
+                      {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · {editorialLabel(x.c.score)} (nota {x.c.score}/100) · {x.c.source === "ai" ? "IA" : "automático"}
                     </p>
                     <p className="text-xs text-muted-foreground">{x.c.reason}</p>
                   </div>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => preview(x.c)} aria-label="Ver trecho">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => void preview(x.c)} aria-label="Ver trecho">
                     <Play aria-hidden />
                   </Button>
                   <Button type="button" size="sm" variant={x.approved ? "default" : "outline"} onClick={() => update(x.c.id, (y) => ({ ...y, approved: !y.approved }))} disabled={running} aria-pressed={x.approved}>

@@ -321,6 +321,7 @@ export function StudioEditor(props: Props) {
   // Resoluções que o codificador DESTE aparelho aceita no formato atual (null = ainda verificando).
   const [encodable, setEncodable] = useState<(1920 | 1280)[] | null>(null);
   const [quality, setQuality] = useState<"high" | "medium">("high");
+  const [safeZones, setSafeZones] = useState(false);
   const [render, setRender] = useState<RenderState>({ phase: "idle", progress: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoEls = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -410,6 +411,8 @@ export function StudioEditor(props: Props) {
   const dimLabel = (r: 1920 | 1280) => { const d = studioOutputSize(cfg.format, r); return `${d.width}×${d.height}`; };
   const estBytes = estimateStudioExportBytes(total, resolution, quality);
   const tooBig = total > 0 && estBytes > MAX_SPLIT_BYTES;
+  // primeira configuração menor que cabe no limite (sugerida com um clique)
+  let fitAlt: readonly [1920 | 1280, "high" | "medium", string] | undefined;
   if (tooBig) {
     const alt = (
       [
@@ -418,6 +421,7 @@ export function StudioEditor(props: Props) {
         [1280, "medium", `${dimLabel(1280)} em qualidade média`],
       ] as const
     ).find(([r, q]) => estimateStudioExportBytes(total, r, q) <= MAX_SPLIT_BYTES);
+    fitAlt = alt;
     shownIssues.push({
       code: "too_big",
       message:
@@ -576,7 +580,17 @@ export function StudioEditor(props: Props) {
     for (const id of studioMediaIds(cfg)) if (!sources[id] && !loadingRef.current.has(id) && !loadError[id]) void ensureSource(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg]);
-  useEffect(() => () => Object.values(sources).forEach((s) => URL.revokeObjectURL(s.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Libera, ao sair, TODOS os endereços locais criados (fontes carregadas depois e o MP4 exportado), não só os da 1ª renderização.
+  const sourcesRef = useRef(sources);
+  sourcesRef.current = sources;
+  const exportUrlRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      Object.values(sourcesRef.current).forEach((s) => URL.revokeObjectURL(s.url));
+      if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
+    },
+    [],
+  );
 
   async function addFromLibrary(mediaId: string) {
     const info = await ensureSource(mediaId);
@@ -1370,6 +1384,9 @@ export function StudioEditor(props: Props) {
       const blobs = Object.fromEntries(Object.entries(sources).map(([k, s]) => [k, s.blob]));
       const r = await renderStudioVideo(cfg, blobs, { resolution, quality, captions: capCues.length ? caps : null, watermark: cfg.watermark ? wmImgRef.current : null, signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
       const url = URL.createObjectURL(r.blob);
+      // nova exportação substitui a anterior: o MP4 antigo deixa de ficar preso na memória
+      if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
+      exportUrlRef.current = url;
       setRender({ phase: "uploading", progress: 1, url });
       const { mediaId } = await uploadToLibrary(supabase, { workspaceId: props.workspaceId, blob: r.blob, name: title || "Vídeo", thumbnail: r.thumbnail });
       const { error } = await supabase.rpc("attach_studio_render", { p_project: props.project.id, p_media: mediaId });
@@ -1730,7 +1747,7 @@ export function StudioEditor(props: Props) {
         {/* prévia */}
         <section aria-label="Prévia" className={cn("@container order-1 flex min-h-0 flex-col items-center gap-2 rounded-xl border bg-black/30 p-2 lg:order-none", focus && "max-lg:flex-1")}>
           {/* Palco: a prévia ocupa o maior retângulo no formato do projeto que cabe aqui (medido), com a proporção do arquivo final. */}
-          <div ref={stageRef} className={cn("flex min-h-0 w-full items-center justify-center", focus ? "flex-1" : "h-[56dvh] lg:h-auto lg:flex-1")}>
+          <div ref={stageRef} className={cn("relative flex min-h-0 w-full items-center justify-center", focus ? "flex-1" : "h-[56dvh] lg:h-auto lg:flex-1")}>
             <canvas
               ref={canvasRef}
               role="img"
@@ -1744,7 +1761,27 @@ export function StudioEditor(props: Props) {
               className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "h-full", tool === "text" && (cfg.texts?.length ?? 0) > 0 && "touch-none")}
               style={view.w ? { width: view.w, height: view.h } : { aspectRatio: `${out.width} / ${out.height}` }}
             />
+            {safeZones && view.w && (cfg.format ?? "9:16") === "9:16" ? (
+              // Guia aproximado (só na prévia, não sai no arquivo): faixas onde a interface de Reels/Shorts/TikTok costuma cobrir.
+              <div
+                aria-hidden
+                data-testid="studio-safe-zones"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg"
+                style={{ width: view.w, height: view.h }}
+              >
+                <div className="absolute inset-x-0 top-0 bg-destructive/25" style={{ height: "14.8%" }} />
+                <div className="absolute inset-x-0 bottom-0 bg-destructive/25" style={{ height: "20.8%" }} />
+                <div className="absolute right-0 bg-destructive/20" style={{ top: "14.8%", bottom: "20.8%", width: "16%" }} />
+                <div className="absolute border-2 border-dashed border-info" style={{ top: "14.8%", bottom: "20.8%", left: "8.9%", right: "16%" }} />
+              </div>
+            ) : null}
           </div>
+          {(cfg.format ?? "9:16") === "9:16" ? (
+            <label className="flex items-center gap-2 self-start text-[11px] text-muted-foreground">
+              <input type="checkbox" checked={safeZones} onChange={(e) => setSafeZones(e.target.checked)} data-testid="studio-safe-zones-toggle" className="accent-[var(--color-primary)]" />
+              Mostrar zonas seguras (Reels, Shorts, TikTok) — guia aproximado, não sai no vídeo
+            </label>
+          ) : null}
           {Object.entries(sources).map(([id, s]) => (
             <video
               key={id}
@@ -1967,6 +2004,20 @@ export function StudioEditor(props: Props) {
                 ))}
               </ul>
             )}
+            {fitAlt && !busy ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                data-testid="studio-fit-size"
+                onClick={() => {
+                  setResolution(fitAlt[0]);
+                  setQuality(fitAlt[1]);
+                }}
+              >
+                Usar {fitAlt[2]} (cabe em 50 MB)
+              </Button>
+            ) : null}
             <label className="grid gap-1 text-[11px] text-muted-foreground">
               Formato
               <NativeSelect

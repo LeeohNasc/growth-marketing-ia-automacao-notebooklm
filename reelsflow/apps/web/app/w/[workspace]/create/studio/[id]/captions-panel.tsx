@@ -88,7 +88,7 @@ export function CaptionsPanel({
     if (!media) return;
     if (file.size > 2_000_000) return setSrtMsg("Arquivo grande demais (máximo 2 MB).");
     const r = parseSrt(await file.text());
-    if (!r.ok || !r.cues.length) return setSrtMsg("Não foi possível ler o arquivo SRT.");
+    if (!r.ok || !r.cues.length) return setSrtMsg("Não foi possível ler o arquivo de legendas (SRT ou VTT).");
     const prefix = `s${Date.now().toString(36)}`;
     onChange(setTrack(caps, media, { language: lang, source: "srt", cues: r.cues.map((c, i) => ({ id: `${prefix}${i}`, ...c })) }));
     setSrtMsg(`${r.cues.length} legendas importadas (tempos do vídeo original).`);
