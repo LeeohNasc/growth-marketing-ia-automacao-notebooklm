@@ -243,9 +243,9 @@ describe("Transcrição — limites e custo", () => {
   it("teto acumulado sob concorrência: pedidos simultâneos não ultrapassam", async () => {
     const users = await Promise.all(Array.from({ length: 6 }, (_, i) => createUser({ email: uniqueEmail(`tr-c${i}`) })));
     const wss = await Promise.all(users.map((u, i) => createWorkspaceAs(u, `TR C${i}`)));
-    const ms = await Promise.all(users.map((u, i) => media(wss[i].id, u)));
+    const ms = await Promise.all(users.map((u, i) => media(wss[i]!.id, u)));
     await settings({ total_seconds_cap: 100 });
-    const rs = await Promise.all(users.map((u, i) => begin(u, wss[i].id, ms[i], "pt", 30)));
+    const rs = await Promise.all(users.map((u, i) => begin(u, wss[i]!.id, ms[i]!, "pt", 30)));
     expect(rs.filter((r) => r.ok).length).toBe(3);
     expect(rs.filter((r) => r.reason === "total_limit").length).toBe(3);
     expect(Number((await pool.query("select total_seconds_used from public.transcribe_settings")).rows[0].total_seconds_used)).toBe(90);

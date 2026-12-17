@@ -149,23 +149,23 @@ describe("Chave do servidor (migration 44): não permite agir em nome de outro u
   it("B, mesmo COM a chave, não fecha a reserva de A (id + token de A); A continua podendo fechar", async () => {
     if (!(await hasServerKey())) return;
     const { users, wss } = await scenario(2);
-    const a = await serverBegin(users[0], wss[0]);
+    const a = await serverBegin(users[0]!, wss[0]!);
     expect(a.ok).toBe(true);
-    const byB = await as(users[1], async (db) => (await db.query(FIN, [a.id, a.token, SERVER_KEY])).rows[0].r);
+    const byB = await as(users[1]!, async (db) => (await db.query(FIN, [a.id, a.token, SERVER_KEY])).rows[0].r);
     expect(byB).not.toBe("finished");
     const st = await pool.query("select status, user_id from public.ai_requests where id = $1", [a.id]);
-    expect(st.rows[0]).toMatchObject({ status: "running", user_id: users[0] });
-    expect(await as(users[0], async (db) => (await db.query(FIN, [a.id, a.token, SERVER_KEY])).rows[0].r)).toBe("finished");
+    expect(st.rows[0]).toMatchObject({ status: "running", user_id: users[0]! });
+    expect(await as(users[0]!, async (db) => (await db.query(FIN, [a.id, a.token, SERVER_KEY])).rows[0].r)).toBe("finished");
   });
 
   it("B, COM a chave, não reserva no workspace de A (não é membro)", async () => {
     if (!(await hasServerKey())) return;
     const { users, wss } = await scenario(2);
-    const r = await as(users[1], async (db) =>
-      (await db.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2) as r", [wss[0], SERVER_KEY])).rows[0].r,
-    ).catch((e: { code?: string }) => ({ ok: false, code: e.code }));
+    const r = await as(users[1]!, async (db) =>
+      (await db.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2) as r", [wss[0]!, SERVER_KEY])).rows[0].r,
+    ).catch((e: { code?: string }) => ({ ok: false, code: e.code })) as { ok: boolean };
     expect(r.ok).toBe(false);
-    expect(Number((await pool.query("select count(*) from public.ai_requests where workspace_id = $1", [wss[0]])).rows[0].count)).toBe(0);
+    expect(Number((await pool.query("select count(*) from public.ai_requests where workspace_id = $1", [wss[0]!])).rows[0].count)).toBe(0);
   });
 
   it("a chave sozinha (sem sessão) não serve: anon recusado; authenticated sem usuário recusado", async () => {
@@ -175,11 +175,11 @@ describe("Chave do servidor (migration 44): não permite agir em nome de outro u
     try {
       await c.query("begin");
       await c.query("set local role anon");
-      await expect(c.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2)", [wss[0], SERVER_KEY])).rejects.toMatchObject({ code: "42501" });
+      await expect(c.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2)", [wss[0]!, SERVER_KEY])).rejects.toMatchObject({ code: "42501" });
       await c.query("rollback");
       await c.query("begin");
       await c.query("set local role authenticated");
-      await expect(c.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2)", [wss[0], SERVER_KEY])).rejects.toMatchObject({ code: expect.stringMatching(/^(28000|42501)$/) });
+      await expect(c.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2)", [wss[0]!, SERVER_KEY])).rejects.toMatchObject({ code: expect.stringMatching(/^(28000|42501)$/) });
       await c.query("rollback");
     } finally {
       c.release();
@@ -191,7 +191,7 @@ describe("Chave do servidor (migration 44): não permite agir em nome de outro u
     const { users, wss } = await scenario(1);
     for (const k of [SERVER_KEY.slice(0, -1) + "X", SERVER_KEY + " ", "curta", "", null]) {
       await expect(
-        as(users[0], (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2)", [wss[0], k])),
+        as(users[0]!, (db) => db.query("select public.ai_begin($1, 'caption', 'fast', 10, 100, 1, $2)", [wss[0]!, k])),
       ).rejects.toMatchObject({ code: "42501" });
     }
   });

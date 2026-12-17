@@ -77,7 +77,8 @@ export function uniqueEmail(prefix: string): string {
 }
 
 /** Espera que a promessa rejeite com erro Postgres cujo código está em `codes`. */
-export async function expectPgError(p: Promise<unknown>, codes: string[]): Promise<string> {
+export async function expectPgError(p: Promise<unknown>, codes: string | string[]): Promise<string> {
+  if (typeof codes === "string") codes = [codes];
   try {
     await p;
   } catch (err) {

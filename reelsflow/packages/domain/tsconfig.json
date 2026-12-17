@@ -1,1 +1,6 @@
-{ "extends": "../../tsconfig.base.json", "compilerOptions": { "noEmit": true, "types": [], "resolveJsonModule": true }, "include": ["src"] }
+{
+  "extends": "../../tsconfig.base.json",
+  // DOM só pelos tipos universais usados no domínio (URL, TextEncoder), presentes no navegador, no Node e no Deno.
+  "compilerOptions": { "noEmit": true, "types": [], "resolveJsonModule": true, "lib": ["ES2022", "DOM"] },
+  "include": ["src"]
+}
