@@ -535,7 +535,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         data-testid="auto-clips"
       >
         {/* Origem do vídeo (etapa 1) */}
-        <section className="relative grid min-h-0 content-start gap-3 border-b p-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-4 scrollbar-rf" aria-label="Origem do vídeo">
+        <section className="relative grid content-start lg:min-h-0 gap-3 border-b p-3 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-4 scrollbar-rf" aria-label="Origem do vídeo">
           <ResizeHandle label="Largura do painel de origem" value={leftW} {...leftLimits} onChange={setLeftW} className="absolute -right-1.5 top-0 hidden h-full lg:block" />
           <h2 id="clips-s1" className="scroll-mt-3 text-sm font-semibold">Origem do vídeo</h2>
           <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/40 p-1" role="radiogroup" aria-label="Origem do vídeo" data-testid="clips-source-picker">
@@ -593,7 +593,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         </section>
 
         {/* Palco: prévia ampla do vídeo selecionado (só ele) e, abaixo, os momentos sugeridos */}
-        <section className="grid min-h-0 content-start gap-3 bg-muted/30 p-3 lg:overflow-y-auto lg:p-4 scrollbar-rf" aria-label="Prévia e cortes sugeridos">
+        <section className="grid content-start gap-3 lg:min-h-0 bg-muted/30 p-3 lg:overflow-y-auto lg:p-4 scrollbar-rf" aria-label="Prévia e cortes sugeridos">
           <div className={cn("grid place-items-center", video ? "" : "min-h-56 lg:min-h-[50%]")}>
             <video
               ref={videoEl}
@@ -727,7 +727,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         </section>
 
         {/* Ações contextuais das etapas 2–4 */}
-        <section className="relative flex min-h-0 flex-col border-t lg:border-l lg:border-t-0" aria-label="Etapas do processamento">
+        <section className="relative flex flex-col lg:min-h-0 border-t lg:border-l lg:border-t-0" aria-label="Etapas do processamento">
           <ResizeHandle label="Largura do painel de etapas" value={rightW} {...rightLimits} onChange={setRightW} grow="left" className="absolute -left-1.5 top-0 hidden h-full lg:block" />
           <div className="scrollbar-rf min-h-0 flex-1 px-3 lg:overflow-y-auto lg:px-4">
             <fieldset disabled={!sourceReady} className={cn("m-0 grid min-w-0 gap-3 border-0 border-b py-4", !sourceReady && "opacity-50")} data-testid="clips-step-transcribe">

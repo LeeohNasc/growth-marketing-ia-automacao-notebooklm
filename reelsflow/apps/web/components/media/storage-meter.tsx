@@ -22,7 +22,7 @@ export function StorageMeter({ cap, compact = false, className }: { cap: Storage
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
         <span className={compact ? "text-muted-foreground" : "font-medium"}>Armazenamento</span>
         <span className="text-tech text-muted-foreground">
-          {formatBytes(cap.used_bytes)} de {formatBytes(cap.limit_bytes)} · {formatBytes(free)} livres
+          {formatBytes(cap.used_bytes)} de {formatBytes(cap.limit_bytes)} · {free > 0 ? `${formatBytes(free)} livres` : "limite atingido"}
         </span>
       </div>
       <div
