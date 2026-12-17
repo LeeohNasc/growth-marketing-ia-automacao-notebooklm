@@ -60,9 +60,9 @@ function YouTubeIcon({ className }: { className?: string }) {
   );
 }
 const SOURCES: { id: SourceMode; label: string; Icon: (p: { className?: string }) => React.ReactNode }[] = [
-  { id: "library", label: "Biblioteca", Icon: FolderOpen },
-  { id: "youtube", label: "YouTube", Icon: YouTubeIcon },
-  { id: "link", label: "Outro link", Icon: Link2 },
+  { id: "library", label: "Biblioteca ou upload", Icon: FolderOpen },
+  { id: "link", label: "Drive, Dropbox ou URL", Icon: Link2 },
+  { id: "youtube", label: "YouTube (referência)", Icon: YouTubeIcon },
 ];
 const ORIGIN_LABEL: Record<string, string> = { library: "Biblioteca", gdrive: "Importado do Google Drive", dropbox: "Importado do Dropbox", direct: "Importado por link direto" };
 const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -423,11 +423,11 @@ video ? (
           </div>
         ) : sourceMode === "youtube" && linkKind === "youtube" ? (
           <div className="grid gap-3 rounded-xl border bg-card p-4 text-sm" data-testid="clips-youtube-waiting">
-            <p className="flex items-center gap-2 font-semibold"><Loader2 className="size-4 text-primary" aria-hidden /> Aguardando arquivo original</p>
-            <p className="text-xs text-muted-foreground">O YouTube não permite baixar o vídeo por este link. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
+            <p className="font-semibold">Vídeo do YouTube identificado (somente referência)</p>
+            <p className="text-xs text-muted-foreground">O Zellon AI não baixa vídeos do YouTube. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
             <ol className="grid list-decimal gap-1 pl-5 text-xs text-muted-foreground">
               <li>No YouTube Studio, abra <span className="text-foreground">Conteúdo</span>, clique em <span className="text-foreground">⋮</span> no vídeo e escolha <span className="text-foreground">Baixar</span>.</li>
-              <li>Envie o arquivo para a Biblioteca ou coloque no Google Drive/Dropbox e cole o link em “Outro link”.</li>
+              <li>Envie o arquivo para a Biblioteca ou coloque no Google Drive/Dropbox e cole o link em “Drive, Dropbox ou URL”.</li>
             </ol>
             <div className="flex flex-wrap gap-2">
               <Button asChild size="sm" variant="outline">
@@ -445,7 +445,7 @@ video ? (
           </div>
         ) : (
           <div className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground" data-testid="clips-source-empty">
-            {sourceMode === "library" ? "Escolha um vídeo da Biblioteca para começar." : sourceMode === "youtube" ? "Cole o link do YouTube para identificar o vídeo." : "Cole o link do Drive, Dropbox ou de um MP4/MOV e importe. O vídeo importado será o único selecionado."}
+            {sourceMode === "library" ? "Escolha um vídeo da Biblioteca para começar." : sourceMode === "youtube" ? "Cole o link do YouTube para identificar o vídeo e ver a prévia oficial (sem download)." : "Cole o link do Drive, Dropbox ou de um MP4/MOV e importe. O vídeo importado será o único selecionado."}
           </div>
         )
   );

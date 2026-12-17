@@ -212,7 +212,7 @@ export function SmartImport({
       </div>
       {!canEdit && <p className="text-xs text-muted-foreground">Seu papel neste workspace não permite importar vídeos.</p>}
       {cls?.kind === "invalid" && cls.reason !== "empty" && <p className="text-xs text-destructive">{IMPORT_URL_MESSAGES[cls.reason]}</p>}
-      {wrongSource && <p className="text-xs text-destructive">{sourceFilter === "youtube" ? "Use um link do YouTube ou escolha Outro link." : "Escolha YouTube para identificar esse vídeo."}</p>}
+      {wrongSource && <p className="text-xs text-destructive">{sourceFilter === "youtube" ? "Use um link do YouTube ou escolha Drive, Dropbox ou URL." : "Escolha YouTube para identificar esse vídeo."}</p>}
       {checking && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden /> Verificando o link…</p>}
 
       {!wrongSource && inspect?.source === "youtube" && !row && cls?.kind === "youtube" && (
