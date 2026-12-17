@@ -34,10 +34,11 @@ export type LibraryItem = Pick<
   | "created_at"
   | "deleted_at"
   | "thumbnail_path"
+  | "kind"
 > & { thumbUrl: string | null; position?: number; collectionIds: string[] };
 
 const COLUMNS =
-  "id, name, original_filename, status, failure_reason, size_bytes, duration_ms, width, height, fps, video_codec, audio_codec, compatibility, default_caption, default_hashtags, created_at, deleted_at, thumbnail_path";
+  "id, name, original_filename, status, failure_reason, size_bytes, duration_ms, width, height, fps, video_codec, audio_codec, compatibility, default_caption, default_hashtags, created_at, deleted_at, thumbnail_path, kind";
 
 const STATUSES = new Set(["uploaded", "processing", "ready", "failed"]);
 
@@ -107,6 +108,23 @@ export async function signPaths(paths: string[], expiresIn: number): Promise<Map
   const { data } = await supabase.storage.from("media").createSignedUrls(paths, expiresIn);
   const out = new Map<string, string>();
   for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) out.set(d.path, d.signedUrl);
+  return out;
+}
+
+/**
+ * Miniaturas: igual a signPaths, mas para imagens (miniatura = o próprio original) prefere a versão pequena
+ * `thumb.jpg` gerada no envio, ao lado do original. Sem ela (ex.: Card Editorial), usa o original.
+ */
+export async function signThumbs(paths: string[], expiresIn: number): Promise<Map<string, string>> {
+  const small = (p: string) => (/\/original\.jpe?g$/.test(p) ? p.replace(/original\.jpe?g$/, "thumb.jpg") : null);
+  const all = [...new Set(paths.flatMap((p) => [p, small(p)].filter((x): x is string => Boolean(x))))];
+  const signed = await signPaths(all, expiresIn);
+  const out = new Map<string, string>();
+  for (const p of paths) {
+    const s = small(p);
+    const url = (s && signed.get(s)) || signed.get(p);
+    if (url) out.set(p, url);
+  }
   return out;
 }
 

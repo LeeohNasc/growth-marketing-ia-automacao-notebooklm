@@ -165,7 +165,9 @@ describe("agendamento", () => {
       await pool.query("update public.publication_jobs set status = 'queued' where id = $1", [first]);
       await pool.query("update public.publication_jobs set status = 'preparing' where id = $1", [first]);
       await pool.query("update public.publication_jobs set status = 'published' where id = $1", [first]);
-      const r = await savePlan(editor, c, [planJob(c, 1, inHours(72))]);
+      // campanha ativa: replanejar insere publicações já agendadas → só admin (migration 33)
+      await expectPgError(savePlan(editor, c, [planJob(c, 1, inHours(72))]), DENIED);
+      const r = await savePlan(owner, c, [planJob(c, 1, inHours(72))]);
       expect(r).toMatchObject({ inserted: 1, removed: 1 });
       const rows = await pool.query("select status from public.publication_jobs where campaign_id = $1 order by scheduled_at", [c.campaign]);
       expect(rows.rows.map((x) => x.status)).toEqual(["published", "scheduled"]);
@@ -192,13 +194,15 @@ describe("agendamento", () => {
     it("ativar promove rascunhos; pausar/retomar; arquivar cancela futuras", async () => {
       const c = await seedCampaign(owner, ws, 2);
       await savePlan(editor, c, [planJob(c, 0, inHours(24)), planJob(c, 1, inHours(48))]);
-      const act = await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'activate') as s", [c.campaign]), { commit: true });
+      const act = await asUser(owner, (db) => db.query("select public.set_campaign_status($1, 'activate') as s", [c.campaign]), { commit: true }); // agendar exige admin (migration 33)
       expect(act.rows[0]?.s).toBe("active");
       expect((await pool.query("select distinct status from public.publication_jobs where campaign_id = $1", [c.campaign])).rows).toEqual([{ status: "scheduled" }]);
 
       expect((await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'pause') as s", [c.campaign]), { commit: true })).rows[0]?.s).toBe("paused");
       await expectPgError(asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'pause')", [c.campaign])), ["P0001"]);
-      expect((await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'resume') as s", [c.campaign]), { commit: true })).rows[0]?.s).toBe("active");
+      // retomar volta a publicar: exige admin (migration 33); o editor pode pausar, não retomar
+      await expectPgError(asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'resume')", [c.campaign])), DENIED);
+      expect((await asUser(owner, (db) => db.query("select public.set_campaign_status($1, 'resume') as s", [c.campaign]), { commit: true })).rows[0]?.s).toBe("active");
 
       await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'archive')", [c.campaign]), { commit: true });
       expect((await pool.query("select distinct status from public.publication_jobs where campaign_id = $1", [c.campaign])).rows).toEqual([{ status: "cancelled" }]);
@@ -214,7 +218,7 @@ describe("agendamento", () => {
     it("arquivar é recusado com publicação em andamento", async () => {
       const c = await seedCampaign(owner, ws, 1);
       await savePlan(editor, c, [planJob(c, 0, inHours(24))]);
-      await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'activate')", [c.campaign]), { commit: true });
+      await asUser(owner, (db) => db.query("select public.set_campaign_status($1, 'activate')", [c.campaign]), { commit: true });
       await pool.query("update public.publication_jobs set status = 'queued' where campaign_id = $1", [c.campaign]);
       await pool.query("update public.publication_jobs set status = 'preparing' where campaign_id = $1", [c.campaign]);
       await expectPgError(asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'archive')", [c.campaign])), ["P0001"]);
@@ -288,7 +292,7 @@ describe("agendamento", () => {
         await savePlan(editor, c, [planJob(c, 0, inHours(24))]);
         const id = await jobOf(c);
         await backdate(id, "now() - interval '10 minutes'");
-        await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'activate')", [c.campaign]), { commit: true });
+        await asUser(owner, (db) => db.query("select public.set_campaign_status($1, 'activate')", [c.campaign]), { commit: true });
         expect((await pool.query("select status, review_reason from public.publication_jobs where id = $1", [id])).rows[0]).toEqual({ status: "needs_review", review_reason: "scheduled_time_passed_before_activation" });
         await asUser(editor, (db) => db.query("select public.reschedule_job($1, $2)", [id, inHours(1)]), { commit: true });
         expect((await pool.query("select status, review_reason from public.publication_jobs where id = $1", [id])).rows[0]).toEqual({ status: "scheduled", review_reason: null });
@@ -299,7 +303,7 @@ describe("agendamento", () => {
         const c = await seedCampaign(owner, ws, 1);
         await savePlan(editor, c, [planJob(c, 0, inHours(24))]);
         const id = await jobOf(c);
-        await asUser(editor, (db) => db.query("select public.set_campaign_status($1, 'activate')", [c.campaign]), { commit: true });
+        await asUser(owner, (db) => db.query("select public.set_campaign_status($1, 'activate')", [c.campaign]), { commit: true });
         await backdate(id, "now() + interval '1 minute'");
         expect(await errorOf(asUser(editor, (db) => db.query("select public.reschedule_job($1, $2)", [id, inHours(3)])))).toMatch(/^P0001:.*too close/);
         await backdate(id, "now() - interval '5 minutes'");

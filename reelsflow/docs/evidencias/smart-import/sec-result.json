@@ -1,0 +1,209 @@
+[
+ {
+  "name": "recusa http://example.com/v.mp4",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "not_https"
+  }
+ },
+ {
+  "name": "recusa https://127.0.0.1/v.mp4",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "ip_literal"
+  }
+ },
+ {
+  "name": "recusa https://[::1]/v.mp4",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "ip_literal"
+  }
+ },
+ {
+  "name": "recusa https://169.254.169.254/latest/meta-data/",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "ip_literal"
+  }
+ },
+ {
+  "name": "recusa https://2130706433/",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "ip_literal"
+  }
+ },
+ {
+  "name": "recusa https://localhost/v.mp4",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "local_host"
+  }
+ },
+ {
+  "name": "recusa https://example.com:8443/v.mp4",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "port"
+  }
+ },
+ {
+  "name": "recusa https://u:p@example.com/v.mp4",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "credentials"
+  }
+ },
+ {
+  "name": "recusa file:///etc/passwd",
+  "pass": true,
+  "info": {
+   "s": 422,
+   "code": "not_https"
+  }
+ },
+ {
+  "name": "DNS → 127.0.0.1 bloqueado",
+  "pass": true,
+  "info": {
+   "source": "direct",
+   "host": "127.0.0.1.nip.io",
+   "importable": true,
+   "ok": false,
+   "code": "blocked_address"
+  }
+ },
+ {
+  "name": "DNS → 10.0.0.1 bloqueado",
+  "pass": true,
+  "info": {
+   "source": "direct",
+   "host": "10.0.0.1.nip.io",
+   "importable": true,
+   "ok": false,
+   "code": "blocked_address"
+  }
+ },
+ {
+  "name": "redirecionamento → IP interno recusado",
+  "pass": true,
+  "info": {
+   "source": "direct",
+   "host": "postman-echo.com",
+   "importable": true,
+   "ok": false,
+   "code": "unsafe_redirect"
+  }
+ },
+ {
+  "name": "redirecionamento → http metadados recusado",
+  "pass": true,
+  "info": {
+   "source": "direct",
+   "host": "postman-echo.com",
+   "importable": true,
+   "ok": false,
+   "code": "unsafe_redirect"
+  }
+ },
+ {
+  "name": "redirecionamento → nome que resolve interno recusado",
+  "pass": true,
+  "info": {
+   "source": "direct",
+   "host": "postman-echo.com",
+   "importable": true,
+   "ok": false,
+   "code": "blocked_address"
+  }
+ },
+ {
+  "name": "sem Origin → 403",
+  "pass": true,
+  "info": 403
+ },
+ {
+  "name": "workspace alheio → 404",
+  "pass": true,
+  "info": 404
+ },
+ {
+  "name": "start em workspace alheio → 404",
+  "pass": true,
+  "info": 404
+ },
+ {
+  "name": "sem sessão → 401",
+  "pass": true,
+  "info": 401
+ },
+ {
+  "name": "viewer não importa → 403",
+  "pass": true,
+  "info": 403
+ },
+ {
+  "name": "YouTube: título e miniatura (oEmbed)",
+  "pass": true,
+  "info": {
+   "title": "Me at the zoo",
+   "dur": null
+  }
+ },
+ {
+  "name": "YouTube Shorts reconhecido",
+  "pass": true,
+  "info": {
+   "short": true
+  }
+ },
+ {
+  "name": "YouTube não baixa (409, pede original)",
+  "pass": true,
+  "info": 409
+ },
+ {
+  "name": "prévia de link direto: MP4 + tamanho",
+  "pass": true,
+  "info": {
+   "source": "direct",
+   "host": "www.w3schools.com",
+   "importable": true,
+   "ok": true,
+   "mime": "video/mp4",
+   "size": 788493,
+   "name": "mov_bbb"
+  }
+ },
+ {
+  "name": "Drive privado/inexistente → mensagem de link não público",
+  "pass": true,
+  "info": {
+   "source": "gdrive",
+   "host": "drive.google.com",
+   "importable": true,
+   "ok": false,
+   "code": "not_public"
+  }
+ },
+ {
+  "name": "Dropbox inexistente → mensagem clara",
+  "pass": true,
+  "info": {
+   "source": "dropbox",
+   "host": "www.dropbox.com",
+   "importable": true,
+   "ok": false,
+   "code": "not_public"
+  }
+ }
+]

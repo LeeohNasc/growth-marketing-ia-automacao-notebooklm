@@ -60,29 +60,40 @@ for (const [w, h] of [[1366, 768], [1920, 1080]] as const) {
       const save = await box(page, "button:has-text('Salvar rascunho')");
       expect(save.y + save.height).toBeLessThanOrEqual(h);
 
-      // a página não rola; o formulário sim, e a prévia não se move
+      // a página não rola; o painel tem rolagem própria (só quando o conteúdo passa da altura) e a prévia não se move
       expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= window.innerHeight + 1)).toBe(true);
       const form = page.getByRole("form", { name: "Configuração do card" });
       const info = await form.evaluate((f) => ({ sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY }));
       expect(info.ov).toBe("auto");
-      expect(info.sh).toBeGreaterThan(info.ch);
-      await form.evaluate((f) => (f.scrollTop = f.scrollHeight));
-      await page.waitForTimeout(150);
-      const after = await box(page, "canvas");
-      expect([after.x, after.y, after.width, after.height]).toEqual([c.x, c.y, c.width, c.height]);
-      expect(await form.evaluate((f) => f.scrollTop)).toBeGreaterThan(0);
+      if (info.sh > info.ch + 1) {
+        await form.evaluate((f) => (f.scrollTop = f.scrollHeight));
+        await page.waitForTimeout(150);
+        const after = await box(page, "canvas");
+        expect([after.x, after.y, after.width, after.height]).toEqual([c.x, c.y, c.width, c.height]);
+        expect(await form.evaluate((f) => f.scrollTop)).toBeGreaterThan(0);
+        // as abas continuam visíveis no topo do painel durante a rolagem
+        const tabs = await box(page, "[role=tablist]");
+        const fb = (await form.boundingBox())!;
+        expect(tabs.y).toBeGreaterThanOrEqual(fb.y - 1);
+      }
       await page.screenshot({ path: path.join(OUT, `layout-${w}x${h}-scrolled.png`) });
 
-      // campo do fim do formulário continua editável e a alteração aparece na prévia
+      // campo da última aba continua editável; trocar de aba não move a prévia
+      await page.getByRole("tab", { name: "Exportação" }).click();
       await page.getByLabel("Legenda da postagem").fill("Legenda editada no fim do formulário");
       await expect(page.getByLabel("Legenda da postagem")).toHaveValue("Legenda editada no fim do formulário");
+      const afterTab = await box(page, "canvas");
+      expect([afterTab.x, afterTab.y, afterTab.width, afterTab.height]).toEqual([c.x, c.y, c.width, c.height]);
+      await page.getByRole("tab", { name: "Conteúdo" }).click();
       await form.evaluate((f) => (f.scrollTop = 0));
       await page.screenshot({ path: path.join(OUT, `layout-${w}x${h}.png`) });
     });
 
     test("teclado: Tab percorre os campos e o campo focado fica visível dentro do painel", async ({ page }) => {
       await mount(page);
-      await page.getByLabel("Título interno").focus();
+      // a janela baixa força a rolagem do painel durante a navegação por teclado
+      await page.setViewportSize({ width: w, height: 600 });
+      await page.getByRole("tab", { name: /Conteúdo/ }).focus();
       const form = page.getByRole("form", { name: "Configuração do card" });
       // percorre o formulário inteiro: o campo focado sempre visível no painel; o painel rola sozinho
       let scrolled = false;
@@ -108,8 +119,8 @@ for (const [w, h] of [[1366, 768], [1920, 1080]] as const) {
     test("4:5 e 1:1: proporção exata e inteiros na janela", async ({ page }) => {
       await mount(page, card({ media_kind: "image", format: "feed" }));
       await page.getByLabel("Arquivo da foto").setInputFiles(path.join(FX, "photo1.jpg"));
-      for (const [label, ratio, dims] of [["Feed 4:5", 4 / 5, [1080, 1350]], ["Quadrado 1:1", 1, [1080, 1080]], ["Vertical 9:16", 9 / 16, [1080, 1920]]] as const) {
-        await page.getByText(label, { exact: true }).click();
+      for (const [value, ratio, dims] of [["feed", 4 / 5, [1080, 1350]], ["square", 1, [1080, 1080]], ["vertical", 9 / 16, [1080, 1920]]] as const) {
+        await page.getByLabel("Formato do arquivo").selectOption(value);
         await page.waitForTimeout(200);
         const c = await box(page, "canvas");
         expect(c.width / c.height).toBeCloseTo(ratio, 2);
@@ -172,12 +183,16 @@ test.describe("celular 390×844", () => {
     await page.getByRole("button", { name: "Mostrar prévia" }).click();
     await expect(page.locator("#ec-preview-stage")).toBeVisible();
 
-    // todos os controles alcançáveis: ações e duplicar/excluir existem e são clicáveis
-    for (const name of ["Salvar rascunho", "Renderizar arquivo final", "Duplicar", "Excluir"]) {
+    // todos os controles alcançáveis: ações principais na barra fixa; duplicar/excluir no menu "Mais ações"
+    for (const name of ["Salvar rascunho", "Renderizar arquivo final"]) {
       const b = page.getByRole("button", { name });
       await b.scrollIntoViewIfNeeded();
       await expect(b).toBeVisible();
     }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByRole("button", { name: "Mais ações" }).click();
+    for (const name of ["Duplicar", "Excluir"]) await expect(page.getByRole("menuitem", { name })).toBeVisible();
+    await page.keyboard.press("Escape");
   });
 
   test("ao digitar (teclado virtual) a prévia recolhe e o campo fica visível; ao sair, volta", async ({ page }) => {

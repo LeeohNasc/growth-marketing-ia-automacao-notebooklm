@@ -7,7 +7,7 @@
  * - Troca de plano/periodicidade: portal da Stripe (fluxo subscription_update), com prorrateamento.
  *   Aumento vale na hora; redução agendada para o fim do período (configuração do portal).
  * - Cancelamento: ao fim do período pago (cancel_at_period_end). Reativação permitida até essa data.
- * - Cartão e faturas: portal da Stripe (nenhum dado de cartão passa pela CriaFlow).
+ * - Cartão e faturas: portal da Stripe (nenhum dado de cartão passa pela Zellon AI).
  */
 import { BillingError, syncSubscription, type BillingDb, type StripeGateway } from "./core";
 

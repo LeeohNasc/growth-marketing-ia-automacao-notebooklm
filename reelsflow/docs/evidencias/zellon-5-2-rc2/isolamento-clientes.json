@@ -1,0 +1,68 @@
+[
+ {
+  "r": "overview",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/overview",
+  "pass": true
+ },
+ {
+  "r": "library",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/library",
+  "pass": true
+ },
+ {
+  "r": "create/clips",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/create/clips",
+  "pass": true
+ },
+ {
+  "r": "create/studio/d659f163-e7e4-4d30-ba42-286043f18747",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/create/studio/d659f163-e7e4-4d30-ba42-286043f18747",
+  "pass": true
+ },
+ {
+  "r": "campaigns/b1a8a441-814a-417e-8904-d289fdfa4c69",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/campaigns/b1a8a441-814a-417e-8904-d289fdfa4c69",
+  "pass": true
+ },
+ {
+  "r": "calendar",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/calendar",
+  "pass": true
+ },
+ {
+  "r": "queue",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/queue",
+  "pass": true
+ },
+ {
+  "r": "analytics",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/analytics",
+  "pass": true
+ },
+ {
+  "r": "billing",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/billing",
+  "pass": true
+ },
+ {
+  "r": "settings",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/settings",
+  "pass": true
+ },
+ {
+  "r": "accounts",
+  "status": 404,
+  "url": "/w/beta-1-teste-a2bada/accounts",
+  "pass": true
+ }
+]

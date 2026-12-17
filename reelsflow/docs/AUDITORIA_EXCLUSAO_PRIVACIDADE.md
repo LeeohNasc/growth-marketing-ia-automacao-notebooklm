@@ -96,3 +96,109 @@ Cada item de código exige autorização própria (migration e/ou mudança no wo
 PR separado prepara: fila durável de desconexão preenchida **antes** da exclusão em cascata (gatilhos em
 `social_accounts`), proteção contra contas compartilhadas, processamento idempotente pelo worker com
 retentativas e alerta operacional ao esgotar as tentativas. Testado só com dados fictícios e conector simulado.
+
+## 7. Correção P0 — "Não foi possível excluir a conta" (14/12/2026)
+
+**Causa raiz.** O app de homologação (`criaflow-demo`, Supabase `oejdfucnvrsusdbjkfmm`) não tem service role, então a
+exclusão passa pela Edge Function `delete-account` — que **nunca tinha sido publicada** nesse projeto. Toda tentativa
+recebia `404 NOT_FOUND` do gateway antes de qualquer exclusão, e o app mostrava a mensagem genérica.
+Tentativa anterior: **nenhuma exclusão parcial** (usuários = perfis = 10; nenhum workspace sem membro ou sem dono;
+nenhum item pendente em `storage_gc`; nenhuma assinatura Stripe).
+
+**Lacuna encontrada na revisão.** Quem era o único membro de um workspace com assinatura Stripe vigente podia excluir a
+conta: o workspace e a linha da assinatura sumiam em cascata e a cobrança na Stripe continuava. O mesmo valia para
+excluir o workspace ou sair dele.
+
+**Correção.**
+- Migration 41: gatilho que recusa apagar workspace com assinatura Stripe vigente (`active`, `trialing`, `past_due`,
+  `unpaid`, sem cancelamento programado); RPC `account_deletion_subscription_blockers()`; registro
+  `app.account_deletions` (hash do id, data e contagens; sem e-mail, nome ou id), gravado na mesma transação.
+- `delete-account`: verifica proprietário único (409 `sole_owner`) e assinatura (409 `active_subscription`) antes de
+  apagar; conta já excluída = concluída (repetição segura); se o banco recusar no meio (corrida), nada é apagado e o
+  motivo volta compreensível; logs só com códigos.
+- App: mensagens claras ("indisponível no momento. Nenhum dado foi apagado", assinatura ativa com o nome do workspace,
+  sessão expirada), sem detalhes internos; o mesmo tratamento ao excluir ou sair de workspace com assinatura ativa.
+- Workspaces compartilhados continuam preservados pelas regras existentes (`guard_last_owner`, `cleanup_empty_workspace`);
+  arquivos do workspace removido entram em `storage_gc` (o worker apaga).
+
+**Testes (ambiente isolado; nenhuma conta real excluída).**
+- Banco (`apps/worker/test/account-deletion-audit.test.ts`, cenários A–L): sem assinatura; assinatura ativa (bloqueia sem
+  apagar nada, inclusive trial/inadimplente; libera após cancelar; repetição inofensiva); assinatura encerrada; dono;
+  membro de workspace compartilhado com assinatura; mídias e publicações agendadas; permissões; registro sem dados pessoais.
+- Função (`supabase/functions/delete-account/index.test.ts`), contra GoTrue + Postgres locais: sem assinatura, assinatura
+  ativa, proprietário único, membro, **falha intermediária** (assinatura ativada entre a verificação e a exclusão) e nova tentativa.
+- Tela (`apps/web/test-homolog/account-deletion/`, 18 verificações): erro original (função ausente) → mensagem clara e
+  nada apagado → nova tentativa conclui; assinatura ativa; dono único; membro; registro sem e-mail.
+
+**Homologação.** Migration 41 aplicada e `delete-account` publicada (v1, `verify_jwt` ligado) em 14/12. Verificado sem
+excluir contas: sem login → 401; GET autenticado → 405 (código da função rodando); verificações prévias → vazias para a
+conta demo; anônimo na RPC nova → 401. A exclusão real em homologação deve ser feita **pelo responsável** com uma conta
+de teste criada para isso.
+
+## 8. Assinatura "em cancelamento" × exclusão antecipada (15/12/2026) — migration 42
+
+**Fato (código).** Com `cancel_at_period_end=true` a assinatura continua `active` e o plano pago vale até
+`current_period_end` (`billing_apply_subscription`). Webhooks de um workspace já apagado são ignorados (HTTP 200).
+
+**Riscos encontrados na regra da 41.**
+1. Excluir antes do fim do período encerrava o acesso pago sem aviso (sem reembolso automático).
+2. `past_due`/`unpaid` com cancelamento programado eram liberados, mas a Stripe ainda tenta cobrar a fatura em aberto;
+   `incomplete` não bloqueava.
+3. Estado salvo desatualizado: reativação feita no portal, com webhook atrasado, deixaria a assinatura renovando sem conta.
+
+**Correção (migration 42 + `delete-account` v2 + app).** `past_due`/`unpaid`/`incomplete` bloqueiam sempre; "em
+cancelamento" só libera em dia e confirmado com a Stripe há ≤ 15 min (o app relê a assinatura na Stripe, só leitura,
+antes de excluir; sem Stripe configurada vale o horário do último webhook); aviso do período pago e confirmação
+obrigatória (tela e função, 409 `paid_period_ack_required`); registro de conciliação com id da assinatura e fim do período.
+
+**Testes locais.** Banco + worker (cenários M–P novos), função 2/2, tela 21/21, E2E do repositório 82/4 pulados,
+rollback da 42 testado.
+
+**Homologação (15/12, sem exclusão real).** Migration 42 aplicada; `delete-account` v2 publicada (`verify_jwt` ligado);
+app em `0a86b88` (READY). Conta descartável A com assinatura **simulada** ativa (sem Stripe real): a tela recusou com
+"Há uma assinatura ativa ou com pagamento pendente em: Teste exclusao A … Nenhum dado foi apagado."; chamada direta à
+função com o token da própria conta A → 409 `active_subscription`; conta, workspace, mídia e publicação de A intactos;
+`account_deletions` = 0. Assinatura simulada em cancelamento: aviso "acesso pago até 03/01/2027 … não há reembolso
+automático … Não haverá novas cobranças" e caixa de confirmação exibidos (sem clicar em excluir). Assinatura restaurada
+ao estado original (sem Stripe).
+
+**Residuais conhecidos.** Cliente Stripe mantém o e-mail (residual LGPD, remoção manual); `cancel_at` (data) não é
+mapeado e bloqueia (direção segura); sem reembolso automático; convites aceitos guardam o e-mail; o registro guarda hash
+do id e id da assinatura Stripe.
+
+
+## 9. Exclusão real autorizada na homologação (15/12/2026)
+
+Autorização expressa do responsável: excluir **somente** a conta descartável A (`exclusao-a-…@exemplo.test`) e o
+workspace "Teste exclusao A …", pela interface da homologação. Conta B e workspace "Anfitriao B …" preservados.
+
+**Antes (02:42 UTC).** Conta A sem Stripe (provider, assinatura e cliente nulos). Referência: 12 usuários, 11 workspaces,
+13 vínculos, 65 mídias, 209 publicações, 116 arquivos, `storage_gc` 0, `account_deletions` 0. Conta A: 1 identidade,
+4 sessões, 4 refresh tokens, perfil, 2 vínculos; workspace A: 1 mídia, 1 conta simulada, 1 publicação, 1 arquivo.
+
+**Execução.** Tela `/account` → e-mail digitado → "Excluir minha conta" → `/login?notice=account-deleted` ("Sua conta foi
+excluída.") em 3,2 s. Sem aviso de período pago (sem assinatura).
+
+| Verificação | Resultado |
+|---|---|
+| Auth: usuário (id e e-mail), identidade | removidos — PASS |
+| Sessões e refresh tokens no banco | 0 — PASS |
+| Token de acesso antigo (`/auth/v1/user`) | 403 — PASS |
+| Refresh token antigo | 400 — PASS |
+| Novo login com a mesma senha | 400 — PASS |
+| `/account` com o cookie antigo | redireciona para `/login` — PASS |
+| Perfil, vínculos, workspace A, assinatura, mídia, conta simulada, publicação agendada | removidos — PASS |
+| Storage do workspace A | entrou em `storage_gc` às 02:43:03; worker apagou às 02:44:01, sem erro; 116 → 115 arquivos — PASS |
+| Auditoria `app.account_deletions` | 1 linha: hash SHA-256 do id (confere), 2 vínculos, 1 workspace removido, `scheduled_cancellations` vazio; sem e-mail/nome — PASS |
+| Conta B, workspace B (agora 1 membro), mídia de B e arquivo | preservados — PASS |
+| Mídia que A enviou no workspace B | preservada com autor nulo — PASS |
+| Demais usuários / mídias / arquivos / publicações | 10 / 63 / 114 / 208, iguais à referência — PASS |
+| Vínculos órfãos | 0 — PASS |
+
+**Residuais identificados.** (1) Convite aceito no workspace B mantém o e-mail de A (`workspace_invitations`) — residual
+de dado pessoal conhecido; recomenda-se anonimizar o e-mail de convites aceitos/expirados na exclusão da conta (pendente).
+(2) Registro de auditoria com hash do id (pseudônimo, sem e-mail). (3) Logs da plataforma (Auth/Edge) seguem a retenção
+da Supabase. Nenhum recurso de Stripe existia para A.
+
+**Conclusão: PASS.** Recomendação para o beta: **GO com ressalva** — corrigir a retenção do e-mail em convites antes de
+abrir para usuários externos ou declará-la na Política de Privacidade.

@@ -1,3 +1,5 @@
+// OBSOLETO desde o redesign de UX (navegação em 10 áreas): valida a arquitetura antiga de 5 áreas.
+// A verificação atual de rotas, rolagem, erros e acessibilidade é scripts/ux/tour.cjs.
 // Regressões de experiência da navegação (local, dados sintéticos): menu de 5 áreas, abas por área,
 // endereços antigos, voltar/avançar, cliques rápidos, teclado, Ctrl+clique, celular, deslocamento de
 // layout, erros de console.
@@ -20,7 +22,7 @@ async function login(ctx) { const p = await ctx.newPage(); const errs = []; p.on
     const items = (await nav.locator("nav a").allInnerTexts()).map((t) => t.split("\n")[0]);
     ok(JSON.stringify(items) === JSON.stringify(AREAS), `menu com 5 áreas: ${JSON.stringify(items)}`);
     // cada endereço antigo abre a tela de sempre, com a área certa destacada e a aba certa ativa
-    const OLD = [["overview", "Início", "Início", "Resumo"], ["notifications", "Início", "Avisos", "Avisos"], ["create/quick", "Criar", "Publicação rápida", "Publicação rápida"], ["create", "Criar", "Card Editorial", "Card Editorial"], ["library", "Criar", "Biblioteca", "Biblioteca"], ["campaigns/new", "Criar", "Nova campanha", "Campanha"],
+    const OLD = [["overview", "Início", "Início", "Resumo"], ["notifications", "Início", "Avisos", "Avisos"], ["create/quick", "Criar", "Publicação rápida", "Publicação rápida"], ["create", "Criar", "Editores", "Editores"], ["library", "Criar", "Biblioteca", "Biblioteca"], ["campaigns/new", "Criar", "Nova campanha", "Campanha"],
       ["calendar", "Calendário", "Calendário", "Calendário"], ["queue", "Calendário", "Lista de publicações", "Lista"], ["history", "Calendário", "Publicadas", "Publicadas"], ["campaigns", "Calendário", "Campanhas", "Campanhas"],
       ["analytics", "Resultados", "Resultados", null], ["settings", "Configurações", "Configurações", "Geral"], ["accounts", "Configurações", "Contas", "Contas"], ["templates", "Configurações", "Padrões de publicação", "Padrões de publicação"], ["automations", "Configurações", "Automações", "Automações"], ["billing", "Configurações", "Assinatura", "Assinatura"]];
     for (const [path, area, h1, tab] of OLD) {

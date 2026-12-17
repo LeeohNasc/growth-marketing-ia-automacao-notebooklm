@@ -1,4 +1,4 @@
-# Worker ReelsFlow — processo contínuo (não roda na Vercel). Build a partir da raiz do monorepo:
+# Worker Zellon AI — processo contínuo (não roda na Vercel). Build a partir da raiz do monorepo:
 #   docker build -f apps/worker/Dockerfile -t reelsflow-worker .
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*

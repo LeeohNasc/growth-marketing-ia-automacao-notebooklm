@@ -53,7 +53,7 @@ export function DailyColumns({ days }: { days: Day[] }) {
                       <span className="mr-1.5 inline-block size-2 rounded-sm bg-chart-1 align-middle" />
                       {d.published} publicadas
                     </p>
-                    <p className="text-muted-foreground">{d.failed} falhas definitivas</p>
+                    <p className="text-muted-foreground">{d.failed} {d.failed === 1 ? "falha definitiva" : "falhas definitivas"}</p>
                     <p className="text-muted-foreground">{d.other} pendentes/em revisão</p>
                   </div>
                 )}
@@ -102,17 +102,19 @@ export type AccountRow = { account: string; platform: string; published: number;
 export function AccountBars({ rows, platformLabel }: { rows: AccountRow[]; platformLabel: Record<string, string> }) {
   const max = Math.max(1, ...rows.map((r) => r.published));
   return (
-    <ul className="grid gap-3" aria-label="Publicações realizadas por conta">
+    <ul className="@container grid gap-3" aria-label="Publicações realizadas por conta">
       {rows.map((r) => (
-        <li key={`${r.account}-${r.platform}`} className="grid gap-1 text-sm sm:grid-cols-[12rem_1fr] sm:items-center sm:gap-3">
+        <li key={`${r.account}-${r.platform}`} className="grid gap-1 text-sm @md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] @md:items-center @md:gap-3">
           <span className="truncate">
             {r.account} <span className="text-xs text-muted-foreground">{platformLabel[r.platform] ?? r.platform}</span>
           </span>
-          <span className="flex items-center gap-2">
-            <span className="h-3 rounded-r bg-chart-1" style={{ width: `${(r.published / max) * 85}%`, minWidth: r.published ? 4 : 0 }} aria-hidden />
-            <span className="whitespace-nowrap tabular-nums">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-16 flex-1" aria-hidden>
+              <span className="block h-3 rounded-r bg-chart-1" style={{ width: `${(r.published / max) * 100}%`, minWidth: r.published ? 4 : 0 }} />
+            </span>
+            <span className="text-tech">
               {r.published}
-              <span className="text-muted-foreground"> publicadas{r.failed ? ` · ${r.failed} falhas` : ""}</span>
+              <span className="text-muted-foreground"> publicadas{r.failed ? ` · ${r.failed} ${r.failed === 1 ? "falha" : "falhas"}` : ""}</span>
             </span>
           </span>
         </li>

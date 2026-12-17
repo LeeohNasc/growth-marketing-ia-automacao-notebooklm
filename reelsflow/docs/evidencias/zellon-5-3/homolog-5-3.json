@@ -1,0 +1,57 @@
+[
+ {
+  "name": "Biblioteca beta1: limite real exibido (200 MB, fase beta)",
+  "pass": true,
+  "info": "Armazenamento: 286 MB de 200 MB usados (limite da fase beta) · até 50 MB por arquivo · limite atingido: exclua vídeos para enviar novos."
+ },
+ {
+  "name": "Biblioteca beta1: acima do teto → aviso de limite atingido",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Início beta1: uso de armazenamento contra 200 MB",
+  "pass": true,
+  "info": "Armazenamento 286 MB de 200 MB · acima do limite"
+ },
+ {
+  "name": "Studio: opção de zonas seguras (9:16)",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: guia de zonas seguras aparece sobre a prévia",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: guia some ao desmarcar",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Auto Clips: importação aceita SRT e VTT",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "beta1: sem erros de página",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Biblioteca beta4 (mobile): 80 MB de 200 MB, sem alerta",
+  "pass": true,
+  "info": "Armazenamento: 80 MB de 200 MB usados (limite da fase beta) · até 50 MB por arquivo"
+ },
+ {
+  "name": "beta4 não vê a capacidade do workspace da beta1",
+  "pass": true,
+  "info": "status 404 url /w/beta-1-teste-a2bada/library?enviar=1"
+ },
+ {
+  "name": "beta4: sem erros de página",
+  "pass": true,
+  "info": "console: Failed to load resource: the server responded with a status of 404 (Not Found)"
+ }
+]

@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
 import { Temporal } from "temporal-polyfill";
+import { can } from "@reelsflow/domain";
+import { Alert } from "@/components/ui/alert";
 import { signPaths } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -10,16 +13,25 @@ export const metadata: Metadata = { title: "Nova campanha" };
 export default async function NewCampaignPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ media?: string }> }) {
   const { workspace: slug } = await params;
   const { media: preselect } = await searchParams;
-  const { workspace } = await requireWorkspace(slug);
+  const { workspace, role } = await requireWorkspace(slug);
+  if (!can(role, "editContent")) {
+    return (
+      <div className="grid max-w-form gap-6">
+        <PageHeader title="Nova campanha" />
+        <Alert>Seu papel neste workspace é somente leitura. Peça a um administrador acesso de editor para criar campanhas.</Alert>
+      </div>
+    );
+  }
   const supabase = await createClient();
   const [{ data: templates }, { data: accounts }, { data: videos }, { data: collections }, { data: items }] = await Promise.all([
     supabase.from("publication_templates").select("*").eq("workspace_id", workspace.id).order("name"),
     supabase.from("social_accounts").select("id, display_name, platform, status, paused, settings, provider").eq("workspace_id", workspace.id).order("display_name"),
     supabase
       .from("media_assets")
-      .select("id, name, duration_ms, compatibility, thumbnail_path, created_at")
+      .select("id, name, duration_ms, size_bytes, compatibility, thumbnail_path, created_at")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
+      .neq("kind", "audio") // áudio (MP3/M4A) é só música do Editor de vídeo; não se publica
       .is("deleted_at", null)
       .order("created_at", { ascending: true })
       .limit(1000),
@@ -32,11 +44,8 @@ export default async function NewCampaignPage({ params, searchParams }: { params
   const today = Temporal.Now.plainDateISO(workspace.default_timezone).toString();
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Nova campanha</h1>
-        <p className="text-sm text-muted-foreground">Mídias prontas (vídeos e cards) → contas e modelo → calendário gerado automaticamente → revisar → ativar.</p>
-      </div>
+    <div className="grid max-w-form gap-6">
+      <PageHeader title="Nova campanha" description="Nova campanha: mídias prontas → contas e modelo → calendário gerado automaticamente → revisar → ativar." />
       <CampaignWizard
         slug={slug}
         preselectedMedia={preselect && /^[0-9a-f-]{36}$/.test(preselect) ? [preselect] : []}

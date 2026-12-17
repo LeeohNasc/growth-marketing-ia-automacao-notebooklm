@@ -2,7 +2,7 @@ import { FlaskConical } from "lucide-react";
 import { SOCIAL_PLATFORM_LABELS, type SocialPlatform } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
 
-/** true para contas simuladas (platform "mock"): nada é publicado fora do ReelsFlow. */
+/** true para contas simuladas (platform "mock"): nada é publicado fora do Zellon AI. */
 export function isSimulatedPlatform(platform: string | null | undefined): boolean {
   return platform === "mock";
 }

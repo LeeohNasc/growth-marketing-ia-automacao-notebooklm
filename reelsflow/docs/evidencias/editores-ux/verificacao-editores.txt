@@ -1,0 +1,63 @@
+PASS  studio: menu principal recolhido ao entrar  data-collapsed=true
+PASS  studio: sem rolagem da página em 1440×900  {"docScroll":0,"hx":0}
+PASS  studio: botão voltar no cabeçalho
+PASS  studio: título h1 do editor
+PASS  split: menu principal recolhido ao entrar  data-collapsed=true
+PASS  split: sem rolagem da página em 1440×900  {"docScroll":0,"hx":0}
+PASS  split: botão voltar no cabeçalho
+PASS  split: título h1 do editor
+PASS  card: menu principal recolhido ao entrar  data-collapsed=true
+PASS  card: sem rolagem da página em 1440×900  {"docScroll":0,"hx":0}
+PASS  card: botão voltar no cabeçalho
+PASS  card: título h1 do editor
+PASS  clips: menu principal recolhido ao entrar  data-collapsed=true
+PASS  clips: sem rolagem da página em 1440×900  {"docScroll":0,"hx":0}
+PASS  clips: botão voltar no cabeçalho
+PASS  clips: título h1 do editor
+PASS  studio: campo Nome do projeto no cabeçalho
+PASS  studio: estado de salvamento visível
+PASS  studio: desfazer/refazer no cabeçalho
+PASS  studio: 4 ferramentas (Mídia/Áudio/Texto/Legendas)
+PASS  studio: alças de redimensionar (ferramentas, propriedades, linha do tempo)  ["Largura do painel de ferramentas","Largura do painel de propriedades","Ajustar altura da linha do tempo"]
+PASS  studio: Propriedades recolhe
+PASS  studio: Exportar reabre o painel e foca a exportação  {"id":"exportar","tag":"SECTION","closestId":"exportar","text":"Exportar• Adicione pelo menos um vídeo à"}
+PASS  studio: linha do tempo redimensiona pelo teclado  160→180
+PASS  studio: prévia ampla (altura ≥ 50% da janela)  {"w":286,"h":508}
+PASS  split: abas Fontes/Enquadramento/Trechos/Áudio  ["Fontes","Enquadramento","Trechos","Áudio"]
+PASS  split: miniaturas reais dos vídeos selecionados  miniaturas=2 decodificadas=2
+PASS  split: Trocar posição disponível
+PASS  split: Gerar vídeo final sempre visível
+PASS  split: Exportar leva o foco à geração  {"id":"","tag":"INPUT","closestId":"gerar","text":""}
+PASS  split: prévia vertical ampla (altura ≥ 50% da janela)  {"w":356,"h":634}
+PASS  split: play/tempo abaixo da prévia
+PASS  clips: 4 etapas
+PASS  clips: etapas sem vídeo aparecem bloqueadas  bloqueadas=2
+PASS  clips: exatamente um vídeo selecionado na prévia  media=sim
+PASS  clips: YouTube rotulado como referência
+PASS  clips: Enviar com limite real de 50 MB
+PASS  clips: só o vídeo escolhido aparece selecionado
+PASS  clips: prévia do vídeo selecionado carregada
+PASS  clips: Transcrever áudio disponível
+PASS  clips: Importar SRT/VTT disponível
+PASS  clips: etapa Gerar cortes bloqueada sem momentos
+PASS  card: título interno no cabeçalho
+PASS  card: salvar e renderizar na barra superior  ["Buscar telas e ações…Ctrl K","PT","Salvar rascunho","Renderizar arquivo final"]
+PASS  studio: Pular para o conteúdo leva ao editor e o foco é visível  ["Voltar para Studio:main:anel","Nome do projeto:main:anel","Exportar:main:anel"]
+PASS  split: Pular para o conteúdo leva ao editor e o foco é visível  ["Voltar para Studio:main:anel","Nome do projeto:main:anel","Exportar:main:anel"]
+PASS  card: Pular para o conteúdo leva ao editor e o foco é visível  ["Voltar para Studio:main:anel","Título interno:main:anel","Salvar rascunho:main:anel"]
+PASS  clips: Pular para o conteúdo leva ao editor e o foco é visível  ["Voltar para Studio:main:anel","Vídeo (concluída):main:anel","2Transcrição:main:anel"]
+PASS  assistente não cobre controles: studio 1366×768  []
+PASS  assistente não cobre controles: split 1366×768  []
+PASS  assistente não cobre controles: card 1366×768  []
+PASS  assistente não cobre controles: clips 1366×768  []
+PASS  assistente não cobre controles: studio 1440×900  []
+PASS  assistente não cobre controles: split 1440×900  []
+PASS  assistente não cobre controles: card 1440×900  []
+PASS  assistente não cobre controles: clips 1440×900  []
+PASS  assistente não cobre controles: studio 1920×1080  []
+PASS  assistente não cobre controles: split 1920×1080  []
+PASS  assistente não cobre controles: card 1920×1080  []
+PASS  assistente não cobre controles: clips 1920×1080  []
+PASS  sem erros de página (JS)
+
+61 PASS / 0 FAIL

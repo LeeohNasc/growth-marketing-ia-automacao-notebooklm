@@ -1,0 +1,123 @@
+# Backup da produção CriaFlow (Supabase: banco + Storage) com restauração isolada, criptografia e cópia persistente.
+# O repositório é PÚBLICO: os logs também são. Os scripts rodam em modo BACKUP_PUBLIC_LOG (sem dados nem contagens),
+# segredos são mascarados e NENHUM artifact é publicado. O runner é descartado ao fim de cada execução.
+#
+#  push na branch claude/criaflow-backup-cloud → autoteste (origem descartável) + conectividade (só leitura)
+#  workflow_dispatch → autoteste | conectividade | backup (backup exige confirmação e o dono do repositório)
+# Segredos SÓ no ambiente `backup-producao` (nunca em secrets do repositório): o job autoteste não usa ambiente e não
+# os recebe. O ambiente deve exigir revisor e aceitar só as branches main e claude/criaflow-backup-cloud.
+name: reelsflow-backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "autoteste | conectividade | backup"
+        type: choice
+        options: [autoteste, conectividade, backup]
+        default: autoteste
+      confirmacao:
+        description: "Só para o modo backup: digite BACKUP-PRODUCAO"
+        required: false
+        default: ""
+  push:
+    branches: [claude/criaflow-backup-cloud]
+    paths:
+      - .github/workflows/reelsflow-backup.yml
+      - reelsflow/scripts/backup/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reelsflow-backup
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: mxeazufhstmdvpvhfjhw
+  PIN_RCLONE_VERSION: v1.68.2
+  PIN_RCLONE_SHA256: 0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c
+
+jobs:
+  autoteste:
+    if: github.event_name == 'push' || inputs.modo == 'autoteste'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults: { run: { working-directory: reelsflow } }
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with: { node-version: "22" }
+      - name: Ferramentas (versões fixas)
+        run: bash scripts/backup/ci-tools.sh
+      - name: Origem descartável (migrations + dados fictícios)
+        run: |
+          bash scripts/backup/selftest-source.sh "$RUNNER_TEMP/src.env"
+          cat "$RUNNER_TEMP/src.env" >> "$GITHUB_ENV"
+      - name: Backup → restauração isolada → cifra → destino local → conferência
+        env: { MODE: autoteste }
+        run: bash scripts/backup/ci-backup.sh
+      - name: Limpeza
+        if: always()
+        run: |
+          bash scripts/backup/selftest-source.sh --stop || true
+          docker ps -aq --filter name=rfrestore --filter name=rfsource | xargs -r docker rm -f >/dev/null || true
+          rm -rf "$RUNNER_TEMP"/criaflow-bk "$RUNNER_TEMP"/src.env
+
+  conectividade:
+    if: github.event_name == 'push' || inputs.modo == 'conectividade'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: backup-producao
+    defaults: { run: { working-directory: reelsflow } }
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with: { persist-credentials: false }
+      - name: Ferramentas (versões fixas)
+        run: bash scripts/backup/ci-tools.sh
+      - name: Leitura de banco, Storage e destino (nenhuma escrita)
+        env:
+          MODE: conectividade
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RCLONE_CONFIG_DEST_TYPE: ${{ secrets.B2_KEY_ID && 'b2' || '' }}
+          RCLONE_CONFIG_DEST_ACCOUNT: ${{ secrets.B2_KEY_ID }}
+          RCLONE_CONFIG_DEST_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          DEST_PATH: ${{ secrets.B2_BUCKET }}/criaflow
+        run: bash scripts/backup/ci-backup.sh
+
+  backup:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.modo == 'backup' &&
+      inputs.confirmacao == 'BACKUP-PRODUCAO' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: backup-producao
+    defaults: { run: { working-directory: reelsflow } }
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with: { node-version: "22" }
+      - name: Ferramentas (versões fixas)
+        run: bash scripts/backup/ci-tools.sh
+      - name: Produção (só leitura) → restauração isolada → cifra → Backblaze B2 → conferência
+        env:
+          MODE: backup
+          SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RCLONE_CONFIG_DEST_TYPE: b2
+          RCLONE_CONFIG_DEST_ACCOUNT: ${{ secrets.B2_KEY_ID }}
+          RCLONE_CONFIG_DEST_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          DEST_PATH: ${{ secrets.B2_BUCKET }}/criaflow
+        run: bash scripts/backup/ci-backup.sh
+      - name: Limpeza
+        if: always()
+        run: |
+          docker ps -aq --filter name=rfrestore | xargs -r docker rm -f >/dev/null || true
+          rm -rf "$RUNNER_TEMP"/criaflow-bk

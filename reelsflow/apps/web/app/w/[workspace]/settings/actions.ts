@@ -35,7 +35,13 @@ export async function deleteWorkspaceAction(_prev: ActionState, formData: FormDa
 
   const supabase = await createClient();
   const { data, error } = await supabase.from("workspaces").delete().eq("id", id).select("id");
-  if (error) return { message: "Não foi possível excluir. Tente novamente." };
+  if (error) {
+    return {
+      message: error.message.includes("active subscription")
+        ? "Este workspace tem uma assinatura ativa. Cancele a assinatura em Assinatura → Gerenciar assinatura antes de excluí-lo."
+        : "Não foi possível excluir. Tente novamente.",
+    };
+  }
   if (!data?.length) return { message: "Somente o proprietário pode excluir o workspace." };
   redirect("/w");
 }
@@ -55,7 +61,9 @@ export async function leaveWorkspaceAction(_prev: ActionState, formData: FormDat
     return {
       message: error.message.includes("at least one owner")
         ? "Você é o único proprietário. Promova outro membro a proprietário antes de sair."
-        : "Não foi possível sair do workspace.",
+        : error.message.includes("active subscription")
+          ? "Este workspace tem uma assinatura ativa e seria apagado com a sua saída. Cancele a assinatura antes de sair."
+          : "Não foi possível sair do workspace.",
     };
   }
   if (!data?.length) return { message: "Não foi possível sair do workspace." };

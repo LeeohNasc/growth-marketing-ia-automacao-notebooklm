@@ -7,6 +7,17 @@ import { layoutFor } from "../lib/editorial/draw";
 import { loadImageDrawable, renderCardImage, renderCardVideo, CardRenderError, type CardRenderInput } from "../lib/editorial/export";
 import { ensureCardFonts } from "../lib/editorial/fonts";
 import { renderPreview } from "../lib/editorial/preview";
+import { normalizeSplit } from "@reelsflow/domain";
+import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
+import { normalizeStudio } from "@reelsflow/domain";
+import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
+import { loadWatermarkImage } from "../lib/studio/watermark-draw";
+import { measureSourceLoudness } from "../lib/studio/loudness";
+import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
+import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
+import { captionsOnTimeline, normalizeCaptions } from "@reelsflow/domain";
+import { drawCaptions, ensureCaptionFont } from "../lib/studio/caption-draw";
+import { extractSpeechAudio } from "../lib/studio/extract-audio";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
 type Rect = { x: number; y: number; w: number; h: number };
@@ -39,6 +50,79 @@ async function pixels(data: string, type: string) {
 const errInfo = (e: unknown) => (e instanceof CardRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) });
 
 const api = {
+  /** Tela Dividida: renderiza com o renderizador REAL e devolve o MP4 (base64) + resumo. */
+  async split(raw: unknown, topUrl: string, bottomUrl: string) {
+    try {
+      const [top, bottom] = await Promise.all([fetchBlob(topUrl), fetchBlob(bottomUrl)]);
+      const t0 = performance.now();
+      const r = await renderSplitVideo(normalizeSplit(raw), { top, bottom });
+      return { data: await b64(r.blob), thumb: r.thumbnail ? await b64(r.thumbnail) : null, durationS: r.durationS, hasAudio: r.hasAudio, audioPath: r.audioPath, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+  async splitProbe(url: string) {
+    try {
+      return await probeSplitSource(await fetchBlob(url));
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+  canMixAudio: () => canMixAudio(),
+  /** Studio (vários clipes + música): `urls` mapeia mediaId → fixture. */
+  async studio(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality"> & { captions?: unknown; watermarkColor?: string } = {}) {
+    try {
+      const blobs: Record<string, Blob> = {};
+      for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      // marca d'água de teste: PNG 200×100 de cor sólida, decodificado pela mesma função do editor
+      let watermark = null;
+      if (opts.watermarkColor) {
+        const oc = new OffscreenCanvas(200, 100);
+        const c2 = oc.getContext("2d")!;
+        c2.fillStyle = opts.watermarkColor;
+        c2.fillRect(0, 0, 200, 100);
+        watermark = await loadWatermarkImage(await oc.convertToBlob({ type: "image/png" }));
+      }
+      const t0 = performance.now();
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, { resolution: opts.resolution, quality: opts.quality, watermark, captions: opts.captions ? normalizeCaptions(opts.captions) : null });
+      return { data: await b64(r.blob), durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+
+  /** Loudness (BS.1770) medida no navegador, como o editor faz ao ligar a normalização. */
+  async loudness(url: string) {
+    const t0 = performance.now();
+    const r = await measureSourceLoudness(await fetchBlob(url));
+    return { ...r, ms: Math.round(performance.now() - t0) };
+  },
+
+  /**
+   * Homologação (vídeos longos): renderiza, mede o pico de heap JS (performance.memory, com
+   * --enable-precise-memory-info) e envia o MP4 ao servidor de teste (PUT), sem passar o arquivo
+   * inteiro em base64 pelo protocolo do Playwright.
+   */
+  async studioToServer(raw: unknown, urls: Record<string, string>, opts: Pick<StudioExportOptions, "resolution" | "quality">, name: string) {
+    const mem = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
+    let peak = mem();
+    const timer = setInterval(() => (peak = Math.max(peak, mem())), 250);
+    try {
+      const blobs: Record<string, Blob> = {};
+      for (const [id, u] of Object.entries(urls)) blobs[id] = await fetchBlob(u);
+      const t0 = performance.now();
+      const r = await renderStudioVideo(normalizeStudio(raw), blobs, opts);
+      const ms = Math.round(performance.now() - t0);
+      peak = Math.max(peak, mem());
+      await fetch(`/upload/${name}`, { method: "PUT", body: r.blob });
+      return { ms, bytes: r.blob.size, durationS: r.durationS, hasAudio: r.hasAudio, width: r.width, height: r.height, peakHeap: peak };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    } finally {
+      clearInterval(timer);
+    }
+  },
+
   async layout(cfg: Cfg) {
     await ensureCardFonts();
     const ctx = new OffscreenCanvas(10, 10).getContext("2d")!;
@@ -119,6 +203,90 @@ const api = {
       }
     }
     return sum / n;
+  },
+
+  /**
+   * M3: o MESMO desenho que a prévia do editor faz (fundo liso + drawTexts em coordenadas 1080×1920) no instante t.
+   * Devolve PNG em base64 para comparar com o quadro do MP4.
+   */
+  async extractAudio(url: string, cancelAfterMs?: number) {
+    try {
+      const ac = new AbortController();
+      if (cancelAfterMs !== undefined) setTimeout(() => ac.abort(), cancelAfterMs);
+      const r = await extractSpeechAudio(await fetchBlob(url), { signal: ac.signal });
+      return { data: await b64(r.blob), durationS: r.durationS, size: r.blob.size };
+    } catch (e) {
+      return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
+    }
+  },
+  /** Prévia da legenda (mesma função de desenho do editor e da exportação) sobre fundo liso W×H. */
+  async captionPreview(rawCfg: unknown, rawCaps: unknown, t: number, bg: string, W: number, H: number) {
+    const caps = normalizeCaptions(rawCaps);
+    try {
+      await ensureCaptionFont(caps.style);
+    } catch (e) {
+      return { error: "font", message: String(e) };
+    }
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    const drawn = drawCaptions(ctx, captionsOnTimeline(normalizeStudio(rawCfg), caps), caps.style, t, W, H);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return { data: await b64(blob), drawn: drawn ? 1 : 0 };
+  },
+  async textPreview(texts: StudioText[], t: number, bg: string, color?: unknown) {
+    try {
+      await ensureStudioFonts(texts);
+    } catch (e) {
+      return { error: "font", message: String(e) };
+    }
+    const c = document.createElement("canvas");
+    c.width = 1080;
+    c.height = 1920;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1080, 1920);
+    // Mesma ordem do editor e da exportação: cor do clipe nos pixels do vídeo, depois o texto (sem filtro).
+    const lut = color ? buildColorLut(normalizeColor(color)) : null;
+    if (lut) {
+      const img = ctx.getImageData(0, 0, 1080, 1920);
+      applyColorLut(img.data, 1080, lut);
+      ctx.putImageData(img, 0, 0);
+    }
+    const n = drawTexts(ctx, texts, t, 1080, 1920);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return { data: await b64(blob), drawn: n };
+  },
+  /** Largura do texto com a fonte pedida e com a fonte genérica de reserva (prova de que a fonte certa foi usada). */
+  textWidths(text: string, font: string, fallback: string) {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = font;
+    const real = ctx.measureText(text).width;
+    ctx.font = fallback;
+    return { real, fallback: ctx.measureText(text).width };
+  },
+  /** Custo do desenho dos textos por quadro da prévia (1080×1920), média de n quadros com animação variando. */
+  async textDrawCost(texts: StudioText[], n: number, from: number, to: number) {
+    await ensureStudioFonts(texts);
+    const c = document.createElement("canvas");
+    c.width = 1080;
+    c.height = 1920;
+    const ctx = c.getContext("2d")!;
+    const times: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = from + ((to - from) * i) / n;
+      const t0 = performance.now();
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, 1080, 1920);
+      drawTexts(ctx, texts, t, 1080, 1920);
+      ctx.getImageData(0, 0, 1, 1); // força a GPU/rasterização terminar antes de medir
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return { avg: times.reduce((a, b) => a + b, 0) / n, p95: times[Math.floor(n * 0.95)]! };
   },
 };
 (window as unknown as { rf: typeof api }).rf = api;

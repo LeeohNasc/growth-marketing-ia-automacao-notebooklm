@@ -1,0 +1,154 @@
+{
+  "tExport": 21.814,
+  "tReady": 25.718,
+  "results": [
+    {
+      "ok": true,
+      "msg": "origens analisadas pelo worker (ready, probed_at e miniatura): split-top=ready/h264, split-bottom=ready/h264"
+    },
+    {
+      "ok": true,
+      "msg": "worker analisou a exportação: mídia ready, projeto ready"
+    },
+    {
+      "ok": true,
+      "msg": "metadados do worker: h264/aac 1080x1920, 10005 ms, miniatura=true"
+    },
+    {
+      "ok": true,
+      "msg": "fila do worker para a exportação: probe:succeeded"
+    },
+    {
+      "ok": true,
+      "msg": "Composer aberto com o vídeo exportado"
+    },
+    {
+      "ok": true,
+      "msg": "Composer mostra o vídeo escolhido, sem erro"
+    },
+    {
+      "ok": true,
+      "msg": "guarda de tamanho: 100 s em 1080p alta bloqueado antes de renderizar"
+    },
+    {
+      "ok": true,
+      "msg": "durante a exportação o projeto fica 'rendering'"
+    },
+    {
+      "ok": true,
+      "msg": "após cancelar: projeto draft"
+    },
+    {
+      "ok": true,
+      "msg": "cancelar não cria mídia na Biblioteca"
+    },
+    {
+      "ok": true,
+      "msg": "botão Exportar volta a ficar disponível"
+    },
+    {
+      "ok": true,
+      "msg": "projeto registra o erro: error|Falha ao enviar o arquivo. Verifique a conexão e tente novamente."
+    },
+    {
+      "ok": true,
+      "msg": "envio interrompido não deixa mídia presa em 'uploading' (ready)"
+    },
+    {
+      "ok": true,
+      "msg": "o arquivo gerado continua disponível para baixar"
+    },
+    {
+      "ok": true,
+      "msg": "nova tentativa conclui e o worker libera o vídeo"
+    },
+    {
+      "ok": true,
+      "msg": "navegador pede confirmação ao fechar durante a exportação (beforeunload)"
+    },
+    {
+      "ok": true,
+      "msg": "aba fechada: o banco fica 'rendering' (esperado; a aba é quem renderiza)"
+    },
+    {
+      "ok": true,
+      "msg": "hub mostra 'Exportação interrompida' depois do prazo"
+    },
+    {
+      "ok": true,
+      "msg": "ao abrir o editor o projeto sai de 'rendering': error / A exportação anterior foi interrompida antes de terminar. Exporte de novo."
+    },
+    {
+      "ok": true,
+      "msg": "editor explica a interrupção e permite exportar de novo"
+    },
+    {
+      "ok": true,
+      "msg": "outro workspace não vê o projeto em /w/estudio-aurora/create/studio/b10b98c8-f2f1-44f9-a291-48c9e5ee70e0 (HTTP 404)"
+    },
+    {
+      "ok": true,
+      "msg": "outro workspace não vê o projeto em /w/vazio/create/studio/b10b98c8-f2f1-44f9-a291-48c9e5ee70e0 (HTTP 404)"
+    },
+    {
+      "ok": true,
+      "msg": "REST: outro workspace lê 0 linhas"
+    },
+    {
+      "ok": true,
+      "msg": "REST: outro workspace não altera"
+    },
+    {
+      "ok": true,
+      "msg": "RPC duplicate_studio_project recusada para outro workspace (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "RPC delete_studio_project recusada para outro workspace (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "RPC set_studio_render_state recusada para outro workspace (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "RPC attach_studio_render recusada para outro workspace (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "REST: outro workspace não cria projeto no workspace alheio (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "Storage: outro workspace não obtém URL do vídeo exportado"
+    },
+    {
+      "ok": true,
+      "msg": "leitor não consegue exportar"
+    },
+    {
+      "ok": true,
+      "msg": "leitor pode ver o projeto do próprio workspace"
+    },
+    {
+      "ok": true,
+      "msg": "leitor não altera o projeto"
+    },
+    {
+      "ok": true,
+      "msg": "leitor: RPC duplicate_studio_project recusada (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "leitor: RPC delete_studio_project recusada (42501)"
+    },
+    {
+      "ok": true,
+      "msg": "projeto intacto depois das tentativas"
+    },
+    {
+      "ok": true,
+      "msg": "sem erros de página ()"
+    }
+  ]
+}

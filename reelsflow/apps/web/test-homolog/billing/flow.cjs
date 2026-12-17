@@ -13,7 +13,7 @@ async function axe(p, label) {
   await p.goto("http://127.0.0.1:3100/login"); await p.getByLabel("E-mail").fill(SEED.email); await p.getByLabel("Senha").fill(SEED.pass); await p.getByRole("button", { name: "Entrar" }).click(); await p.waitForURL(/\/w(\/|$)/);
 
   await p.goto(W, { waitUntil: "networkidle" });
-  ok(await p.getByRole("heading", { name: "Plano e faturamento" }).isVisible(), "tela Plano e faturamento");
+  ok((await p.title()).includes("Plano e faturamento") && (await p.getByRole("heading", { name: "Configurações" }).first().isVisible()), "tela Plano e faturamento (título da aba + cabeçalho Configurações)");
   ok((await p.getByText("Sem assinatura paga. Nada é cobrado neste workspace.").count()) === 1, "estado inicial: sem assinatura");
   ok((await p.getByRole("button", { name: /Assinar$/ }).count()) === 5, "5 opções (Business/Pro mês+ano, Premium mês)");
   await axe(p, "escolha de plano (claro)");

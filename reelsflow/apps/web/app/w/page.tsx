@@ -24,7 +24,7 @@ export default async function WorkspacesPage({ searchParams }: { searchParams: P
         <Logo href="/w" />
       </header>
       <main className="mx-auto grid w-full max-w-lg gap-4 px-4 pb-16 pt-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Escolha um workspace</h1>
+        <h1 className="text-page-title">Escolha um workspace</h1>
         <ul className="grid gap-2">
           {workspaces.map((w) => (
             <li key={w.id}>

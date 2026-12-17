@@ -24,6 +24,48 @@ export default async function setup() {
   ff("-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "vertical-noaudio.mp4"));
   ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "2", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error", path.join(fx, "hevc.mov"));
   writeFileSync(path.join(fx, "corrupt.mp4"), randomBytes(200_000));
+  // Tela Dividida: cores sólidas distintas (para conferir posição por pixel) e tons distintos (para
+  // conferir qual áudio entrou): superior 1920×1080 30 fps 6 s 440 Hz; inferior 720×1280 24 fps 4 s 880 Hz;
+  // podcast 44,1 kHz mono 5 s 660 Hz (testa reamostragem); sem áudio 3 s.
+  const solid = (color: string, size: string, rate: number) => `color=c=${color}:s=${size}:rate=${rate},drawbox=x=0:y=0:w=iw/6:h=ih/6:color=white:t=fill`;
+  ff("-f", "lavfi", "-i", solid("0xd62828", "1920x1080", 30), "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "6",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "split-top.mp4"));
+  ff("-f", "lavfi", "-i", solid("0x1d4ed8", "720x1280", 24), "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000", "-t", "4",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "split-bottom.mp4"));
+  ff("-f", "lavfi", "-i", solid("0x15803d", "1280x720", 25), "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=44100", "-t", "5",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "1", "-ar", "44100", "-shortest", path.join(fx, "split-podcast-44k.mp4"));
+  ff("-f", "lavfi", "-i", solid("0xf59e0b", "1080x1080", 30), "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "split-noaudio.mp4"));
+  // Studio Pro M2 (normalização): tom de 1 kHz baixo (-34 dBFS) e alto (-3 dBFS), 3 s, AAC 48 kHz estéreo.
+  for (const [name, amp, color] of [["tone-quiet", 0.02, "0x334155"], ["tone-loud", 0.7, "0x7c3aed"]] as const) {
+    ff("-f", "lavfi", "-i", `color=c=${color}:s=720x1280:rate=30`, "-f", "lavfi", "-i", `aevalsrc=${amp}*sin(2*PI*1000*t):s=48000`, "-t", "3",
+       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000", "-shortest", path.join(fx, `${name}.mp4`));
+  }
+  // Studio Pro M3 (textos): fundo liso 1080×1920 (mesma resolução do arquivo, sem reescala) para comparar a prévia
+  // com o MP4 pixel a pixel na região do texto.
+  ff("-f", "lavfi", "-i", "color=c=0x1e293b:s=1080x1920:rate=30", "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "text-bg.mp4"));
+  // M4 (formatos): faixas de cor conhecidas para conferir o enquadramento "cover" em cada formato pelo pixel.
+  // Horizontal 1600×900 com 4 colunas e vertical 900×1600 com 4 linhas (vermelho, verde, azul, amarelo).
+  const bands = (w: number, h: number, vertical: boolean) => {
+    const cols = ["0xd62828", "0x16a34a", "0x1d4ed8", "0xfacc15"];
+    const step = (vertical ? h : w) / 4;
+    return `color=c=${cols[0]}:s=${w}x${h}:rate=30` + cols.slice(1).map((c, i) => vertical
+      ? `,drawbox=x=0:y=${step * (i + 1)}:w=${w}:h=${step}:color=${c}:t=fill`
+      : `,drawbox=x=${step * (i + 1)}:y=0:w=${step}:h=${h}:color=${c}:t=fill`).join("");
+  };
+  ff("-f", "lavfi", "-i", bands(1600, 900, false), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "stripes-h.mp4"));
+  ff("-f", "lavfi", "-i", bands(900, 1600, true), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "stripes-v.mp4"));
+  // M5: MOV (H.264 + AAC 440 Hz, 3 s) — formato que o provedor de transcrição não aceita: o app extrai o áudio.
+  ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "3",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-shortest", path.join(fx, "speech.mov"));
+  // Auto Clips: vídeo "longo" de 70 s com marcas conhecidas para provar corte e sincronia: cor e tom mudam juntos
+  // em 20 s e 40 s (vermelho/300 Hz → verde/600 Hz → azul/900 Hz), 1280×720 (horizontal → corte 9:16).
+  ff("-f", "lavfi", "-i", "color=c=0xd62828:s=1280x720:rate=30,drawbox=x=0:y=0:w=iw:h=ih:color=0x16a34a:t=fill:enable='between(t,20,40)',drawbox=x=0:y=0:w=iw:h=ih:color=0x1d4ed8:t=fill:enable='gte(t,40)'",
+     "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*if(lt(t,20),300,if(lt(t,40),600,900))*t)':s=48000", "-t", "70",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "long-talk.mp4"));
+  // Música só de áudio (migration 28): MP3 44,1 kHz com etiqueta ID3 e M4A AAC 48 kHz, 6 s, 550 Hz.
+  ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=44100", "-t", "6", "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", "title=Trilha", path.join(fx, "music.mp3"));
+  ff("-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "6", "-c:a", "aac", "-ac", "2", path.join(fx, "music.m4a"));
+
 
   await build({
     entryPoints: [path.join(__dirname, "harness.ts")],
@@ -75,7 +117,7 @@ export default async function setup() {
     `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head>
 <body class="bg-background text-foreground antialiased">
 <div class="flex min-h-dvh">
-  <aside class="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex"><div class="flex h-14 items-center px-6 font-semibold">ReelsFlow</div></aside>
+  <aside class="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar lg:flex"><div class="flex h-14 items-center px-6 font-semibold">Zellon AI</div></aside>
   <div class="flex min-w-0 flex-1 flex-col">
     <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur sm:px-6"><span class="text-sm">Workspace</span></header>
     <main id="conteudo" class="flex-1 px-4 py-6 sm:px-6 lg:px-8">

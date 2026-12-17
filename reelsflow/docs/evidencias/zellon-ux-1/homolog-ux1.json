@@ -1,0 +1,152 @@
+[
+ {
+  "name": "Menu: grupo Operação",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: grupo Criação",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: grupo Inteligência",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: grupo Workspace",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Início",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Calendário",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Campanhas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Publicações",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Biblioteca",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Studio",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Criar publicação",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Planejar em lote",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Resultados",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Assistente IA",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Contas sociais",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Equipe",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Automações",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Configurações",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: item Plano e faturamento",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Menu: Início marcado como página atual",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Plano: armazenamento contra o limite operacional (200 MB)",
+  "pass": true,
+  "info": "Armazenamento 285 MB de 200 MB· acima do limite Limite operacional atual: 200 MB por workspace (fase beta, infraestrutura gratuita). Contratado no plano: 100 GB. Até 50 MB por arquivo."
+ },
+ {
+  "name": "Plano: mostra limite contratado e operacional",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Plano: título da página",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Biblioteca e Plano: mesmo uso de armazenamento",
+  "pass": true,
+  "info": "285 MB × 285 MB"
+ },
+ {
+  "name": "Equipe: página própria com membros",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Configurações: sem seção Equipe duplicada",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Avisos: lista agrupada renderiza",
+  "pass": true,
+  "info": "2 grupos; contadores: 2 avisos, 2 avisos"
+ },
+ {
+  "name": "Composer: nenhuma conta pausada/sem autorização pré-selecionada",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "375 px: sem rolagem horizontal no Início",
+  "pass": true,
+  "info": "excesso 0px"
+ },
+ {
+  "name": "Console sem erros (desktop)",
+  "pass": true,
+  "info": ""
+ }
+]

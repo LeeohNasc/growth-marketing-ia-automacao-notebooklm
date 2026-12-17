@@ -54,6 +54,11 @@ export async function createCampaignAction(_prev: ActionState, formData: FormDat
   const source = String(formData.get("source") ?? "videos");
   const collectionId = String(formData.get("collection") ?? "") || null;
   let mediaIds = formData.getAll("media").map(String);
+  // Todos os erros de preenchimento de uma vez (antes, um por envio).
+  const early: Record<string, string> = { ...(parsed.ok ? {} : parsed.errors) };
+  if (!accountIds.length) early.accounts = "Escolha ao menos uma conta.";
+  if (source === "collection" ? !collectionId : !mediaIds.length) early[source === "collection" ? "collection" : "media"] = source === "collection" ? "Escolha uma coleção." : "Escolha ao menos um vídeo.";
+  if (Object.keys(early).length) return { fieldErrors: early, message: "Revise os campos destacados." };
   if (!parsed.ok || !parsed.rule || !parsed.base) return { fieldErrors: parsed.errors, message: "Revise os campos destacados." };
   if (!accountIds.length) return { fieldErrors: { accounts: "Escolha ao menos uma conta." }, message: "Revise os campos destacados." };
 
@@ -145,14 +150,20 @@ async function guard<T>(fn: () => Promise<T>): Promise<T | Result> {
   try {
     return await fn();
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Erro." };
+    const m = e instanceof Error ? e.message : "Erro.";
+    return { ok: false, message: m.includes("scheduling requires admin") ? NEEDS_ADMIN : m };
   }
 }
+
+/** Migration 33: editor só planeja (o banco recusa agendar/retomar/incluir conteúdo agendado). */
+const NEEDS_ADMIN = "Só administradores agendam, retomam ou incluem publicações numa campanha em andamento. O conteúdo continua planejado até um administrador aprovar e agendar.";
 
 const STATUS_ERRORS: Record<string, string> = {
   "campaign has no targets": "Adicione ao menos uma conta.",
   "campaign has no planned publications": "Não há publicações planejadas. Adicione vídeos prontos e compatíveis.",
   "campaign has publications in progress": "Há publicações em andamento. Tente novamente em instantes.",
+  "scheduling requires admin": NEEDS_ADMIN,
+  "content not approved": "Este conteúdo ainda não foi aprovado por um administrador.",
 };
 
 export async function campaignStatusAction(slug: string, id: string, action: "activate" | "pause" | "resume" | "archive"): Promise<Result> {

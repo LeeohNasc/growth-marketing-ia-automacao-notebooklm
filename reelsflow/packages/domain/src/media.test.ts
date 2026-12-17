@@ -11,6 +11,8 @@ import {
   evaluateCompatibility,
   formatBytes,
   formatDuration,
+  formatClock,
+  mediaDisplayNames,
   parseFfprobe,
   thumbnailPathFor,
 } from "./media";
@@ -18,6 +20,14 @@ import {
 const MB = 1024 * 1024;
 
 describe("checkUploadFile", () => {
+  it("JPEG só quando permitido, até 8 MB (limite do Instagram)", () => {
+    expect(checkUploadFile({ name: "p.jpg", size: MB, type: "image/jpeg" }).ok).toBe(false);
+    expect(checkUploadFile({ name: "p.jpg", size: MB, type: "image/jpeg" }, undefined, { allowImages: true })).toEqual({ ok: true, mime: "image/jpeg" });
+    expect(checkUploadFile({ name: "P.JPEG", size: MB, type: "" }, undefined, { allowImages: true })).toEqual({ ok: true, mime: "image/jpeg" });
+    expect(checkUploadFile({ name: "p.jpg", size: 9 * MB, type: "image/jpeg" }, undefined, { allowImages: true }).ok).toBe(false);
+    expect(checkUploadFile({ name: "p.png", size: MB, type: "image/png" }, undefined, { allowImages: true }).ok).toBe(false);
+  });
+
   it("aceita MP4/MOV pelo MIME ou pela extensão; WebM não", () => {
     expect(checkUploadFile({ name: "a.mp4", size: MB, type: "video/mp4" })).toEqual({ ok: true, mime: "video/mp4" });
     expect(checkUploadFile({ name: "a.MOV", size: MB, type: "" })).toEqual({ ok: true, mime: "video/quicktime" });
@@ -42,6 +52,26 @@ describe("formatação", () => {
     expect(formatDuration(65_400)).toBe("1:05");
     expect(formatDuration(3_725_000)).toBe("1:02:05");
     expect(formatDuration(null)).toBe("—");
+    // 59,8 s não pode virar "0:00" (minutos e segundos arredondados separadamente)
+    expect(formatDuration(59_800)).toBe("1:00");
+    expect(formatDuration(59_400)).toBe("0:59");
+    expect(formatClock(59.8)).toBe("0:59");
+    expect(formatClock(59.96, true)).toBe("0:59.9");
+    expect(formatClock(0.3, true)).toBe("0:00.3");
+    expect(formatClock(61.2, true)).toBe("1:01.2");
+    expect(formatClock(3725)).toBe("1:02:05");
+    expect(formatClock(-1)).toBe("0:00");
+  });
+
+  it("diferencia arquivos com nomes repetidos sem mudar os únicos", () => {
+    const names = mediaDisplayNames([
+      { id: "c", name: "Vídeo", createdAt: "2026-12-03T10:00:00Z" },
+      { id: "a", name: "Único", createdAt: "2026-12-01T10:00:00Z" },
+      { id: "b", name: "video", createdAt: "2026-12-02T10:00:00Z" },
+    ]);
+    expect(names.get("a")).toBe("Único");
+    expect(names.get("b")).toBe("video (1)");
+    expect(names.get("c")).toBe("Vídeo (2)");
   });
   it("proporção", () => {
     expect(aspectLabel(1080, 1920)).toBe("9:16");

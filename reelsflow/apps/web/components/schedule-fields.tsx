@@ -43,7 +43,7 @@ export function ScheduleFields({ defaults, errors = {}, showOrder = true }: { de
         <legend className="mb-1 text-sm font-medium">Horários ({times.length} por dia)</legend>
         <div className="flex flex-wrap items-center gap-2">
           {times.map((t) => (
-            <span key={t} className="inline-flex items-center gap-1 rounded-full bg-secondary py-1 pl-3 pr-1 text-sm tabular-nums">
+            <span key={t} className="inline-flex items-center gap-1 rounded-full bg-secondary py-1 pl-3 pr-1 text-sm text-tech">
               <input type="hidden" name="times" value={t} />
               {t}
               <button type="button" onClick={() => setTimes(times.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-background" aria-label={`Remover ${t}`}>

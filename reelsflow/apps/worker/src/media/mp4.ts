@@ -140,7 +140,7 @@ async function readMoov(reader: ByteReader): Promise<Uint8Array> {
   throw new ProbeError("invalid_output");
 }
 
-export async function probeMp4(reader: ByteReader): Promise<MediaProbe> {
+async function readTracks(reader: ByteReader): Promise<{ movieDuration: number; tracks: Track[] }> {
   if (reader.size < 16) throw new ProbeError("invalid_output");
   const first = await reader.read(0, 12);
   const brand = fourcc(first, 4);
@@ -161,7 +161,22 @@ export async function probeMp4(reader: ByteReader): Promise<MediaProbe> {
       tracks.push(parseTrak(view, moov, b));
     }
   }
+  return { movieDuration, tracks };
+}
 
+/** M4A (MP4 só com áudio): duração e codec da faixa de som. */
+export async function probeM4a(reader: ByteReader): Promise<{ durationMs: number; audioCodec: string; bitrate: number | null }> {
+  const { movieDuration, tracks } = await readTracks(reader);
+  const audio = tracks.find((t) => t.handler === "soun");
+  // "Só áudio" de verdade: um MP4 com vídeo declarado como áudio é recusado.
+  if (!audio || tracks.some((t) => t.handler === "vide" && t.width > 0)) throw new ProbeError("invalid_output");
+  const durationS = movieDuration || (audio.timescale ? audio.duration / audio.timescale : 0);
+  if (!(durationS > 0)) throw new ProbeError("invalid_output");
+  return { durationMs: Math.round(durationS * 1000), audioCodec: audio.codec ?? "unknown", bitrate: Math.round((reader.size * 8) / durationS) };
+}
+
+export async function probeMp4(reader: ByteReader): Promise<MediaProbe> {
+  const { movieDuration, tracks } = await readTracks(reader);
   const video = tracks.find((t) => t.handler === "vide" && t.width > 0 && t.height > 0);
   if (!video) throw new ProbeError("no_video_stream");
   const audio = tracks.find((t) => t.handler === "soun");

@@ -55,7 +55,7 @@ export type CardStyle = {
   watermark: { kind: "none" | "username" | "logo"; position: "bottom-right" | "bottom-left"; opacity: number };
   /** Guias de área segura na PRÉVIA (nunca no arquivo final). */
   showSafeArea?: boolean;
-  /** Selo de identidade visual ao lado do nome (próprio do ReelsFlow; NÃO imita o selo oficial de verificação). */
+  /** Selo de identidade visual ao lado do nome (próprio do Zellon AI; NÃO imita o selo oficial de verificação). */
   badge?: { enabled: boolean };
 };
 

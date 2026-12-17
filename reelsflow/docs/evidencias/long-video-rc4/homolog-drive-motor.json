@@ -1,0 +1,32 @@
+[
+ {
+  "name": "limite remoto 50 MB preservado: 58,7 MB recusado antes de baixar",
+  "pass": true,
+  "info": "C0043 |  | Google Drive · MP4 · 56 MB |  | O arquivo passa do limite de 50 MB por vídeo. |  | Importar"
+ },
+ {
+  "name": "Drive real 37,8 MB pelo motor em partes: importado e selecionado",
+  "pass": true,
+  "info": "47 s"
+ },
+ {
+  "name": "progresso real: % crescente com tamanho confirmado",
+  "pass": true,
+  "info": "amostras únicas 0,33,99; barra indeterminate/determinate; textos: Na fila | Transferindo… 0% (0 MB de 36 MB) | Transferindo… 33% (12 MB de 36 MB) | Transferindo… 99% (36 MB de 36 MB)"
+ },
+ {
+  "name": "cancelamento no meio da transferência",
+  "pass": true,
+  "info": "cancelado em 0%"
+ },
+ {
+  "name": "Drive real 46,1 MB (cópia) importado",
+  "pass": true,
+  "info": "50 s; % únicos 3"
+ },
+ {
+  "name": "duplicado por conteúdo (outro link, mesmo arquivo) reaproveita a mídia",
+  "pass": true,
+  "info": "16 s; mesma mídia"
+ }
+]

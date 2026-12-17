@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import type { Database } from "@/lib/database.types";
 import { publicEnv } from "@/lib/env";
 import { authTimeoutFetch } from "@/lib/supabase/auth-timeout";
+import { authCookieOptions } from "@/lib/supabase/cookie-options";
 
 /** Cliente para Server Components, Server Actions e Route Handlers (age como o usuário; RLS se aplica). */
 export async function createClient() {
@@ -14,6 +15,7 @@ export async function createClient() {
   const ip = await visitorIp();
   return createServerClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
     global: { fetch: authTimeoutFetch(), ...(ip ? { headers: { "sb-forwarded-for": ip } } : {}) },
+    cookieOptions: authCookieOptions(env.NEXT_PUBLIC_SITE_URL),
     cookies: {
       getAll() {
         return cookieStore.getAll();

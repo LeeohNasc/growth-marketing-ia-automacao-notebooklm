@@ -1,3 +1,5 @@
+// OBSOLETO desde o redesign de UX (navegação em 10 áreas): valida a arquitetura antiga de 5 áreas.
+// A verificação atual de rotas, rolagem, erros e acessibilidade é scripts/ux/tour.cjs.
 // Medição da navegação pelo menu lateral em navegador real (local, dados sintéticos).
 // Mede, por página: clique → 1ª mudança na tela, → troca de URL, → conteúdo real (utilizável); tarefas
 // longas; CPU; renderizações do React; menu remontado ou não; chamadas do servidor ao Supabase (via

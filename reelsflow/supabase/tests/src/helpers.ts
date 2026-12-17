@@ -77,7 +77,8 @@ export function uniqueEmail(prefix: string): string {
 }
 
 /** Espera que a promessa rejeite com erro Postgres cujo código está em `codes`. */
-export async function expectPgError(p: Promise<unknown>, codes: string[]): Promise<string> {
+export async function expectPgError(p: Promise<unknown>, codes: string | string[]): Promise<string> {
+  if (typeof codes === "string") codes = [codes];
   try {
     await p;
   } catch (err) {
@@ -90,3 +91,15 @@ export async function expectPgError(p: Promise<unknown>, codes: string[]): Promi
 
 /** 42501 = insufficient_privilege / violação de RLS em insert/with check. */
 export const DENIED = ["42501"];
+
+/** Chave do servidor exigida pelas RPCs de cota (migration 44). Só existe no banco de teste. */
+export const TEST_SERVER_KEY = "chave-de-teste-do-servidor-0123456789abcdef";
+/** Fragmento SQL nomeado para acrescentar às chamadas de ai_begin/ai_finish/transcribe_begin/transcribe_finish. */
+export const KEY = `p_server_key => '${TEST_SERVER_KEY}'`;
+/** Registra o hash da chave de teste (idempotente). */
+export async function seedServerKey(): Promise<void> {
+  await pool.query(
+    "insert into app.server_keys (name, key_hash) values ('ai', encode(sha256(convert_to($1, 'UTF8')), 'hex')) on conflict (name) do update set key_hash = excluded.key_hash",
+    [TEST_SERVER_KEY],
+  );
+}

@@ -19,7 +19,7 @@ export async function inviteAction(slug: string, email: string, role: string): P
   if (!isWorkspaceRole(role) || !canAssignRole(myRole, role)) return { ok: false, message: "Você não pode convidar com este papel." };
   const supabase = await createClient();
   const { data: token, error } = await supabase.rpc("create_invitation", { p_workspace: workspace.id, p_email: parsed.data, p_role: role });
-  revalidatePath(`/w/${slug}/settings`);
+  revalidatePath(`/w/${slug}/team`);
   if (error || !token) {
     return { ok: false, message: planLimitMessage(error?.message) ?? (error?.message.includes("already a member") ? "Esta pessoa já é membro." : "Não foi possível criar o convite.") };
   }
@@ -30,7 +30,7 @@ export async function revokeInvitationAction(slug: string, id: string): Promise<
   await requireWorkspace(slug);
   const supabase = await createClient();
   const { error } = await supabase.rpc("revoke_invitation", { p_id: id });
-  revalidatePath(`/w/${slug}/settings`);
+  revalidatePath(`/w/${slug}/team`);
   return error ? { ok: false, message: "Sem permissão." } : { ok: true };
 }
 
@@ -39,7 +39,7 @@ export async function changeRoleAction(slug: string, userId: string, role: strin
   if (!isWorkspaceRole(role) || !canAssignRole(myRole, role as WorkspaceRole)) return { ok: false, message: "Você não pode atribuir este papel." };
   const supabase = await createClient();
   const { data, error } = await supabase.from("workspace_members").update({ role }).eq("workspace_id", workspace.id).eq("user_id", userId).select("user_id");
-  revalidatePath(`/w/${slug}/settings`);
+  revalidatePath(`/w/${slug}/team`);
   if (error) return { ok: false, message: error.message.includes("at least one owner") ? "O workspace precisa manter ao menos um proprietário." : "Não foi possível alterar." };
   if (!data?.length) return { ok: false, message: "Sem permissão para alterar este membro." };
   return { ok: true };
@@ -49,7 +49,7 @@ export async function removeMemberAction(slug: string, userId: string): Promise<
   const { workspace } = await requireWorkspace(slug);
   const supabase = await createClient();
   const { data, error } = await supabase.from("workspace_members").delete().eq("workspace_id", workspace.id).eq("user_id", userId).select("user_id");
-  revalidatePath(`/w/${slug}/settings`);
+  revalidatePath(`/w/${slug}/team`);
   if (error) return { ok: false, message: error.message.includes("at least one owner") ? "O workspace precisa manter ao menos um proprietário." : "Não foi possível remover." };
   if (!data?.length) return { ok: false, message: "Sem permissão para remover este membro." };
   return { ok: true };

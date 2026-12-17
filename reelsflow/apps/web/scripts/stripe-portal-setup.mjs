@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cria a configuração do Portal do Cliente da Stripe (MODO DE TESTE) para a CriaFlow.
+// Cria a configuração do Portal do Cliente da Stripe (MODO DE TESTE) para a Zellon AI.
 // Uso: STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-portal-setup.mjs prod_A:price_1,price_2 prod_B:price_3 …
 //   (um argumento por produto, com os preços que o cliente pode escolher na troca de plano)
 // Política: subir de plano cobra a diferença proporcional na hora; descer (valor menor) ou encurtar a
@@ -22,7 +22,7 @@ if (!products.length || products.some((p) => !p.product || !p.prices.length)) {
 }
 const stripe = new Stripe(key, process.env.STRIPE_HTTP_CLIENT === "fetch" ? { httpClient: Stripe.createFetchHttpClient() } : {});
 const cfg = await stripe.billingPortal.configurations.create({
-  business_profile: { headline: "CriaFlow — gerencie sua assinatura" },
+  business_profile: { headline: "Zellon AI — gerencie sua assinatura" },
   features: {
     customer_update: { enabled: false },
     invoice_history: { enabled: true },

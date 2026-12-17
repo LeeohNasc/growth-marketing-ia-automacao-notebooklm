@@ -11,3 +11,15 @@ chave real é usada. Serve para validar a jornada; a homologação final exige o
    `STRIPE_SECRET_KEY=sk_test_localfake STRIPE_WEBHOOK_SECRET=<mesmo WHSEC> STRIPE_API_BASE=http://127.0.0.1:12111 SUPABASE_SERVICE_ROLE_KEY=<local> next start -p 3100`
    (`STRIPE_API_BASE` só é aceito com chave de teste e host local).
 4. `SLUG=<ws> SLUG2=<outro ws> OUT=<pasta> SEED_FILE=… AXE_FILE=… node flow.cjs`
+
+## Ciclo Stripe Sandbox verificado por eventos
+
+Use um ambiente de teste isolado e siga [o procedimento de Stripe Sandbox](../../../../docs/DESBLOQUEIO_RC2.md#stripe-sandbox).
+No manifesto privado, inclua `cycle` com `subscriptionId` e os IDs de eventos
+`checkout`, `activation`, `renewal`, `failure` e `cancellation`, também descritos no array `events`.
+O coletor consulta a Stripe em modo leitura e verifica a mesma assinatura, primeira
+fatura e renovação efetiva. A confirmação do Checkout e a primeira fatura podem
+aparecer em qualquer ordem. As etapas posteriores devem seguir a sequência do ensaio.
+Use Test Clocks ou relógio de teste no Sandbox e preserve a evidência do estado do
+workspace no app. Entrega duplicada e permissões continuam sendo verificações do
+aplicativo; a consulta da Stripe não as certifica.

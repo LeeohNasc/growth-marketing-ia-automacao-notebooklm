@@ -1,0 +1,242 @@
+[
+ {
+  "name": "Início: pendências como lista compacta",
+  "pass": true,
+  "info": "3 itens"
+ },
+ {
+  "name": "Início: contador preservado",
+  "pass": true,
+  "info": "3 itens"
+ },
+ {
+  "name": "Início: ações preservadas (links)",
+  "pass": true,
+  "info": "3 ações"
+ },
+ {
+  "name": "Composer: indicador de 4 etapas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: começa em Conteúdo",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: avança só com conteúdo (mensagem)",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: seletor de mídia com itens reais",
+  "pass": true,
+  "info": "59 itens"
+ },
+ {
+  "name": "Composer: etapa Destinos",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: perfis não elegíveis desabilitados e rotulados",
+  "pass": true,
+  "info": "5 perfis, 3 desabilitados, 3 rótulos"
+ },
+ {
+  "name": "Composer: nenhum perfil bloqueado pré-selecionado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: perfil elegível marcado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: etapa Legenda",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: botão 'Revisar agendamento' na etapa 3",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: etapa Horário e revisão",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: revisão com 4 linhas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: horário passado bloqueia Agendar",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: prévia contextual presente",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Composer: volta pela etapa clicável",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Resultados: aba Audiência",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Resultados: aba Operação",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Resultados: aba Ranking de vídeos",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Resultados: aba Análise individual",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Resultados: legenda zero/indisponível/acumulado/simulado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Resultados: aviso de desatualização só com data real (informativo)",
+  "pass": true,
+  "info": "exibido"
+ },
+ {
+  "name": "Resultados: Operação com taxa de sucesso",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: ferramenta studio",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: ferramenta clips",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: ferramenta card",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: ferramenta split",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: Meus projetos (tabela ou vazio)",
+  "pass": true,
+  "info": "57 projetos"
+ },
+ {
+  "name": "Studio: busca sem resultado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Studio: filtro por tipo",
+  "pass": true,
+  "info": "14 linhas"
+ },
+ {
+  "name": "Tela dividida: 4 abas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Tela dividida: aba Áudio mostra os modos",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Tela dividida: 'Gerar vídeo final' sempre visível",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Card Editorial: 3 abas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Card Editorial: formato na aba Exportação",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Auto Clips: indicador de etapas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Notificações: 4 filtros",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Notificações: filtro Problemas aplicado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "320px: sem rolagem horizontal em 7 telas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "375px: sem rolagem horizontal em 7 telas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "768px: sem rolagem horizontal em 7 telas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "1024px: sem rolagem horizontal em 7 telas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "1366px: sem rolagem horizontal em 7 telas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "1920px: sem rolagem horizontal em 7 telas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "375: Composer mostra 'Etapa 1 de 4'",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Console sem erros",
+  "pass": true,
+  "info": ""
+ }
+]

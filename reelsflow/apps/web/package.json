@@ -12,11 +12,15 @@
     "test:e2e": "playwright test --trace off"
   },
   "dependencies": {
+    "@ai-sdk/groq": "4.0.88",
+    "@ai-sdk/react": "4.0.189",
     "@fontsource-variable/inter": "5.3.0",
+    "@mediabunny/aac-encoder": "1.65.2",
     "@reelsflow/connectors": "workspace:*",
     "@reelsflow/domain": "workspace:*",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.0",
+    "ai": "7.0.184",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "hash-wasm": "4.12.0",

@@ -1,4 +1,4 @@
-// ReelsFlow · callback de exclusão de dados da Meta como Edge Function (verify_jwt desligado: a Meta não
+// Zellon AI · callback de exclusão de dados da Meta como Edge Function (verify_jwt desligado: a Meta não
 // envia JWT; a autenticidade vem da assinatura HMAC do signed_request, conferida no handler).
 // Segredo necessário (Supabase → Edge Functions → Secrets): META_APP_SECRET. A exclusão roda pela
 // conexão do próprio banco (SUPABASE_DB_URL, fornecida pela plataforma) — a chave de serviço não sai do

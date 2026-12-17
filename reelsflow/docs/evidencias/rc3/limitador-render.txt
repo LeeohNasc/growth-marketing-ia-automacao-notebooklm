@@ -1,0 +1,2 @@
+pico -0.706157 dBFS
+880 Hz 0,75–0,95 s -37 dB; 1,03–1,23 s -17.3 dB; 440 Hz durante -5.1 dB

@@ -12,10 +12,12 @@ const revalidate = (slug: string) => {
   revalidatePath(`/w/${slug}/overview`);
 };
 
+const UNCERTAIN = "Esta publicação pode já estar no ar (a rede não confirmou o resultado). Confira na rede e use “Marcar como publicada” ou cancele, para não publicar duas vezes.";
 const RPC_ERRORS: [string, string][] = [
   ["too close", "Esta publicação agendada está no horário de saída (ou ele já passou) e não pode mais ser alterada."],
   ["cannot be rescheduled", "Esta publicação está em andamento ou já foi concluída."],
   ["must be in the future", "Escolha um horário no futuro."],
+  ["may already be published", UNCERTAIN],
 ];
 const rpcMessage = (m: string) => RPC_ERRORS.find(([k]) => m.includes(k))?.[1] ?? "Não foi possível concluir.";
 
@@ -93,12 +95,15 @@ export async function retryJobsAction(slug: string, ids: string[]): Promise<Res>
     .in("status", ["failed_permanent", "failed_retryable", "needs_review"]);
   const at = new Date(Date.now() + 3 * 60_000).toISOString();
   let n = 0;
+  let uncertain = 0;
   for (const j of jobs ?? []) {
     const { error } = await supabase.rpc("reschedule_job", { p_job: j.id, p_at: at });
     if (!error) n++;
+    else if (error.message.includes("may already be published")) uncertain++;
   }
   revalidate(slug);
-  return { ok: true, count: n, message: `${n} publicação(ões) reagendada(s) para daqui a 3 minutos.` };
+  const blocked = uncertain ? ` ${uncertain} não foi(ram) reenviada(s) porque pode(m) já estar no ar: confira na rede e use “Marcar como publicada”.` : "";
+  return { ok: n > 0 || !uncertain, count: n, message: `${n} publicação(ões) reagendada(s) para daqui a 3 minutos.${blocked}` };
 }
 
 export async function confirmPublishedAction(slug: string, id: string, permalink: string): Promise<Res> {

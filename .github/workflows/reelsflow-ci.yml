@@ -43,6 +43,13 @@ jobs:
         # image.test.ts gera um JPEG progressivo com o `convert` do ImageMagick.
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg imagemagick
       - run: pnpm install --frozen-lockfile
+      - name: Verificação do procedimento de recuperação
+        run: |
+          bash -n scripts/backup/verify-private-package.sh
+          bash -n scripts/backup/capture-both-private.sh
+          node --test scripts/backup/verify-storage-copy.test.mjs
+      - name: Contrato do coletor de evidências Stripe Sandbox
+        run: node --test apps/web/test-homolog/billing/stripe-sandbox-evidence.test.mjs
       - run: pnpm typecheck
       - run: pnpm lint
       - name: Testes unitários (domínio)
@@ -51,6 +58,13 @@ jobs:
         run: pnpm test:db
         env:
           DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: OAuth multiperfil em banco descartável
+        run: deno test --node-modules-dir=none --allow-env --allow-net supabase/functions/zernio-connect/index.test.ts
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:postgres@localhost:5432/reelsflow_test
       - run: pnpm build
       - name: Playwright browsers
         run: pnpm --filter @reelsflow/web exec playwright install --with-deps chromium

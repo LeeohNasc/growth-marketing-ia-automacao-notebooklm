@@ -69,7 +69,7 @@ export function retryAfterFromHeaders(h: Headers): number | null {
 /**
  * JSON.parse que preserva inteiros grandes como string. IDs do Instagram (ex.: 17841400000000001)
  * passam de Number.MAX_SAFE_INTEGER; se a API os enviar como número, JSON.parse arredondaria
- * o ID em silêncio e o ReelsFlow guardaria a conta errada.
+ * o ID em silêncio e o Zellon AI guardaria a conta errada.
  */
 export function parseJsonSafe(text: string): unknown {
   return JSON.parse(text.replace(/([:\[,]\s*)(-?\d{16,})(?=\s*[,\]}])/g, '$1"$2"'));

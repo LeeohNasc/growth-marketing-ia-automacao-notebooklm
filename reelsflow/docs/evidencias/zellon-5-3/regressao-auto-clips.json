@@ -1,0 +1,157 @@
+[
+ {
+  "name": "inicial: Biblioteca ativa com um vídeo selecionado",
+  "pass": true,
+  "info": "26182b4b-f8f9-4238-80fd-50a797c4e264"
+ },
+ {
+  "name": "Biblioteca→YouTube: seleção anterior removida",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Biblioteca→YouTube: etapas 2–4 bloqueadas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "troca rápida entre 2 links do YouTube: resposta atrasada do 1º não aparece",
+  "pass": true,
+  "info": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film"
+ },
+ {
+  "name": "YouTube: estado Aguardando arquivo original",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "5.2 RC2: nenhum controle/mensagem de importação automática (Apify) no modo YouTube",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "5.2 RC2: YouTube só como referência (sem promessa de download)",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "5.2: instruções do arquivo original mantidas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "YouTube: nenhum vídeo selecionado e Transcrever bloqueado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "YouTube: prévia oficial (youtube-nocookie) carregada sem bloqueio de CSP",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "YouTube: Trocar link limpa campo e prévia",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "YouTube: Shorts reconhecido",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "YouTube→Biblioteca: nada selecionado, etapas bloqueadas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Biblioteca: busca filtra",
+  "pass": true,
+  "info": "20 → 10"
+ },
+ {
+  "name": "Biblioteca: miniaturas exibidas",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Biblioteca: opção Enviar novo arquivo",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "YouTube→Outro link: campo limpo, sem prévia anterior",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "Outro link: link do YouTube é recusado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "link inválido: mensagem clara",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "link inválido (texto): sem botão Importar",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "importação cancelada: nenhum vídeo selecionado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "importação concluída: selecionado exclusivamente o arquivo importado",
+  "pass": true,
+  "info": "502ed22a-0bf5-442a-943a-761cb4e225c5"
+ },
+ {
+  "name": "importação concluída: etapa 2 liberada",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "etapa em andamento: seletor de origem bloqueado",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "trocar origem limpa cortes sugeridos/aprovados",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "exportação: projeto usa somente o vídeo selecionado",
+  "pass": true,
+  "info": "alvo 9924e7b0-af0f-44ca-a8bf-f9569d9e3359; mina a frase; sem pausas longas\n\nAprovar\nInício (s)\nFim (s)\nEnquadramento\ncentro"
+ },
+ {
+  "name": "sem erros de página",
+  "pass": true,
+  "info": "console: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+ },
+ {
+  "name": "viewer: link desabilitado, sem envio, sem transcrição",
+  "pass": true,
+  "info": ""
+ },
+ {
+  "name": "celular 390px (library): sem rolagem lateral",
+  "pass": true,
+  "info": "[]"
+ },
+ {
+  "name": "celular 390px (youtube): sem rolagem lateral",
+  "pass": true,
+  "info": "[]"
+ },
+ {
+  "name": "celular 390px (link): sem rolagem lateral",
+  "pass": true,
+  "info": "[]"
+ }
+]

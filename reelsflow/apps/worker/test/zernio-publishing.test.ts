@@ -101,7 +101,7 @@ afterAll(async () => {
 });
 
 describe("worker + Zernio (API simulada)", () => {
-  it("no horário: publica via Zernio, grava ID e link do Reel, sem token no ReelsFlow e com URL do vídeo de 24 h", async () => {
+  it("no horário: publica via Zernio, grava ID e link do Reel, sem token no Zellon AI e com URL do vídeo de 24 h", async () => {
     const { id: accId, acc } = await zernioAccount();
     let jobId = "";
     const z = fakeZernio((r) =>

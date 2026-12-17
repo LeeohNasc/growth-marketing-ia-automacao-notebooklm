@@ -1,0 +1,122 @@
+[
+ {
+  "editor": "studio",
+  "viewport": "1366x768",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "split",
+  "viewport": "1366x768",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "card",
+  "viewport": "1366x768",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "clips",
+  "viewport": "1366x768",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "studio",
+  "viewport": "1440x900",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "split",
+  "viewport": "1440x900",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "card",
+  "viewport": "1440x900",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "clips",
+  "viewport": "1440x900",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "studio",
+  "viewport": "1920x1080",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "split",
+  "viewport": "1920x1080",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "card",
+  "viewport": "1920x1080",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "clips",
+  "viewport": "1920x1080",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "studio",
+  "viewport": "768x1024",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "split",
+  "viewport": "768x1024",
+  "docScroll": 88,
+  "hOverflow": 0
+ },
+ {
+  "editor": "card",
+  "viewport": "768x1024",
+  "docScroll": 0,
+  "hOverflow": 0
+ },
+ {
+  "editor": "clips",
+  "viewport": "768x1024",
+  "docScroll": 88,
+  "hOverflow": 0
+ },
+ {
+  "editor": "studio",
+  "viewport": "375x812",
+  "docScroll": 1494,
+  "hOverflow": 0
+ },
+ {
+  "editor": "split",
+  "viewport": "375x812",
+  "docScroll": 1013,
+  "hOverflow": 0
+ },
+ {
+  "editor": "card",
+  "viewport": "375x812",
+  "docScroll": 800,
+  "hOverflow": 0
+ },
+ {
+  "editor": "clips",
+  "viewport": "375x812",
+  "docScroll": 667,
+  "hOverflow": 0
+ }
+]

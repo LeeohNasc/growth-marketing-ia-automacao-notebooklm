@@ -1,10 +1,11 @@
 "use client";
+import { planLimitMessage } from "@/lib/limits-messages";
 import { createSHA256 } from "hash-wasm";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardRenderError } from "./export";
 
 /**
- * Envia o ARQUIVO FINAL renderizado pelo mesmo caminho de qualquer mídia do ReelsFlow:
+ * Envia o ARQUIVO FINAL renderizado pelo mesmo caminho de qualquer mídia do Zellon AI:
  * SHA-256 → begin_media_upload → upload → (miniatura do vídeo) → complete_media_upload
  * → attach_card_render. O card só fica "pronto" quando o worker analisar o arquivo
  * (tipo real, dimensões, codec, duração) — e só então pode ser agendado.
@@ -34,7 +35,7 @@ export async function uploadFinalRender(
   });
   const row = (begun as { media_id: string; storage_path: string }[] | null)?.[0];
   if (beginErr || !row) {
-    throw new CardRenderError("begin", beginErr?.message.includes("plan limit") ? "O limite do plano para mídias foi atingido." : "Não foi possível registrar o arquivo final.");
+    throw new CardRenderError("begin", planLimitMessage(beginErr?.message) ?? "Não foi possível registrar o arquivo final.");
   }
   args.onStep?.("uploading");
   const { error: upErr } = await supabase.storage.from("media").upload(row.storage_path, render.blob, { contentType: render.mime, upsert: false });

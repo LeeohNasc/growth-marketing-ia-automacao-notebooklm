@@ -29,6 +29,7 @@ export const ROLE_LABELS: Record<WorkspaceRole, string> = {
 export const PERMISSIONS = {
   viewWorkspace: "viewer",
   editContent: "editor",
+  approveContent: "admin",
   editWorkspaceSettings: "admin",
   manageMembers: "admin",
   deleteWorkspace: "owner",

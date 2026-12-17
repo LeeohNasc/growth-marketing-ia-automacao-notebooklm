@@ -46,29 +46,29 @@ describe("ZernioClient", () => {
   });
 
   it("ensureProfile reaproveita o perfil existente pelo externalId (sem criar outro)", async () => {
-    const m = mockFetch(() => ({ body: { profiles: [{ _id: "p1", name: "ReelsFlow", externalId: "ws-1" }] } }));
-    const r = await new ZernioClient({ apiKey: KEY, fetchImpl: m.fetchImpl }).ensureProfile({ name: "ReelsFlow", externalId: "ws-1" });
-    expect(r).toEqual({ profile: { _id: "p1", name: "ReelsFlow", externalId: "ws-1" }, created: false });
+    const m = mockFetch(() => ({ body: { profiles: [{ _id: "p1", name: "Zellon AI", externalId: "ws-1" }] } }));
+    const r = await new ZernioClient({ apiKey: KEY, fetchImpl: m.fetchImpl }).ensureProfile({ name: "Zellon AI", externalId: "ws-1" });
+    expect(r).toEqual({ profile: { _id: "p1", name: "Zellon AI", externalId: "ws-1" }, created: false });
     expect(m.calls.map((c) => c.method)).toEqual(["GET"]);
   });
 
   it("ensureProfile cria quando não existe", async () => {
     const m = mockFetch((c) =>
-      c.method === "GET" ? { body: { profiles: [] } } : { status: 201, body: { message: "ok", profile: { _id: "p2", name: "ReelsFlow", externalId: "ws-2" } } },
+      c.method === "GET" ? { body: { profiles: [] } } : { status: 201, body: { message: "ok", profile: { _id: "p2", name: "Zellon AI", externalId: "ws-2" } } },
     );
-    const r = await new ZernioClient({ apiKey: KEY, fetchImpl: m.fetchImpl }).ensureProfile({ name: "ReelsFlow", externalId: "ws-2", description: "d" });
+    const r = await new ZernioClient({ apiKey: KEY, fetchImpl: m.fetchImpl }).ensureProfile({ name: "Zellon AI", externalId: "ws-2", description: "d" });
     expect(r.created).toBe(true);
     expect(r.profile._id).toBe("p2");
-    expect(m.calls[1]!.body).toEqual({ name: "ReelsFlow", externalId: "ws-2", description: "d" });
+    expect(m.calls[1]!.body).toEqual({ name: "Zellon AI", externalId: "ws-2", description: "d" });
   });
 
   it("ensureProfile: corrida (409 profile_external_id_conflict) usa o perfil existente", async () => {
     let gets = 0;
     const m = mockFetch((c) => {
-      if (c.method === "GET") return gets++ === 0 ? { body: { profiles: [] } } : { body: { profiles: [{ _id: "p3", name: "ReelsFlow", externalId: "ws-3" }] } };
+      if (c.method === "GET") return gets++ === 0 ? { body: { profiles: [] } } : { body: { profiles: [{ _id: "p3", name: "Zellon AI", externalId: "ws-3" }] } };
       return { status: 409, body: { error: "exists", type: "invalid_request_error", code: "profile_external_id_conflict", details: { existingProfileId: "p3" } } };
     });
-    const r = await new ZernioClient({ apiKey: KEY, fetchImpl: m.fetchImpl }).ensureProfile({ name: "ReelsFlow", externalId: "ws-3" });
+    const r = await new ZernioClient({ apiKey: KEY, fetchImpl: m.fetchImpl }).ensureProfile({ name: "Zellon AI", externalId: "ws-3" });
     expect(r).toMatchObject({ profile: { _id: "p3" }, created: false });
   });
 
