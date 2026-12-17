@@ -9,6 +9,7 @@ import { BILLING_ERRORS, FEATURE_LABELS, LIMIT_LABELS, PROVIDER_STATUS, formatMo
 import { listInvoices, type InvoiceLike } from "@/lib/billing/manage";
 import { billingConfig, stripeGateway, supabaseBillingDb } from "@/lib/billing/server";
 import { requireWorkspace } from "@/lib/session";
+import { storageCapacity, type StorageCapacity } from "@/lib/limits";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { CheckoutStatus } from "./checkout-status";
@@ -58,6 +59,40 @@ function Unlimited({ label, used, format = (n: number) => n.toLocaleString("pt-B
   );
 }
 
+/**
+ * Armazenamento: a fonte canônica é storage_capacity (a mesma da Biblioteca e do Início). O limite que vale hoje é o
+ * menor entre o contratado no plano e o teto operacional da infraestrutura; os dois aparecem, sem porcentagem inventada
+ * quando a capacidade não pôde ser lida.
+ */
+function StorageRow({ label, cap, planLimit }: { label: string; cap: StorageCapacity | null; planLimit: number | undefined }) {
+  if (!cap) {
+    return (
+      <div className="flex flex-wrap justify-between gap-x-2 text-sm" data-testid="billing-storage">
+        <span>{label}</span>
+        <span className="text-muted-foreground">Em verificação · não foi possível ler o uso agora</span>
+      </div>
+    );
+  }
+  const contracted = cap.plan_limit_bytes ?? planLimit;
+  const reduced = typeof contracted === "number" && cap.limit_bytes < contracted;
+  return (
+    <div className="grid gap-1" data-testid="billing-storage">
+      <Meter label={label} used={cap.used_bytes} limit={cap.limit_bytes} format={formatBytes} />
+      <p className="text-xs text-muted-foreground">
+        {reduced ? (
+          <>
+            Limite operacional atual: {formatBytes(cap.limit_bytes)} por workspace (fase beta, infraestrutura gratuita). Contratado no plano:{" "}
+            {formatBytes(contracted)}. Até {formatBytes(cap.max_file_bytes)} por arquivo.
+          </>
+        ) : (
+          <>Limite do plano. Até {formatBytes(cap.max_file_bytes)} por arquivo.</>
+        )}
+        {cap.service_full && " O armazenamento do serviço está cheio no momento; novos envios ficam bloqueados."}
+      </p>
+    </div>
+  );
+}
+
 const INVOICE_STATUS: Record<string, string> = { paid: "Paga", open: "Em aberto", void: "Anulada", uncollectible: "Não cobrável", draft: "Rascunho" };
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
@@ -74,7 +109,7 @@ export default async function BillingPage({
   const { workspace, role, user } = await requireWorkspace(slug);
   const supabase = await createClient();
   const cfg = billingConfig();
-  const [{ data: sub }, { data: ent }, { data: catalog }] = await Promise.all([
+  const [{ data: sub }, { data: ent }, { data: catalog }, cap] = await Promise.all([
     supabase
       .from("subscriptions")
       .select("plan, status, provider_status, current_period_end, cancel_at_period_end, billing_interval, trial_end")
@@ -82,6 +117,7 @@ export default async function BillingPage({
       .maybeSingle(),
     supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
     supabase.rpc("billing_catalog", { p_livemode: cfg.livemode }),
+    storageCapacity(workspace.id),
   ]);
   const e = ent as Entitlements | null;
   const plans = ((catalog as CatalogPlan[] | null) ?? []).filter((p) => p.prices.month || p.prices.year);
@@ -108,7 +144,7 @@ export default async function BillingPage({
 
   return (
     <div className="grid max-w-form gap-6">
-      <PageHeader title="Configurações" description="Plano, limites e faturamento deste workspace." />
+      <PageHeader title="Plano e faturamento" description="Plano, limites e faturamento deste workspace." />
 
       {sp.checkout === "success" && <CheckoutStatus workspaceId={workspace.id} initialPlan={sub?.plan ?? "starter"} labels={labels} />}
       {sp.checkout === "canceled" && <Alert>Pagamento cancelado. Nenhuma cobrança foi feita e o plano não mudou. Você pode tentar de novo quando quiser.</Alert>}
@@ -170,7 +206,7 @@ export default async function BillingPage({
                   Ver contas
                 </a>
                 {" · "}
-                <a className="underline" href={`/w/${slug}/settings`}>
+                <a className="underline" href={`/w/${slug}/team`}>
                   Ver equipe
                 </a>
               </Alert>
@@ -178,6 +214,7 @@ export default async function BillingPage({
             {limitRows.map(([k, used]) => {
               const label = LIMIT_LABELS[k] ?? k;
               const format = k === "storage_bytes" ? formatBytes : undefined;
+              if (k === "storage_bytes") return <StorageRow key={k} label={label} cap={cap} planLimit={e.limits[k]} />;
               const limit = e.limits[k];
               if (typeof limit === "number") return <Meter key={k} label={label} used={used} limit={limit} format={format} />;
               // Itens mensais sem limite só aparecem se houve uso (evita lista longa de "sem limite").

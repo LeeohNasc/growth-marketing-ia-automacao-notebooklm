@@ -187,8 +187,24 @@ export function CalendarView(p: Props) {
     schedule: "Conteúdo agendado: entra na fila no horário marcado.",
     cancel: "Conteúdo cancelado.",
   };
-  const plan = async (campaignId: string, action: PlanAction) => {
+  const plan = async (campaignId: string, action: PlanAction, scope?: { total: number; here: number }) => {
     // A confirmação fica fora da transição: dentro dela o diálogo só abriria depois da própria ação terminar.
+    // Lote: aprovar/agendar valem para TODOS os itens do lote, não só os visíveis neste dia — o escopo é confirmado.
+    if (
+      scope &&
+      scope.total > 1 &&
+      (action === "approve" || action === "schedule") &&
+      !(await ask({
+        title: action === "approve" ? `Aprovar o lote inteiro (${scope.total} itens)?` : `Agendar o lote inteiro (${scope.total} itens)?`,
+        description:
+          scope.here < scope.total
+            ? `Este dia mostra ${scope.here} ${scope.here === 1 ? "item" : "itens"}, mas a ação vale para os ${scope.total} itens do lote, em todas as datas.`
+            : `A ação vale para os ${scope.total} itens do lote.`,
+        confirmLabel: action === "approve" ? `Aprovar ${scope.total} itens` : `Agendar ${scope.total} itens`,
+        cancelLabel: "Voltar",
+      }))
+    )
+      return;
     if (
       action === "cancel" &&
       !(await ask({
@@ -696,12 +712,12 @@ export function CalendarView(p: Props) {
                   </div>
                 </div>
                 {batch && first.editorial === "planned" && p.canApprove && (
-                  <Button size="xs" disabled={pending} onClick={() => plan(g.campaignId!, "approve")}>
+                  <Button size="xs" disabled={pending} onClick={() => plan(g.campaignId!, "approve", { total: first.batchSize, here: g.items.length })}>
                     Aprovar lote ({first.batchSize})
                   </Button>
                 )}
                 {batch && first.editorial === "approved" && p.canApprove && (
-                  <Button size="xs" disabled={pending} onClick={() => plan(g.campaignId!, "schedule")}>
+                  <Button size="xs" disabled={pending} onClick={() => plan(g.campaignId!, "schedule", { total: first.batchSize, here: g.items.length })}>
                     Agendar lote ({first.batchSize})
                   </Button>
                 )}

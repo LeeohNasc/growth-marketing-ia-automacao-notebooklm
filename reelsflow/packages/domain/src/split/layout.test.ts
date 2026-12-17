@@ -67,6 +67,12 @@ describe("validação", () => {
     expect(validateSplit(bad, { top: src(10), bottom: src(10) }).some((i) => i.code === "end_top")).toBe(true);
     expect(validateSplit(cfg(), { top: src(10, false), bottom: src(10) }).find((i) => i.code === "audio_top")?.blocking).toBe(true);
     expect(validateSplit(cfg({ audio: { ...DEFAULT_SPLIT.audio, mode: "mix" } }), { top: src(10), bottom: src(10, false) }).find((i) => i.code === "audio_bottom")?.blocking).toBe(false);
+    const silent = (c: SplitConfig, t = true, b = true) => validateSplit(c, { top: src(10, t), bottom: src(10, b) }).find((i) => i.code === "audio_silent");
+    expect(silent(cfg({ audio: { ...DEFAULT_SPLIT.audio, mode: "mute" } }))?.blocking).toBe(false);
+    expect(silent(cfg({ audio: { ...DEFAULT_SPLIT.audio, mode: "mix" } }), false, false)).toBeTruthy();
+    expect(silent(cfg({ audio: { ...DEFAULT_SPLIT.audio, mode: "mix" } }), true, false)).toBeUndefined();
+    expect(silent(cfg({ audio: { ...DEFAULT_SPLIT.audio, mode: "top", topVolume: 0 } }))).toBeTruthy();
+    expect(silent(cfg())).toBeUndefined();
     expect(validateSplit(cfg({ duration: "shortest" }), { top: src(10), bottom: src(2) }).some((i) => i.code === "too_short")).toBe(true);
   });
   it("avisa (sem bloquear) que o secundário vai congelar", () => {

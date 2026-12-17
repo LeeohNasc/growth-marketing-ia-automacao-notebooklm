@@ -108,8 +108,10 @@ export default async function QuickPublishPage({ params, searchParams }: { param
       needsReauth: a.status === "needs_reauth",
     };
   });
-  // Conta padrão: a primeira conta real ativa (contas simuladas só se não houver outra).
-  const defaultAccount = accs.find((a) => a.platform !== "mock" && (accounts ?? []).find((x) => x.id === a.id)?.status === "active")?.id ?? accs[0]?.id ?? "";
+  // Conta padrão: a primeira conta real apta (ativa e não pausada); simulada só se não houver real apta.
+  // Conta pausada, sem autorização ou com erro nunca é pré-selecionada: sem conta apta, o campo fica vazio.
+  const eligible = accs.filter((a) => !a.paused && (accounts ?? []).find((x) => x.id === a.id)?.status === "active");
+  const defaultAccount = eligible.find((a) => a.platform !== "mock")?.id ?? eligible[0]?.id ?? "";
   const ws = (workspace.settings ?? {}) as {
     default_caption?: string;
     default_hashtags?: string[];

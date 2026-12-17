@@ -77,7 +77,7 @@ function sessionEnded(name, c) {
       const { ctx, p } = await login(b, await freshUser(role));
       const own = await chain(ctx, `/w/${A.slug}/overview`), other = await chain(ctx, `/w/${B.slug}/overview`), otherLib = await chain(ctx, `/w/${B.slug}/library`);
       ok(own.status === 200 && other.status === 404 && otherLib.status === 404 && !DATA_RE.test(other.body ?? "") , `${role}: próprio workspace 200; outro workspace 404 sem dados`);
-      await p.goto(`${SITE}/w/${A.slug}/settings`); const admin = await p.getByLabel("Convidar por e-mail").count();
+      await p.goto(`${SITE}/w/${A.slug}/team`); const admin = await p.getByLabel("Convidar por e-mail").count();
       ok(admin === (["owner", "admin"].includes(role) ? 1 : 0), `${role}: ações de administrador ${admin ? "visíveis" : "ocultas"} em Configurações`);
       await ctx.close();
     }
@@ -88,7 +88,7 @@ function sessionEnded(name, c) {
     // 4. vínculo removido e papel rebaixado durante a sessão
     { const e = await freshUser("editor"); const { ctx } = await login(b, e); sql(`delete from workspace_members where user_id = (select id from auth.users where email='${e}')`);
       const c = await chain(ctx, `/w/${A.slug}/library`); ok(c.status === 404 && !DATA_RE.test(c.body ?? ""), "removido do workspace: próxima página 404 sem dados"); await ctx.close(); }
-    { const e = await freshUser("admin"); const { ctx, p } = await login(b, e); await p.goto(`${SITE}/w/${A.slug}/settings`); const before = await p.getByLabel("Convidar por e-mail").count();
+    { const e = await freshUser("admin"); const { ctx, p } = await login(b, e); await p.goto(`${SITE}/w/${A.slug}/team`); const before = await p.getByLabel("Convidar por e-mail").count();
       sql(`update workspace_members set role='viewer' where user_id = (select id from auth.users where email='${e}')`); await p.reload(); const after = await p.getByLabel("Convidar por e-mail").count();
       ok(before === 1 && after === 0, "rebaixado admin → viewer: ações de administrador somem na hora"); await ctx.close(); }
     // 5. JWT adulterado

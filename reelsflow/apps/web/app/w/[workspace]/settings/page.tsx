@@ -1,35 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { can, isWorkspaceRole } from "@reelsflow/domain";
+import { can } from "@reelsflow/domain";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireWorkspace } from "@/lib/session";
-import { createClient } from "@/lib/supabase/server";
 import { DeleteWorkspaceForm, LeaveWorkspaceForm, WorkspaceForm } from "./settings-forms";
-import { Team } from "./team";
 
 export const metadata: Metadata = { title: "Configurações" };
 
 export default async function SettingsPage({ params }: { params: Promise<{ workspace: string }> }) {
   const { workspace: slug } = await params;
-  const { user, workspace, role } = await requireWorkspace(slug);
-  const supabase = await createClient();
-
-  const canAdmin = can(role, "manageMembers");
-  // Convites e uso não dependem da lista de membros: buscados em paralelo com ela.
-  const [{ data: members }, { data: invites }, { data: usage }] = await Promise.all([
-    supabase.from("workspace_members").select("user_id, role, created_at").eq("workspace_id", workspace.id).order("created_at"),
-    canAdmin
-      ? supabase.from("workspace_invitations").select("id, email, role, expires_at").eq("workspace_id", workspace.id).is("accepted_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString())
-      : Promise.resolve({ data: [] as { id: string; email: string; role: "viewer" | "editor" | "admin" | "owner"; expires_at: string }[] }),
-    supabase.rpc("workspace_usage", { p_workspace: workspace.id }),
-  ]);
-  const ids = (members ?? []).map((m) => m.user_id);
-  const { data: profiles } = ids.length
-    ? await supabase.from("profiles").select("id, display_name").in("id", ids)
-    : { data: [] as { id: string; display_name: string }[] };
-  const names = new Map((profiles ?? []).map((p) => [p.id, p.display_name]));
-  const u = (usage ?? {}) as { seats?: number; limits?: { seats?: number } };
+  const { workspace, role } = await requireWorkspace(slug);
 
   const ws = { id: workspace.id, slug: workspace.slug, name: workspace.name, timezone: workspace.default_timezone };
 
@@ -41,7 +22,6 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
           <ul className="flex flex-wrap gap-1 lg:grid">
             {[
               ["#workspace", "Workspace"],
-              ["#equipe", "Equipe"],
               ["#automacoes", "Automações"],
               ["#zona-de-risco", "Zona de risco"],
             ].map(([href, label]) => (
@@ -56,10 +36,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
             <p className="text-eyebrow px-2.5 text-muted-foreground">Em outras páginas</p>
             <ul className="flex flex-wrap gap-1 lg:grid">
               {[
+                [`/w/${slug}/team`, "Equipe"],
                 ["/account", "Perfil e segurança"],
                 ["/account#privacidade", "Privacidade e dados"],
                 [`/w/${slug}/accounts`, "Integrações (contas)"],
-                [`/w/${slug}/billing`, "Assinatura"],
+                [`/w/${slug}/billing`, "Plano e faturamento"],
               ].map(([href, label]) => [href!, label!] as const).map(([href, label]) => (
                 <li key={href}>
                   <Link href={href} className="block rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -79,22 +60,6 @@ export default async function SettingsPage({ params }: { params: Promise<{ works
         </CardHeader>
         <CardContent>
           <WorkspaceForm ws={ws} canEdit={can(role, "editWorkspaceSettings")} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader id="equipe" className="scroll-mt-20">
-          <CardTitle>Equipe</CardTitle>
-          <CardDescription>Papéis: Leitura (vê tudo), Editor (vídeos, campanhas, calendário), Administrador (contas, membros, configurações), Proprietário.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Team
-            slug={slug}
-            myRole={role}
-            seats={{ used: u.seats ?? (members ?? []).length, limit: u.limits?.seats ?? 1 }}
-            invites={(invites ?? []).map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expires_at }))}
-            members={(members ?? []).filter((m) => isWorkspaceRole(m.role)).map((m) => ({ userId: m.user_id, name: names.get(m.user_id) ?? "", role: m.role as "viewer" | "editor" | "admin" | "owner", isMe: m.user_id === user.id }))}
-          />
         </CardContent>
       </Card>
 

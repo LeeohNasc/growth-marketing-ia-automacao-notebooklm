@@ -7,16 +7,11 @@ import { useI18n } from "@/components/i18n-provider";
 import { useShell } from "@/components/shell-context";
 import { Tooltip } from "@/components/ui/tooltip";
 import { itemLabel, shortcutLabel } from "@/lib/i18n/nav";
-import { NAV_ITEMS, locate, type NavItem } from "@/lib/nav";
+import { NAV_GROUPS, NAV_ITEMS, locate, type NavItem } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
-const GROUPS: { key: NavItem["group"]; titled: boolean }[] = [
-  { key: "main", titled: false },
-  { key: "workspace", titled: true },
-];
-
 /**
- * Menu lateral escuro (redesign): 6 áreas de trabalho no alto e o grupo "Workspace" (contas, configurações) no fim.
+ * Menu lateral escuro em 4 grupos com título: Operação, Criação, Inteligência e Workspace.
  * Sinais reais do banco: número de publicações com problema em Publicações; ponto em Contas quando alguma conta
  * precisa de reconexão ou está pausada. Atalhos fixos (ex.: Campanhas) ficam logo abaixo da área a que pertencem.
  * O item clicado é destacado no mesmo instante e mostra um indicador enquanto a página carrega.
@@ -37,17 +32,17 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
   };
   return (
     <nav aria-label={t.nav.mainLabel} className={cn("flex h-full flex-col gap-3", collapsed ? "px-3" : "px-3")}>
-      {GROUPS.map((g, gi) => (
-        <Fragment key={g.key}>
-          {gi > 0 && <div aria-hidden className="flex-1" />}
-          <div className="grid gap-0.5">
-            {g.titled &&
-              (collapsed ? (
-                <div aria-hidden className="mx-1 mb-2 h-px bg-sidebar-border" />
-              ) : (
-                <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted/80">{t.nav.workspaceGroup}</p>
-              ))}
-            {NAV_ITEMS.filter((i) => i.group === g.key).map((item) => {
+      {NAV_GROUPS.map((g, gi) => (
+        <Fragment key={g}>
+          <div className="grid gap-0.5" role="group" aria-label={t.nav.groups[g] ?? g}>
+            {collapsed ? (
+              gi > 0 && <div aria-hidden className="mx-1 mb-2 h-px bg-sidebar-border" />
+            ) : (
+              <p aria-hidden className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted/80">
+                {t.nav.groups[g] ?? g}
+              </p>
+            )}
+            {NAV_ITEMS.filter((i) => i.group === g).map((item) => {
               const href = `/w/${slug}/${item.sections[0]!.path}`;
               const atUrl = here === item.key;
               const active = pendingKey ? pendingKey === item.key : atUrl;
@@ -64,7 +59,7 @@ export function AppNav({ slug, onNavigate, collapsed = false }: { slug: string; 
                   aria-current={atUrl ? "page" : undefined}
                   aria-label={collapsed ? label + (b ? ` (${b.label})` : "") : undefined}
                   className={cn(
-                    "relative flex h-[2.375rem] items-center gap-2.5 rounded-[9px] text-[0.9375rem] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative flex h-9 items-center gap-2.5 rounded-[9px] text-[0.9375rem] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     collapsed ? "justify-center px-0" : "px-2.5",
                     active ? "bg-sidebar-active font-medium text-white" : "text-sidebar-muted hover:bg-sidebar-hover hover:text-white",
                   )}

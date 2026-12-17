@@ -30,6 +30,8 @@ export type QuickInput = {
   mode?: "schedule" | "plan";
   /** Edição pelo Composer: publicação de origem (planejada ou agendada), substituída depois que a nova é gravada. */
   replaceJobId?: string;
+  /** Confirmação explícita para agendar em perfil pausado ou sem autorização (a publicação fica parada até a conta voltar). */
+  acceptBlocked?: boolean;
 };
 export type QuickResult =
   | { ok: true; jobId: string; jobIds: string[]; campaignId: string; scheduledAt: string; planned?: boolean; note?: "already_scheduled" | "resumed"; replaced?: boolean }
@@ -101,12 +103,15 @@ async function quickScheduleInner(input: QuickInput): Promise<QuickResult> {
   // 2. vídeo e contas (do próprio workspace; RLS também barra)
   const [{ data: media }, { data: accs }] = await Promise.all([
     supabase.from("media_assets").select("id, name, status, deleted_at, kind").eq("id", input.mediaId).eq("workspace_id", workspace.id).maybeSingle(),
-    supabase.from("social_accounts").select("id, status").in("id", accountIds).eq("workspace_id", workspace.id),
+    supabase.from("social_accounts").select("id, status, paused").in("id", accountIds).eq("workspace_id", workspace.id),
   ]);
   if (!media || media.deleted_at || media.kind === "audio") return { ok: false, field: "media", message: "Escolha um vídeo da Biblioteca." };
   if (media.status !== "ready") return { ok: false, field: "media", message: "Este vídeo ainda está sendo analisado. Aguarde ficar pronto." };
   if ((accs ?? []).length !== accountIds.length || (accs ?? []).some((a) => a.status === "disconnected")) {
     return { ok: false, field: "account", message: "Escolha apenas perfis conectados." };
+  }
+  if (mode === "schedule" && !input.acceptBlocked && (accs ?? []).some((a) => a.paused || a.status !== "active")) {
+    return { ok: false, field: "account", message: "Há perfil pausado ou sem autorização na seleção. Remova-o ou confirme que a publicação pode ficar parada até a conta voltar." };
   }
   const sameSet = (ids: string[]) => ids.length === accountIds.length && accountIds.every((a) => ids.includes(a));
 

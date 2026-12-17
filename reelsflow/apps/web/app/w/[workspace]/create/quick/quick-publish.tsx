@@ -122,6 +122,7 @@ export function QuickPublish(props: {
   const [accountIds, setAccountIds] = useState<string[]>(props.edit?.accounts ?? (props.defaults.account ? [props.defaults.account] : []));
   const [tz, setTz] = useState(props.edit?.timezone ?? props.timezone);
   const [mode, setMode] = useState<"schedule" | "plan">("schedule");
+  const [acceptBlocked, setAcceptBlocked] = useState(false);
   const toggleAccount = (id: string) =>
     setAccountIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const [date, setDate] = useState(props.defaults.date);
@@ -217,6 +218,7 @@ export function QuickPublish(props: {
           hashtags: extra,
           mode: m,
           replaceJobId: props.edit?.jobId,
+          acceptBlocked,
         }),
       );
       router.refresh();
@@ -248,7 +250,8 @@ export function QuickPublish(props: {
           type="button"
           size="lg"
           className="flex-1 rounded-xl sm:flex-none"
-          disabled={!ready || pending}
+          disabled={!ready || pending || (blocked.length > 0 && !acceptBlocked)}
+          title={blocked.length > 0 && !acceptBlocked ? "Confirme o agendamento em perfil pausado ou sem autorização" : undefined}
           onClick={() => submit("schedule")}
         >
           {pending && mode === "schedule" ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
@@ -510,6 +513,10 @@ export function QuickPublish(props: {
                 <Link href={`/w/${props.slug}/accounts`} className="font-semibold text-primary-on-tint underline-offset-2 hover:underline">
                   Ver contas
                 </Link>
+                <label className="flex basis-full items-center gap-2 text-foreground">
+                  <input type="checkbox" data-testid="accept-blocked" className="size-4 accent-primary" checked={acceptBlocked} onChange={(e) => setAcceptBlocked(e.target.checked)} />
+                  Agendar mesmo assim (fica parada até a conta voltar)
+                </label>
               </p>
             )}
           </ComposerSection>

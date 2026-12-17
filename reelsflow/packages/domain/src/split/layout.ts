@@ -147,6 +147,11 @@ export function validateSplit(
     const m = cfg.audio.mode;
     if ((m === "top" || m === "mix") && !top.hasAudio) out.push({ code: "audio_top", message: "O vídeo superior não tem áudio.", blocking: m === "top" });
     if ((m === "bottom" || m === "mix") && !bottom.hasAudio) out.push({ code: "audio_bottom", message: "O vídeo inferior não tem áudio.", blocking: m === "bottom" });
+    // Exportação muda sem bloquear (pode ser intencional), mas sempre avisada: modo silenciar, nenhuma fonte com
+    // áudio na mistura ou fonte escolhida com volume zero (fonte sem áudio já é erro acima).
+    const audible = (s: "top" | "bottom") => (s === "top" ? top.hasAudio && cfg.audio.topVolume > 0 : bottom.hasAudio && cfg.audio.bottomVolume > 0);
+    const silent = m === "mute" || (m === "mix" ? !audible("top") && !audible("bottom") : (m === "top" || m === "bottom") && (m === "top" ? top.hasAudio : bottom.hasAudio) && !audible(m));
+    if (silent) out.push({ code: "audio_silent", message: "Áudio silenciado: o vídeo final será exportado sem som.", blocking: false });
     if (cfg.duration === "main") {
       const sec = other(cfg.main);
       const lens = { top: clipLength(cfg.top, top.durationS), bottom: clipLength(cfg.bottom, bottom.durationS) };

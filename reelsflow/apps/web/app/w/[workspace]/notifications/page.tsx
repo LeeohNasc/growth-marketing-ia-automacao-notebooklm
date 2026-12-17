@@ -31,10 +31,24 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const providerMissing = (items ?? []).some((n) => n.email_error === "provider_not_configured");
   const EMAIL_NOTE: Record<string, string> = { sent: "e-mail enviado", failed: "e-mail não entregue", pending: "e-mail na fila" };
   const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
+  // Avisos repetidos (mesmo tipo no mesmo dia, no fuso do workspace) viram uma linha com contador; nada é apagado.
+  const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.default_timezone });
+  const groups: { key: string; items: NonNullable<typeof items> }[] = [];
+  const byKey = new Map<string, (typeof groups)[number]>();
+  for (const n of items ?? []) {
+    const key = `${n.type}|${dayOf.format(new Date(n.created_at))}`;
+    const g = byKey.get(key);
+    if (g) g.items.push(n);
+    else {
+      const ng = { key, items: [n] };
+      byKey.set(key, ng);
+      groups.push(ng);
+    }
+  }
 
   return (
     <div className="grid max-w-form gap-6">
-      <PageHeader title="Início" description="Avisos do workspace: falhas, reconexões e o que mudou." />
+      <PageHeader title="Início" description="Avisos do workspace: falhas, reconexões e o que mudou. Avisos repetidos no mesmo dia aparecem agrupados." />
       <div className="flex flex-wrap items-center justify-end gap-3">
         {hasUnread && (
           <form action={markAllReadAction}>
@@ -57,20 +71,47 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
           </CardContent>
         </Card>
       ) : (
-        <ul className="divide-y rounded-xl border bg-card">
-          {items!.map((n) => (
-            <li key={n.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-              <span className={cn("size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-primary")} aria-hidden="true" />
-              <span className="sr-only">{n.read_at ? "Lida: " : "Não lida: "}</span>
-              <span className="flex-1">
-                {TYPE_LABELS[n.type] ?? n.type}
-                {n.email_status && EMAIL_NOTE[n.email_status] && <span className="ml-2 text-xs text-muted-foreground">· {EMAIL_NOTE[n.email_status]}</span>}
-              </span>
-              <time dateTime={n.created_at} className="text-xs text-muted-foreground">
-                {fmt.format(new Date(n.created_at))}
-              </time>
-            </li>
-          ))}
+        <ul className="divide-y rounded-xl border bg-card" data-testid="notifications-list">
+          {groups.map((g) => {
+            const n = g.items[0]!;
+            const unread = g.items.filter((x) => !x.read_at).length;
+            const label = TYPE_LABELS[n.type] ?? n.type;
+            return (
+              <li key={n.id} className="grid gap-1 px-4 py-3 text-sm" data-testid="notification-group">
+                <div className="flex items-center gap-3">
+                  <span className={cn("size-2 shrink-0 rounded-full", unread ? "bg-primary" : "bg-transparent")} aria-hidden="true" />
+                  <span className="sr-only">{unread ? `${unread} não lida${unread === 1 ? "" : "s"}: ` : "Lida: "}</span>
+                  <span className="flex-1">
+                    {label}
+                    {g.items.length > 1 && (
+                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" data-testid="notification-count">
+                        {g.items.length} avisos
+                      </span>
+                    )}
+                    {g.items.length === 1 && n.email_status && EMAIL_NOTE[n.email_status] && <span className="ml-2 text-xs text-muted-foreground">· {EMAIL_NOTE[n.email_status]}</span>}
+                  </span>
+                  <time dateTime={n.created_at} className="text-xs text-muted-foreground">
+                    {g.items.length > 1 ? "último: " : ""}
+                    {fmt.format(new Date(n.created_at))}
+                  </time>
+                </div>
+                {g.items.length > 1 && (
+                  <details className="pl-5 text-xs text-muted-foreground">
+                    <summary className="cursor-pointer">Ver os {g.items.length} horários</summary>
+                    <ul className="mt-1 grid gap-0.5">
+                      {g.items.map((x) => (
+                        <li key={x.id}>
+                          <time dateTime={x.created_at}>{fmt.format(new Date(x.created_at))}</time>
+                          {!x.read_at && " · não lida"}
+                          {x.email_status && EMAIL_NOTE[x.email_status] && ` · ${EMAIL_NOTE[x.email_status]}`}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       <section aria-labelledby="prefs-title" className="grid gap-3 rounded-xl border bg-card p-4">
