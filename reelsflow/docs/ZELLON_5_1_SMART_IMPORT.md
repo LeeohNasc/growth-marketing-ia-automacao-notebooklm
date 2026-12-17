@@ -160,3 +160,108 @@ Tudo isso pode ser testado agora com arquivos menores que 50 MB.
 - 28/28 cenários do RC2 repetidos na homologação final (`dpl_5ZkX7j3yM8uvZty1c8zRuEdrZyL2`), incluindo a exportação real de MP4.
 - Drive real e checagens do RC3: **8/9**. A falha é a porcentagem de progresso descrita acima (`docs/evidencias/smart-import-rc3/drive-real.json`).
 - Sem migrations e sem custo de IA nesta rodada.
+
+## RC4 — Long Video Engine (infraestrutura para vídeos longos, limite de homologação preservado)
+
+Nada foi contratado, nenhum plano foi alterado e a produção não foi tocada. A migration 49 foi aplicada **somente na homologação** e o deploy também foi feito só lá.
+
+### O que mudou
+
+| Item | Implementação |
+|---|---|
+| Transferência em partes | A origem é lida por faixas HTTP (`Range`) e enviada ao Storage em partes de 6 MB pelo protocolo TUS (retomável). O servidor nunca guarda o arquivo inteiro: no máximo uma parte de 6 MB por vez. |
+| Retomada | Cada parte confirmada no Storage grava o estado: offset, hash SHA‑256 serializado, leitura incremental do MP4 e validador da origem (`ETag`/`Last-Modified`). Depois de uma queda, a importação continua do offset real informado pelo Storage (`HEAD`). |
+| Sem depender de uma única execução | Cada execução trabalha até `IMPORT_STEP_BUDGET_MS` (padrão 50 s), libera o lease e encadeia a próxima chamando a própria rota (`action: continue`). Se essa chamada se perder, a importação vira `paused` depois de 2 minutos e a tela retoma sozinha (ou pelo botão **Retomar**). |
+| Idempotência | Um lease no banco (`claim_media_import`) garante uma única execução por importação. Uma execução antiga que perdeu o lease não grava mais nada (resposta `lost`). |
+| Cancelamento | Interrompe a execução na próxima parte e descarta a mídia ainda em envio. |
+| Duplicados | Por link (como antes) e agora também **por conteúdo**: ao fim, o hash real é comparado com as mídias do workspace (`finish_media_import_hash`). |
+| Progresso do Drive | A porcentagem só aparece com o tamanho total confirmado pela própria transferência (`Content-Range`). Sem esse tamanho, a barra fica indeterminada e mostra os MB recebidos. O fallback do RC3, que usava o tamanho estimado na prévia, foi removido. |
+| Limites configuráveis | `IMPORT_TIER` = `50mb` \| `100mb` \| `500mb` \| `1gb`. O limite efetivo é o menor entre a faixa, o plano (`max_upload_bytes`) e `MEDIA_STORAGE_MAX_BYTES` (padrão 50 MB, igual ao bucket atual). A tela mostra o limite efetivo informado pelo servidor. |
+| Origem sem `Range` | Usa o caminho antigo (arquivo inteiro numa execução), limitado ao mesmo teto efetivo. |
+| Miniatura | Só é gerada no navegador para arquivos de até 100 MB. Acima disso exigiria baixar o arquivo inteiro e fica para a fase 3. |
+
+**Proteções mantidas:**
+- Toda faixa passa por `safeGet`: só HTTPS na porta 443, DNS validado, IP fixo e redirecionamentos revalidados.
+- O motor usa a sessão do usuário, sem `service_role`.
+- A mídia é criada por `begin_media_upload`, que valida papel, plano e workspace.
+- `engine` e `lease_token` não são legíveis pelo cliente, nem por membros do workspace (privilégio por coluna).
+- As funções novas não podem ser executadas por `anon`.
+- O conteúdo é validado pela leitura incremental do MP4 (estrutura e duração de até 3 h).
+- Uma origem alterada no meio da importação gera a falha `source_changed`, sem misturar arquivos.
+
+**Rollback:** `docs/rollback/20261226000049_down.sql`, validado localmente na sequência aplicar → reverter → reaplicar.
+
+### Resultados comprovados
+
+**Testes locais com arquivos sintéticos.** Postgres local com as funções reais. A origem e o servidor TUS são simulados em loopback. O MP4 é gerado sob demanda e tem o `moov` no fim.
+
+| Arquivo | Execuções encadeadas (orçamento de 250 ms) | Duração | RSS base → pico (processo inteiro, com os servidores simulados) | Hash final |
+|---|---|---|---|---|
+| 100 MB | 5 | 1,2 s | 89 → 169 MB (+80) | igual ao da origem |
+| 500 MB | 19 | 5,1 s | 153 → 175 MB (+21) | igual ao da origem |
+| 1 GB | 43 | 11,0 s | 155 → 179 MB (+24) | igual ao da origem |
+
+A memória não cresceu com o tamanho do arquivo. Esses números medem o motor sem rede real; a duração em produção depende da origem e do Storage.
+
+**Cenários de falha (locais):** 9/9 testes do motor passaram. Isso inclui:
+- queda depois de enviar uma parte e antes de salvar o estado, com o lease preso: uma segunda execução recebe `busy`; depois que o lease expira, a importação retoma do offset real e termina com hash íntegro;
+- `paused` seguido de retomada;
+- cancelamento durante a transferência;
+- ETag alterado (`source_changed`, com o envio TUS apagado);
+- duplicado por conteúdo;
+- `too_large` antes de transferir;
+- origem sem `Range` (`legacy`);
+- conteúdo inválido (`invalid_video`).
+
+Testes de banco da migration 49: 4 novos, com o arquivo inteiro em 9/9.
+
+**Homologação** (Drive real, arquivos da própria conta já compartilhados publicamente, workspace beta4): **6/6**. Detalhe em `docs/evidencias/long-video-rc4/homolog-drive-motor.json`.
+
+| Cenário | Resultado |
+|---|---|
+| 58,7 MB recusado antes de baixar (limite de 50 MB preservado) | PASS |
+| 37,8 MB pelo motor em partes | PASS. Servidor: 15 s do pedido à conclusão. Tela: 47 s até o vídeo ficar selecionado, incluindo o processamento depois da importação. |
+| Progresso real no Drive | PASS. A tela mostrou `0% (0 MB de 36 MB)` → `33% (12 MB de 36 MB)` → `99% (36 MB de 36 MB)`. A barra começa indeterminada e passa a determinada quando o tamanho é confirmado. **Resolve a falha do RC3.** |
+| Cancelamento | PASS, com uma ressalva: o clique aconteceu 3 s depois do início, com a transferência aberta (tamanho já confirmado), mas **antes da primeira parte de 6 MB ser confirmada** (0 bytes). O cancelamento com partes já enviadas está coberto só pelo teste local. |
+| 46,1 MB (cópia) importado | PASS, 16 s no servidor |
+| O mesmo arquivo por outro link é reconhecido como duplicado por conteúdo | PASS. `duplicate = true`, mesma mídia, envio novo descartado. |
+
+**Regressão:**
+- Domínio: 388/388.
+- Banco: 330/330.
+- Rotas: 40/40.
+- Worker: 163 passaram, 5 ignorados.
+- `tsc`, `eslint` e build sem erros.
+- E2E: 96 passaram, 4 ignorados.
+- Smart Import na homologação (cenários do RC2): 28/28.
+
+### Limitações (não comprovado na homologação)
+
+- **Encadeamento real entre execuções** não foi exercitado na homologação: com o limite de 50 MB, cada arquivo coube numa execução de 50 s. Ele foi comprovado só localmente (até 43 execuções).
+- **Retomada depois de uma queda real** (`paused` → Retomar) foi comprovada só localmente.
+- O encadeamento usa o token de sessão do usuário, que vale cerca de 1 h. Uma importação muito longa depende da tela aberta para renovar a sessão e retomar, ou de um novo pedido do mesmo link.
+- Envios TUS incompletos expiram no Storage em cerca de 24 h. Por isso, uma importação pausada há mais de 23 h vira falha.
+- O motor foi mais lento que o caminho antigo em arquivos pequenos (37,8 MB: 15 s contra 11 s no RC3), por causa das confirmações a cada parte. É um custo aceitável pela retomada, mas pode ser ajustado.
+- **Dropbox** continua pendente até existir um arquivo autorizado para teste real.
+
+### Item 8 — áudio e trechos sem baixar o vídeo inteiro no navegador (estratégia, não implementada)
+
+1. **Índice do MP4 por `Range`:** ler só o `moov`, cujo offset já é conhecido pela leitura incremental do motor, para obter as tabelas `stco`/`stsz`/`stts` das trilhas de áudio e vídeo.
+2. **Áudio para transcrição:** com o índice, pedir ao Storage (URL assinada + `Range`) apenas as amostras AAC, em blocos de até cerca de 20 minutos. Cada bloco vira um arquivo `.m4a` de no máximo 24 MB (o limite da rota de transcrição), e as legendas são juntadas com os tempos deslocados. Para 1 h de áudio a 128 kbps (~57 MB), seriam 3 blocos, sem nunca baixar o vídeo.
+3. **Cortes:** para cada trecho escolhido, calcular pelo índice a faixa de bytes a partir do keyframe anterior ao início e baixar só essa faixa para o render atual no navegador, que já trabalha por clipe.
+4. **Fase 3 (opcional, com custo):** um worker de mídia com ffmpeg no servidor para áudio e render, o que elimina a dependência do navegador. Exige infraestrutura nova e por isso não foi feito sem autorização.
+
+### Estimativa de infraestrutura para ativar 100 MB / 500 MB / 1 GB
+
+| Faixa | O que precisa mudar | Custo |
+|---|---|---|
+| 100 MB, 500 MB, 1 GB | O limite do bucket `media` passa de 50 MB, o que **exige um plano pago do Supabase** (no Free o limite por arquivo é 50 MB; no Pro/Team vai até 500 GB, segundo a documentação consultada). Depois: `MEDIA_STORAGE_MAX_BYTES`, `IMPORT_TIER` e `max_upload_bytes` dos planos. | Supabase Pro: **valor a confirmar** na página de preços. O armazenamento e a transferência além da cota incluída também são **a confirmar**. |
+| Vercel | O código já funciona em execuções curtas (`maxDuration` 300 s, orçamento de 50 s). Não exige mudança de plano para o motor. | O tempo de função cresce com o volume (cerca de 1 GB ≈ 20 execuções de 50 s): **a confirmar** contra a cota do plano atual. |
+| Fase 3 (worker de mídia) | Um servidor com ffmpeg | Valor **a confirmar**. Só com autorização. |
+
+**Ativação**, depois de autorizado e com o bucket ampliado:
+1. Definir `MEDIA_STORAGE_MAX_BYTES` (bytes) e `IMPORT_TIER`.
+2. Ajustar `max_upload_bytes` dos planos.
+3. Opcionalmente, ajustar `IMPORT_STEP_BUDGET_MS` (máx. 240000) e `IMPORT_SLICE_BYTES` (padrão 96 MB).
+
+Sem essas variáveis, o comportamento atual é mantido: 50 MB.

@@ -1,0 +1,29 @@
+[
+ {
+  "sizeMB": 100,
+  "steps": 5,
+  "seconds": 1.2,
+  "MBps": 84.9,
+  "rssBaseMB": 89,
+  "rssPeakMB": 169,
+  "rssGrowthMB": 80
+ },
+ {
+  "sizeMB": 500,
+  "steps": 19,
+  "seconds": 5.1,
+  "MBps": 97.7,
+  "rssBaseMB": 153,
+  "rssPeakMB": 175,
+  "rssGrowthMB": 21
+ },
+ {
+  "sizeMB": 1024,
+  "steps": 43,
+  "seconds": 11,
+  "MBps": 93.2,
+  "rssBaseMB": 155,
+  "rssPeakMB": 179,
+  "rssGrowthMB": 24
+ }
+]
