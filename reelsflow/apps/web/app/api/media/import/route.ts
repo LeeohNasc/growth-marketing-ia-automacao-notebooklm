@@ -1,7 +1,9 @@
 import { after, NextResponse, type NextRequest } from "next/server";
-import { classifyImportUrl, IMPORT_URL_MESSAGES } from "@reelsflow/domain";
+import { classifyImportUrl, effectiveImportLimit, importTier, IMPORT_URL_MESSAGES } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
 import { inspectRemote, runImport, youtubeInfo } from "@/lib/import/run-import";
+import { runImportStep } from "@/lib/import/engine";
+import { tusEndpoint } from "@/lib/upload/endpoint";
 import { maxUploadBytes } from "@/lib/limits";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,6 +18,42 @@ export const maxDuration = 300;
  * YouTube NUNCA é baixado (Termos do YouTube): a resposta pede o arquivo original ou um link direto autorizado.
  */
 
+/** Limite do storage remoto (espelha o file_size_limit do bucket 'media'); a faixa (IMPORT_TIER) só vale até ele. */
+const STORAGE_MAX = Number(process.env.MEDIA_STORAGE_MAX_BYTES) || 50 * 1024 * 1024;
+const STEP_BUDGET_MS = Math.min(Number(process.env.IMPORT_STEP_BUDGET_MS) || 50_000, 240_000);
+const SLICE_BYTES = Number(process.env.IMPORT_SLICE_BYTES) || 96 * 1024 * 1024;
+
+type Supa = Awaited<ReturnType<typeof createClient>>;
+/**
+ * Uma execução do Long Video Engine (até STEP_BUDGET_MS). Se faltar, encadeia a próxima chamando a própria rota
+ * com a mesma sessão; se essa chamada se perder, a tela (ou um novo "start" do mesmo link) retoma do último byte salvo.
+ */
+async function drive(supabase: Supa, request: NextRequest, ws: string, id: string, fallback: { source: "direct" | "gdrive" | "dropbox"; url: string; host: string } | null) {
+  const { data: s } = await supabase.auth.getSession();
+  const token = s.session?.access_token;
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!token || !base) return;
+  const maxBytes = effectiveImportLimit({ tier: importTier(process.env.IMPORT_TIER), planBytes: await maxUploadBytes(ws), storageBytes: STORAGE_MAX });
+  const r = await runImportStep(
+    { sb: supabase, tus: { endpoint: tusEndpoint(base), token, apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "" }, maxBytes, budgetMs: STEP_BUDGET_MS, sliceBytes: SLICE_BYTES },
+    id,
+  ).catch(() => "failed" as const);
+  if (r === "legacy" && fallback) {
+    // origem sem suporte a Range: arquivo inteiro numa execução, como antes (só até o limite do storage)
+    await runImport(supabase, { id, workspaceId: ws, ...fallback }, { maxBytes });
+    return;
+  }
+  if (r !== "more") return;
+  const site = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!site) return;
+  await fetch(new URL("/api/media/import", site), {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: new URL(site).origin, cookie: request.headers.get("cookie") ?? "" },
+    body: JSON.stringify({ workspace: ws, id, action: "continue" }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => undefined);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const no = (code: string, status: number, message: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ ok: false, code, message, ...extra }, { status, headers: { "cache-control": "no-store" } });
@@ -24,15 +62,16 @@ export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return no("forbidden", 403, "Origem não permitida.");
   const raw = await request.text();
   if (raw.length > 4096) return no("invalid_input", 400, "Pedido inválido.");
-  let body: { workspace?: unknown; url?: unknown; action?: unknown };
+  let body: { workspace?: unknown; url?: unknown; action?: unknown; id?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
     return no("invalid_input", 400, "Pedido inválido.");
   }
   const ws = typeof body.workspace === "string" && UUID.test(body.workspace) ? body.workspace : null;
-  const action = body.action === "start" ? "start" : body.action === "inspect" ? "inspect" : null;
-  if (!ws || !action || typeof body.url !== "string") return no("invalid_input", 400, "Pedido inválido.");
+  const action = body.action === "start" ? "start" : body.action === "inspect" ? "inspect" : body.action === "continue" ? "continue" : null;
+  const importId = typeof body.id === "string" && UUID.test(body.id) ? body.id : null;
+  if (!ws || !action || (action === "continue" ? !importId : typeof body.url !== "string")) return no("invalid_input", 400, "Pedido inválido.");
 
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
@@ -41,7 +80,15 @@ export async function POST(request: NextRequest) {
   const { data: wsRow } = await supabase.from("workspaces").select("id").eq("id", ws).maybeSingle();
   if (!wsRow) return no("not_found", 404, "Workspace não encontrado.");
 
-  const c = classifyImportUrl(body.url);
+  if (action === "continue") {
+    // retomar/continuar: só o criador e só se ninguém estiver trabalhando nela (lease, verificado no banco)
+    const { data: own } = await supabase.from("media_imports").select("id, status").eq("id", importId!).eq("workspace_id", ws).maybeSingle();
+    if (!own) return no("not_found", 404, "Importação não encontrada.");
+    after(() => drive(supabase, request, ws, importId!, null));
+    return NextResponse.json({ ok: true }, { status: 202, headers: { "cache-control": "no-store" } });
+  }
+
+  const c = classifyImportUrl(body.url as string);
   if (c.kind === "invalid") return no(c.reason, 422, IMPORT_URL_MESSAGES[c.reason]);
 
   if (c.kind === "youtube") {
@@ -75,10 +122,9 @@ export async function POST(request: NextRequest) {
     return no("failed", 500, "Não foi possível iniciar a importação.");
   }
   const row = imp as { id: string; status: string; media_asset_id: string | null };
-  // pedido novo → baixa em segundo plano; existente (em andamento ou já importado) → só devolve
-  if (row.status === "queued") {
-    const maxBytes = await maxUploadBytes(ws);
-    after(() => runImport(supabase, { id: row.id, workspaceId: ws, source: c.kind, url: c.fetchUrl, host: c.host }, { maxBytes }).then(() => undefined));
+  // novo, pausado ou parado → o engine assume (o lease impede duas execuções na mesma importação); concluído → só devolve
+  if (["queued", "downloading", "paused"].includes(row.status)) {
+    after(() => drive(supabase, request, ws, row.id, { source: c.kind, url: c.fetchUrl, host: c.host }));
   }
   return NextResponse.json({ ok: true, import: row }, { status: 202, headers: { "cache-control": "no-store" } });
 }
