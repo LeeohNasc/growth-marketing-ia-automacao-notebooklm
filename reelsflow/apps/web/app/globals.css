@@ -25,40 +25,40 @@
   /* ===== Zellon AI · Referência visual (docs/design/CRIAFLOW_REFERENCE_SPEC.md) · tema claro (padrão) =====
      Cores amostradas das 4 referências (moda de regiões sólidas, ver spec). Ajustes só onde WCAG 2.2 AA exige
      (verificados em scripts/ux/contraste.mjs). */
-  --background: #f7f6fd;
-  --foreground: #12131f;
+  --background: #f5f6f9;
+  --foreground: #172033;
   --card: #ffffff;
-  --card-foreground: #12131f;
+  --card-foreground: #172033;
   --popover: #ffffff;
-  --popover-foreground: #12131f;
-  --surface-2: #f1f0fa;
-  --primary: #5419d8;
+  --popover-foreground: #172033;
+  --surface-2: #eef0f5;
+  --primary: #5a2ce3;
   --primary-foreground: #ffffff;
-  --primary-hover: #4812c4;
-  --primary-soft: #ede9fe;
-  --primary-on-tint: #4a1fb8;
-  --secondary: #f1f0fa;
-  --secondary-foreground: #12131f;
-  --muted: #f1f0fa;
-  --muted-foreground: #5d6075;
-  --accent: #f1effc;
-  --accent-foreground: #12131f;
+  --primary-hover: #4a20c4;
+  --primary-soft: #eee9fd;
+  --primary-on-tint: #4a20c4;
+  --secondary: #eef0f5;
+  --secondary-foreground: #172033;
+  --muted: #eef0f5;
+  --muted-foreground: #526075;
+  --accent: #efecfb;
+  --accent-foreground: #172033;
   --ai: #7c3aed;
   --ai-soft: #f3eeff;
   /* Semânticas: cada estado tem cor E ícone/rótulo próprios (nunca só cor). */
-  --destructive: #b91c1c;
+  --destructive: #ad3343;
   --destructive-foreground: #ffffff;
-  --success: #166534;
-  --warning: #92400e;
+  --success: #20734b;
+  --warning: #8c4b11;
   --attention-dot: #f59e0b; /* ponto âmbar na barra lateral (escura nos dois temas) */
   --info: #075985;
   --pending: #4b4f66;
   --processing: #4338ca;
   --disabled: #9a9cb0;
-  --border: #e8e7f3;
-  --border-strong: #d4d2e6;
+  --border: #dce1e9;
+  --border-strong: #c7cedb;
   --input: #8b8da6;
-  --ring: #5419d8;
+  --ring: #5a2ce3;
   /* Ícones dos indicadores (fundo tingido + traço), como na referência 04 */
   --tint-violet: #edeafe;
   --tint-violet-fg: #5b3fd0;
@@ -88,7 +88,7 @@
   --sidebar-width: 14.5rem; /* 232 px, protótipo do redesign */
   --sidebar-width-collapsed: 4.5rem;
   /* Sidebar: sempre azul-marinho, nos dois temas (referências 01–04) */
-  --sidebar: #11152c;
+  --sidebar: #15192d;
   --sidebar-foreground: #ffffff;
   --sidebar-muted: #b4b8cf;
   --sidebar-active: #39357d;

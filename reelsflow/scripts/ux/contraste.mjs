@@ -12,11 +12,11 @@ export const ratio = (a, b) => {
 };
 const T = {
   // Zellon AI — identidade das referências (roxo, barra lateral azul-marinho). Valores de apps/web/app/globals.css.
-  light: { bg: "#f7f6fd", card: "#ffffff", s2: "#f1f0fa", fg: "#12131f", muted: "#5d6075", primary: "#5419d8", pfg: "#ffffff", ontint: "#4a1fb8", tint: "#ede9fe",
-    destr: "#b91c1c", success: "#166534", warning: "#92400e", info: "#075985", pending: "#4b4f66", processing: "#4338ca", ai: "#7c3aed", disabled: "#9a9cb0",
-    border: "#e8e7f3", input: "#8b8da6", ring: "#5419d8", chart1: "#6d3be6", chart2: "#4f3fea", chart3: "#6f8cf2",
+  light: { bg: "#f5f6f9", card: "#ffffff", s2: "#eef0f5", fg: "#172033", muted: "#526075", primary: "#5a2ce3", pfg: "#ffffff", ontint: "#4a20c4", tint: "#eee9fd",
+    destr: "#ad3343", success: "#20734b", warning: "#8c4b11", info: "#075985", pending: "#4b4f66", processing: "#4338ca", ai: "#7c3aed", disabled: "#9a9cb0",
+    border: "#dce1e9", input: "#8b8da6", ring: "#5a2ce3", chart1: "#6d3be6", chart2: "#4f3fea", chart3: "#6f8cf2",
     tintV: "#edeafe", tintVfg: "#5b3fd0", tintB: "#edf2fe", tintBfg: "#3f63d6", tintP: "#faeafa", tintPfg: "#b0218a",
-    sb: "#11152c", sbfg: "#ffffff", sbmuted: "#b4b8cf", sbactive: "#39357d", sbcard: "#222946" },
+    sb: "#15192d", sbfg: "#ffffff", sbmuted: "#b4b8cf", sbactive: "#39357d", sbcard: "#222946" },
   dark: { bg: "#0d1023", card: "#151a31", s2: "#1c2140", fg: "#f4f3fb", muted: "#a3a7c2", primary: "#8f72ff", pfg: "#0d1023", ontint: "#c4b5fd", tint: "#2a2160",
     destr: "#f87171", success: "#4ade80", warning: "#fbbf24", info: "#38bdf8", pending: "#cfd2e3", processing: "#a5b4fc", ai: "#b39dff", disabled: "#6b6f8a",
     border: "#2a3052", input: "#737896", ring: "#a28bff", chart1: "#a084ff", chart2: "#7b6cff", chart3: "#8fb0ff",
