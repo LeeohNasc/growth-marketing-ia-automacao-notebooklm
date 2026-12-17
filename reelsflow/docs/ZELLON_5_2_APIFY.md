@@ -1,4 +1,13 @@
-# Zellon AI 5.2 — Apify Integration RC1
+# Zellon AI 5.2 — Apify Integration RC1 — **DESCONTINUADA no 5.2 RC2**
+
+> **Atualização (RC2):** o responsável decidiu descartar o download automático do YouTube.
+> - O código foi arquivado em `archive/apify-5.2/` (fora do build).
+> - A interface foi removida: o Auto Clips voltou à versão anterior.
+> - As rotas `/api/media/provider` e `/api/integrations/apify/webhook` respondem 410, sem rede.
+> - O teste `apify-discontinued.int.ts` impede o retorno de referências à Apify.
+> - Migration 50 e dados foram mantidos; o orçamento é 0. Nenhuma variável `APIFY_*` está configurada.
+>
+> O conteúdo abaixo é o registro histórico do RC1.
 
 Estado: **implantado em homologação, DESLIGADO**. O caminho YouTube → Apify está bloqueado no código porque a autorização para baixar vídeos do YouTube **não foi comprovada**.
 

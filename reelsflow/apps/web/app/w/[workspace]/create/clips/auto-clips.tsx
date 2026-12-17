@@ -36,7 +36,6 @@ import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 import { getPlaybackUrlAction } from "../../library/actions";
 import { SmartImport } from "@/components/smart-import";
-import { ProviderImport } from "@/components/provider-import";
 import { Uploader } from "../../upload/uploader";
 
 export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null };
@@ -89,8 +88,6 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   // cada troca de vídeo/origem abre uma nova "época": respostas de chamadas antigas são descartadas
   const epoch = useRef(0);
   const [linkKind, setLinkKind] = useState<string | null>(null);
-  const [linkUrl, setLinkUrl] = useState("");
-  const [providerOk, setProviderOk] = useState(false);
   const [imported, setImported] = useState<string | null>(null);
   const pendingImport = useRef<string | null>(null);
   const [autoRun, setAutoRun] = useState(true);
@@ -156,12 +153,10 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (mode === sourceMode || busy || running) return;
     clearLinkSelection();
     setLinkKind(null);
-    setLinkUrl("");
     setSourceMode(mode);
   };
   const linkChanged = (url: string) => {
     clearLinkSelection();
-    setLinkUrl(url.trim());
     setLinkKind(url.trim() ? classifyImportUrl(url).kind : null);
   };
   const linkImported = (id: string) => {
@@ -172,7 +167,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
 
   // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
   useEffect(() => {
-    if (!imported || sourceMode === "library") return;
+    if (!imported || sourceMode !== "link") return;
     let stop = false;
     const tick = async () => {
       const { data } = await supabase.from("media_assets").select("status").eq("id", imported).maybeSingle();
@@ -428,8 +423,7 @@ video ? (
           </div>
         ) : sourceMode === "youtube" && linkKind === "youtube" ? (
           <div className="grid gap-3 rounded-xl border bg-card p-4 text-sm" data-testid="clips-youtube-waiting">
-            <ProviderImport workspaceId={workspaceId} url={linkUrl} canEdit={canEdit} disabled={Boolean(busy) || running} onImported={linkImported} onAvailability={setProviderOk} />
-            <p className="flex items-center gap-2 font-semibold"><Loader2 className="size-4 text-primary" aria-hidden /> {providerOk ? "Ou use o arquivo original" : "Aguardando arquivo original"}</p>
+            <p className="flex items-center gap-2 font-semibold"><Loader2 className="size-4 text-primary" aria-hidden /> Aguardando arquivo original</p>
             <p className="text-xs text-muted-foreground">O YouTube não permite baixar o vídeo por este link. Para criar cortes, use o arquivo original (vídeos do seu canal ou com autorização):</p>
             <ol className="grid list-decimal gap-1 pl-5 text-xs text-muted-foreground">
               <li>No YouTube Studio, abra <span className="text-foreground">Conteúdo</span>, clique em <span className="text-foreground">⋮</span> no vídeo e escolha <span className="text-foreground">Baixar</span>.</li>
@@ -539,7 +533,7 @@ video ? (
         {sourceMode !== "library" && (
           <div className="grid gap-2" data-testid={`clips-${sourceMode}-panel`}>
             <SmartImport key={sourceMode} slug={slug} workspaceId={workspaceId} canEdit={canEdit} maxBytes={maxBytes} sourceFilter={sourceMode === "youtube" ? "youtube" : "file"} disabled={Boolean(busy) || running} onUrlChange={linkChanged} onImported={linkImported} />
-            {(sourceMode === "link" || (sourceMode === "youtube" && providerOk)) && canEdit && (
+            {sourceMode === "link" && canEdit && (
               <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
                 <input type="checkbox" checked={autoRun} disabled={Boolean(busy) || running} onChange={(e) => setAutoRun(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
                 Ao terminar, transcrever e sugerir cortes automaticamente (usa a cota de transcrição)
