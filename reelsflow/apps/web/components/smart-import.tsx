@@ -19,13 +19,18 @@ import { getPlaybackUrlAction } from "@/app/w/[workspace]/library/actions";
  */
 
 type Row = {
-  id: string; status: "queued" | "downloading" | "saving" | "done" | "failed" | "cancelled"; bytes_done: number; bytes_total: number | null;
+  id: string; status: "queued" | "downloading" | "paused" | "saving" | "done" | "failed" | "cancelled"; bytes_done: number; bytes_total: number | null;
   name: string | null; duration_s: number | null; media_asset_id: string | null; duplicate: boolean; error_code: string | null;
+  updated_at?: string | null; lease_until?: string | null;
 };
+const ACTIVE = ["queued", "downloading", "paused", "saving"];
+const ROW_COLS = "id, status, bytes_done, bytes_total, name, duration_s, media_asset_id, duplicate, error_code, updated_at, lease_until";
+/** Acima disso a miniatura não é gerada no navegador (exigiria baixar o arquivo inteiro). */
+const THUMB_MAX_BYTES = 100 * 1024 * 1024;
 type Inspect =
   | { source: "youtube"; short: boolean; info: { title: string; author: string | null; thumbnail: string | null; durationS: number | null } | null; message: string }
-  | { source: "direct" | "gdrive" | "dropbox"; host: string; ok: true; mime: string | null; size: number | null; name: string }
-  | { source: "direct" | "gdrive" | "dropbox"; host: string; ok: false; code: string };
+  | { source: "direct" | "gdrive" | "dropbox"; host: string; limit?: number; ok: true; mime: string | null; size: number | null; name: string }
+  | { source: "direct" | "gdrive" | "dropbox"; host: string; limit?: number; ok: false; code: string };
 
 const SOURCE_LABEL: Record<string, string> = { youtube: "YouTube", gdrive: "Google Drive", dropbox: "Dropbox", direct: "Link direto" };
 
@@ -45,7 +50,8 @@ export function importErrorMessage(code: string | null | undefined, maxMb: numbe
     dns_failed: "Endereço não encontrado. Confira o link.",
     connection_failed: "A conexão com o servidor de origem falhou.",
     save_failed: "O arquivo foi baixado, mas não foi possível salvá-lo na Biblioteca.",
-    interrupted: "A importação foi interrompida. Tente de novo.",
+    interrupted: "A importação foi interrompida e não pôde ser retomada. Tente de novo.",
+    source_changed: "O arquivo de origem mudou durante a importação. Tente de novo.",
   };
   return m[code ?? ""] ?? "A importação falhou. Tente de novo.";
 }
@@ -67,10 +73,13 @@ export function SmartImport({
   const notified = useRef<string | null>(null);
   const revision = useRef(0);
   const [embed, setEmbed] = useState<string | null>(null); // prévia oficial só depois do clique (nada do YouTube carrega antes)
-  const maxMb = Math.round(Math.min(maxBytes, 50 * 1024 * 1024) / 1024 / 1024);
+  const resumedAt = useRef(0);
+  // limite efetivo informado pelo servidor (faixa configurada × plano × storage); sem ele, o padrão de homologação (50 MB)
+  const limitBytes = (inspect && inspect.source !== "youtube" && inspect.limit) || Math.min(maxBytes, 50 * 1024 * 1024);
+  const maxMb = Math.round(limitBytes / 1024 / 1024);
 
   const cls: ClassifiedUrl | null = url.trim() ? classifyImportUrl(url) : null;
-  const active = row && ["queued", "downloading", "saving"].includes(row.status);
+  const active = row && ACTIVE.includes(row.status);
   const wrongSource = Boolean(cls && cls.kind !== "invalid" && ((sourceFilter === "youtube" && cls.kind !== "youtube") || (sourceFilter === "file" && cls.kind === "youtube")));
 
   // verifica o link (debounce) assim que a origem é reconhecida
@@ -101,19 +110,31 @@ export function SmartImport({
 
   // acompanha o andamento
   useEffect(() => {
-    if (!row || !["queued", "downloading", "saving"].includes(row.status)) return;
+    if (!row || !ACTIVE.includes(row.status)) return;
     let stopped = false;
     const current = revision.current;
     const t = setInterval(async () => {
-      const { data } = await supabase.from("media_imports").select("id, status, bytes_done, bytes_total, name, duration_s, media_asset_id, duplicate, error_code").eq("id", row.id).maybeSingle();
+      const { data } = await supabase.from("media_imports").select(ROW_COLS).eq("id", row.id).maybeSingle();
       if (!stopped && current === revision.current && data) setRow(data as Row);
     }, 1500);
     return () => { stopped = true; clearInterval(t); };
   }, [row, supabase]);
 
+  // retomada automática: pausada, ou transferindo sem execução ativa há mais de 20 s (a cadeia no servidor se perdeu).
+  // O lease no banco garante que só uma execução trabalha por vez, mesmo que várias abas peçam.
+  useEffect(() => {
+    if (!row || !["queued", "downloading", "paused"].includes(row.status)) return;
+    const leaseLive = row.lease_until ? new Date(row.lease_until).getTime() > Date.now() : false;
+    const idleMs = row.updated_at ? Date.now() - new Date(row.updated_at).getTime() : 0;
+    if (row.status !== "paused" && (leaseLive || idleMs < 20_000)) return;
+    if (Date.now() - resumedAt.current < 30_000) return;
+    void resume();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row]);
+
   // miniatura a partir do arquivo salvo (melhor esforço) e aviso de conclusão
   useEffect(() => {
-    if (row?.status === "saving" && row.media_asset_id && thumbFor.current !== row.media_asset_id) {
+    if (row?.status === "saving" && row.media_asset_id && thumbFor.current !== row.media_asset_id && (row.bytes_total ?? 0) <= THUMB_MAX_BYTES) {
       const id = row.media_asset_id;
       thumbFor.current = id;
       void (async () => {
@@ -145,6 +166,11 @@ export function SmartImport({
       setStarting(false);
     }
   }
+  async function resume() {
+    if (!row) return;
+    resumedAt.current = Date.now();
+    await fetch("/api/media/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: workspaceId, id: row.id, action: "continue" }) }).catch(() => undefined);
+  }
   async function cancel() {
     if (!row) return;
     await supabase.rpc("cancel_media_import", { p_id: row.id });
@@ -162,9 +188,10 @@ export function SmartImport({
   };
   const reset = () => changeUrl("");
 
-  // o Google Drive não envia o tamanho no download: usa o tamanho medido na prévia
-  const total = row?.bytes_total ?? (inspect && inspect.source !== "youtube" && inspect.ok ? inspect.size : null);
-  const pct = row && total ? Math.min(100, Math.round((row.bytes_done / total) * 100)) : null;
+  // porcentagem só com o tamanho total CONFIRMADO pela transferência (Content-Range/Content-Length); sem ele,
+  // estado indeterminado com os bytes já recebidos — nunca uma porcentagem estimada
+  const total = row?.bytes_total ?? null;
+  const pct = row && total ? Math.min(100, Math.floor((row.bytes_done / total) * 100)) : null;
 
   return (
     <div className="grid gap-2" data-testid="smart-import">
@@ -232,10 +259,10 @@ export function SmartImport({
               <p className="text-xs text-muted-foreground">
                 {[SOURCE_LABEL[inspect.source], inspect.mime === "video/quicktime" ? "MOV" : inspect.mime ? "MP4" : null, mb(inspect.size)].filter(Boolean).join(" · ")}
               </p>
-              {inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024) ? <p className="text-xs text-destructive">{importErrorMessage("too_large", maxMb)}</p> : null}
+              {inspect.size && inspect.size > limitBytes ? <p className="text-xs text-destructive">{importErrorMessage("too_large", maxMb)}</p> : null}
               {inspect.mime === null && <p className="text-xs text-destructive">{importErrorMessage("not_video", maxMb)}</p>}
             </div>
-            <Button type="button" size="sm" onClick={() => void start()} disabled={disabled || !canEdit || starting || inspect.mime === null || Boolean(inspect.size && inspect.size > Math.min(maxBytes, 50 * 1024 * 1024))}>
+            <Button type="button" size="sm" onClick={() => void start()} disabled={disabled || !canEdit || starting || inspect.mime === null || Boolean(inspect.size && inspect.size > limitBytes)}>
               {starting && <Loader2 className="animate-spin" aria-hidden />} Importar
             </Button>
           </div>
@@ -249,21 +276,30 @@ export function SmartImport({
           <div className="flex items-center justify-between gap-2">
             <p className="min-w-0 truncate">
               {row.status === "queued" && "Na fila…"}
-              {row.status === "downloading" && `Baixando… ${pct !== null ? `${pct}%` : mb(row.bytes_done)}`}
+              {row.status === "downloading" && (pct !== null ? `Transferindo… ${pct}% (${mb(row.bytes_done) || "0 MB"} de ${mb(total)})` : `Transferindo…${row.bytes_done ? ` ${mb(row.bytes_done)} recebidos` : ""}`)}
+              {row.status === "paused" && `Interrompida em ${pct !== null ? `${pct}%` : mb(row.bytes_done) || "0 MB"} — retomando do ponto em que parou…`}
               {row.status === "saving" && "Salvando na Biblioteca…"}
               {row.status === "done" && (row.duplicate ? `Este vídeo já estava na Biblioteca${row.name ? `: ${row.name}` : ""}.` : `Importado: ${row.name ?? "vídeo"}${row.duration_s ? ` (${dur(row.duration_s)})` : ""}.`)}
               {row.status === "cancelled" && "Importação cancelada."}
               {row.status === "failed" && importErrorMessage(row.error_code, maxMb)}
             </p>
             {active ? (
-              <Button type="button" size="sm" variant="outline" onClick={() => void cancel()}><X aria-hidden /> Cancelar</Button>
+              <div className="flex shrink-0 gap-1">
+                {row.status === "paused" && <Button type="button" size="sm" variant="ghost" onClick={() => void resume()} data-testid="smart-import-resume">Retomar</Button>}
+                <Button type="button" size="sm" variant="outline" onClick={() => void cancel()}><X aria-hidden /> Cancelar</Button>
+              </div>
             ) : (
               <Button type="button" size="sm" variant="ghost" onClick={reset} disabled={disabled}>Novo link</Button>
             )}
           </div>
           {active && (
-            <div className="h-1.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso da importação">
-              <div className={pct === null ? "h-full w-1/3 animate-pulse bg-primary" : "h-full bg-primary transition-all"} style={pct === null ? undefined : { width: `${row.status === "saving" ? 100 : pct}%` }} />
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Progresso da importação"
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.status === "saving" ? 100 : pct ?? undefined}
+              aria-valuetext={row.status === "saving" ? "Salvando" : pct === null ? `Tamanho total desconhecido; ${mb(row.bytes_done) || "0 MB"} recebidos` : `${pct}%`}
+              data-testid="smart-import-bar" data-mode={row.status === "saving" || pct !== null ? "determinate" : "indeterminate"}
+            >
+              <div className={row.status !== "saving" && pct === null ? "h-full w-1/3 animate-pulse bg-primary" : "h-full bg-primary transition-all"} style={row.status === "saving" ? { width: "100%" } : pct === null ? undefined : { width: `${pct}%` }} />
             </div>
           )}
           {row.status === "done" && row.media_asset_id && (

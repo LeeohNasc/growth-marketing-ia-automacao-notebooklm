@@ -33,7 +33,7 @@ async function drive(supabase: Supa, request: NextRequest, ws: string, id: strin
   const token = s.session?.access_token;
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!token || !base) return;
-  const maxBytes = effectiveImportLimit({ tier: importTier(process.env.IMPORT_TIER), planBytes: await maxUploadBytes(ws), storageBytes: STORAGE_MAX });
+  const maxBytes = await limitFor(ws);
   const r = await runImportStep(
     { sb: supabase, tus: { endpoint: tusEndpoint(base), token, apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "" }, maxBytes, budgetMs: STEP_BUDGET_MS, sliceBytes: SLICE_BYTES },
     id,
@@ -53,6 +53,10 @@ async function drive(supabase: Supa, request: NextRequest, ws: string, id: strin
     signal: AbortSignal.timeout(10_000),
   }).catch(() => undefined);
 }
+
+/** Limite efetivo por arquivo: menor entre a faixa configurada (IMPORT_TIER), o plano e o storage remoto. */
+const limitFor = async (ws: string) =>
+  effectiveImportLimit({ tier: importTier(process.env.IMPORT_TIER), planBytes: await maxUploadBytes(ws), storageBytes: STORAGE_MAX });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const no = (code: string, status: number, message: string, extra: Record<string, unknown> = {}) =>
@@ -82,9 +86,11 @@ export async function POST(request: NextRequest) {
 
   if (action === "continue") {
     // retomar/continuar: só o criador e só se ninguém estiver trabalhando nela (lease, verificado no banco)
-    const { data: own } = await supabase.from("media_imports").select("id, status").eq("id", importId!).eq("workspace_id", ws).maybeSingle();
+    const { data: own } = await supabase.from("media_imports").select("id, status, source, url").eq("id", importId!).eq("workspace_id", ws).maybeSingle();
     if (!own) return no("not_found", 404, "Importação não encontrada.");
-    after(() => drive(supabase, request, ws, importId!, null));
+    const o = own as { source: string; url: string };
+    const fb = o.source === "youtube" ? null : { source: o.source as "direct" | "gdrive" | "dropbox", url: o.url, host: new URL(o.url).hostname };
+    after(() => drive(supabase, request, ws, importId!, fb));
     return NextResponse.json({ ok: true }, { status: 202, headers: { "cache-control": "no-store" } });
   }
 
@@ -110,7 +116,7 @@ export async function POST(request: NextRequest) {
 
   if (action === "inspect") {
     const r = await inspectRemote(c.fetchUrl);
-    return NextResponse.json({ source: c.kind, host: c.host, importable: true, ...r }, { headers: { "cache-control": "no-store" } });
+    return NextResponse.json({ source: c.kind, host: c.host, importable: true, limit: await limitFor(ws), ...r }, { headers: { "cache-control": "no-store" } });
   }
 
   const { data: imp, error } = await supabase.rpc("begin_media_import", { p_workspace: ws, p_source: c.kind, p_url: c.fetchUrl });

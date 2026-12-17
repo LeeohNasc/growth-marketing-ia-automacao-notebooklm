@@ -123,10 +123,10 @@ type ReadOnly<R> = { Row: R; Insert: never; Update: never; Relationships: [] };
 export type Database = {
   public: {
     Tables: {
-      // migration 48 (Smart Import)
+      // migration 48 (Smart Import) + 49 (Long Video Engine: 'paused', lease_until; engine/lease_token não são legíveis pelo cliente)
       media_imports: ReadOnly<{
         id: string; workspace_id: string; created_by: string; source: "direct" | "gdrive" | "dropbox"; url: string; url_sha: string;
-        status: "queued" | "downloading" | "saving" | "done" | "failed" | "cancelled"; bytes_done: number; bytes_total: number | null;
+        status: "queued" | "downloading" | "paused" | "saving" | "done" | "failed" | "cancelled"; lease_until: string | null; bytes_done: number; bytes_total: number | null;
         name: string | null; duration_s: number | null; media_asset_id: string | null; duplicate: boolean; error_code: string | null;
         created_at: string; updated_at: string; finished_at: string | null;
       }>;
