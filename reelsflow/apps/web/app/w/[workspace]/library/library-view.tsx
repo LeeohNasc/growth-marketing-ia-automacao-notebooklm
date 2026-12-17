@@ -62,6 +62,7 @@ import {
   updateMediaAction,
 } from "./actions";
 import { useConfirm } from "@/components/ui/confirm";
+import { formatDate } from "@/lib/format";
 
 type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean };
 type Props = {
@@ -301,7 +302,7 @@ export function LibraryView(props: Props) {
                     <td className="px-3 py-2 text-tech">{formatDuration(item.duration_ms)}</td>
                     <td className="px-3 py-2 text-tech">{item.width ? `${item.width}×${item.height}` : "—"}</td>
                     <td className="px-3 py-2 text-tech">{formatBytes(item.size_bytes)}</td>
-                    <td className="px-3 py-2">{new Date(item.created_at).toLocaleDateString("pt-BR")}</td>
+                    <td className="px-3 py-2">{formatDate(item.created_at)}</td>
                     <td className="px-3 py-2">
                       <CompatDots compat={item.compatibility as Compatibility | null} />
                     </td>

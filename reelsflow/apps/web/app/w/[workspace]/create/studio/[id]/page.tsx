@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { can, normalizeStudio } from "@reelsflow/domain";
+import { can, normalizeStudio, mediaDisplayNames } from "@reelsflow/domain";
 import { StudioShell } from "@/components/studio-shell";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -26,9 +26,11 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
     .in("status", ["uploaded", "processing", "ready"])
     .order("created_at", { ascending: false })
     .limit(300);
+  // Nomes repetidos ganham sufixo (1), (2)… pela data de envio — só na exibição.
+  const dispNames = mediaDisplayNames((media ?? []).map((m) => ({ id: m.id, name: m.name, createdAt: m.created_at })));
   const library: LibraryVideo[] = (media ?? []).map((m) => ({
     id: m.id,
-    name: m.name,
+    name: dispNames.get(m.id) ?? m.name,
     durationS: m.duration_ms ? m.duration_ms / 1000 : null,
     size: m.width && m.height ? `${m.width}×${m.height}` : null,
     hasAudio: m.kind === "audio" ? true : m.has_audio,

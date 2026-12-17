@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { EMAIL_NOTIFICATION_TYPES, NOTIFICATION_LABELS as TYPE_LABELS } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { markAllReadAction, savePreferencesAction } from "./actions";
+import { dateTimeFormat } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Avisos" };
 
@@ -56,7 +57,7 @@ export default async function NotificationsPage({ params, searchParams }: { para
   // O envio depende de um provedor configurado no servidor; enquanto não houver, o banco registra o motivo.
   const providerMissing = (items ?? []).some((n) => n.email_error === "provider_not_configured");
   const EMAIL_NOTE: Record<string, string> = { sent: "e-mail enviado", failed: "e-mail não entregue", pending: "e-mail na fila" };
-  const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
+  const fmt = dateTimeFormat(workspace.default_timezone);
   // Avisos repetidos (mesmo tipo no mesmo dia, no fuso do workspace) viram uma linha com contador; nada é apagado.
   const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.default_timezone });
   const groups: { key: string; items: NonNullable<typeof items> }[] = [];

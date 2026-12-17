@@ -20,6 +20,7 @@ import {
   type StudioCaptions,
   type StudioConfig,
   type TranscribeLanguage,
+  formatClock,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
@@ -29,7 +30,7 @@ export type CaptionSaveState = "idle" | "pending" | "saved" | "error" | "unavail
 export type TranscribeState = { phase: "idle" | "running" | "error"; message?: string };
 
 const LANG_LABEL: Record<TranscribeLanguage, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
-const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+const fmt = (s: number) => formatClock(s, true);
 /** Quantos trechos a lista mostra de uma vez (a edição longa continua possível pela busca no tempo). */
 const LIST_LIMIT = 150;
 

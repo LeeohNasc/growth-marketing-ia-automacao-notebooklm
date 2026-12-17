@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { QUICK_PREFIX, campaignStatusView, isQuickPublication } from "@/lib/labels";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { dateTimeFormat } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Campanhas" };
 
@@ -82,7 +83,7 @@ export default async function CampaignsPage({
     if (["scheduled", "queued"].includes(j.status) && j.scheduled_at > now && (!s.next || j.scheduled_at < s.next)) s.next = j.scheduled_at;
     stats.set(j.campaign_id, s);
   }
-  const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
+  const fmt = dateTimeFormat(workspace.default_timezone);
 
   return (
     <div className="grid max-w-page gap-6">

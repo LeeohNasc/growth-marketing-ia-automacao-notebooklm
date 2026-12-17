@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { RuleRow } from "./rule-row";
+import { dateTimeFormat } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Automações" };
 
@@ -27,7 +28,7 @@ export default async function AutomationsPage({ params }: { params: Promise<{ wo
     supabase.from("automation_runs").select("*").eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(30),
   ]);
   const byKey = new Map((rules ?? []).map((r) => [r.rule_key, r]));
-  const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
+  const fmt = dateTimeFormat(workspace.default_timezone);
 
   return (
     <div className="grid max-w-form gap-6">

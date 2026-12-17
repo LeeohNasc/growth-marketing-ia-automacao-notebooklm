@@ -14,6 +14,7 @@ import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { createCardAction, createSplitAction, createStudioAction } from "./actions";
+import { dateTimeFormat } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Studio" };
 
@@ -84,7 +85,7 @@ export default async function CreatePage({ params, searchParams }: { params: Pro
     .order("updated_at", { ascending: false })
     .limit(200);
   const canEdit = can(role, "editContent");
-  const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
+  const fmt = dateTimeFormat(workspace.default_timezone);
 
   const projects: Project[] = [
     ...(studios ?? []).map((p): Project => {

@@ -27,7 +27,11 @@ import {
   resolveContent,
   SOCIAL_PLATFORM_LABELS,
   type SocialPlatform,
+  formatDuration,
+  formatBytes,
 } from "@reelsflow/domain";
+import type { StorageCapacity } from "@/lib/limits";
+import { StorageMeter } from "@/components/media/storage-meter";
 import { NetworkIcon } from "@/components/network-icon";
 import { PageHeader } from "@/components/page-header";
 import { ComposerFooter, ComposerModeSwitch, Stepper } from "@/components/composer/composer-ui";
@@ -50,6 +54,7 @@ export type QuickVideo = {
   name: string;
   kind: "video" | "image";
   durationMs: number | null;
+  sizeBytes?: number | null;
   caption: string | null;
   hashtags: string[];
   fromCard: boolean;
@@ -96,6 +101,7 @@ export function QuickPublish(props: {
   slug: string;
   workspaceId: string;
   maxBytes: number;
+  storage?: StorageCapacity | null;
   timezone: string;
   videos: QuickVideo[];
   accounts: QuickAccount[];
@@ -281,10 +287,7 @@ export function QuickPublish(props: {
       router.refresh();
     });
 
-  const fmtDur = (ms: number | null) =>
-    ms
-      ? `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, "0")}`
-      : null;
+  const fmtDur = (ms: number | null) => (ms ? formatDuration(ms) : null);
   const [uploading, setUploading] = useState(false);
   const last = step === STEPS.length - 1;
 
@@ -504,7 +507,7 @@ export function QuickPublish(props: {
                         {v.kind === "image" ? <ImageIcon className="size-5" aria-hidden /> : <Film className="size-5" aria-hidden />}
                       </span>
                     )}
-                    <span className="text-tech absolute left-1.5 top-1.5 rounded-md bg-black/55 px-1.5 text-[0.625rem] leading-4 text-white">
+                    <span className="text-tech absolute left-1.5 top-1.5 whitespace-nowrap rounded-md bg-black/55 px-1.5 text-[0.625rem] leading-4 text-white">
                       {v.kind === "image" ? "Imagem" : fmtDur(v.durationMs) ?? "Vídeo"}
                     </span>
                     {sel && (
@@ -515,6 +518,7 @@ export function QuickPublish(props: {
                     <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/65 to-transparent px-1.5 pb-1 pt-3 text-[0.6875rem] text-white">
                       {v.fromCard ? "Card · " : ""}
                       {v.name}
+                      {v.sizeBytes ? <span className="block text-[0.625rem] text-white/80">{formatBytes(v.sizeBytes)}</span> : null}
                     </span>
                   </label>
                 );
@@ -532,6 +536,7 @@ export function QuickPublish(props: {
             )}
             <div id="qp-upload" hidden={!uploading} className="grid gap-2 rounded-xl border bg-background p-3">
               <Uploader workspaceId={props.workspaceId} slug={props.slug} maxBytes={props.maxBytes} embedded />
+              <StorageMeter cap={props.storage} compact />
               <p className="text-xs text-muted-foreground">
                 Depois do envio, o arquivo passa por uma análise rápida e aparece na grade acima.{" "}
                 <button type="button" className="inline-flex items-center gap-1 underline" onClick={() => router.refresh()}>

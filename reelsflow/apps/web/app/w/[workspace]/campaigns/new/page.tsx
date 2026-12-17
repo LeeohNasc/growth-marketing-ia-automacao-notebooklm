@@ -28,7 +28,7 @@ export default async function NewCampaignPage({ params, searchParams }: { params
     supabase.from("social_accounts").select("id, display_name, platform, status, paused, settings, provider").eq("workspace_id", workspace.id).order("display_name"),
     supabase
       .from("media_assets")
-      .select("id, name, duration_ms, compatibility, thumbnail_path, created_at")
+      .select("id, name, duration_ms, size_bytes, compatibility, thumbnail_path, created_at")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
       .neq("kind", "audio") // áudio (MP3/M4A) é só música do Editor de vídeo; não se publica

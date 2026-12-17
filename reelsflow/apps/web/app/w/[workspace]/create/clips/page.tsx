@@ -3,7 +3,7 @@ import { can } from "@reelsflow/domain";
 import { StudioShell } from "@/components/studio-shell";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
-import { maxUploadBytes } from "@/lib/limits";
+import { maxUploadBytes, storageCapacity } from "@/lib/limits";
 import { signPaths } from "@/lib/media";
 import { AutoClips, type ClipSourceVideo } from "./auto-clips";
 
@@ -16,7 +16,7 @@ export default async function AutoClipsPage({ params, searchParams }: { params: 
   const supabase = await createClient();
   const { data: media } = await supabase
     .from("media_assets")
-    .select("id, name, duration_ms, width, height, status, has_audio, mime_type, size_bytes, thumbnail_path")
+    .select("id, name, duration_ms, width, height, status, has_audio, mime_type, size_bytes, thumbnail_path, created_at")
     .eq("workspace_id", workspace.id)
     .eq("kind", "video")
     .is("deleted_at", null)
@@ -32,11 +32,13 @@ export default async function AutoClipsPage({ params, searchParams }: { params: 
     durationS: m.duration_ms ? m.duration_ms / 1000 : null,
     hasAudio: m.has_audio,
     status: m.status,
+    sizeBytes: m.size_bytes,
+    createdAt: m.created_at,
     thumbUrl: m.thumbnail_path ? (thumbs.get(m.thumbnail_path) ?? null) : null,
   }));
   return (
     <StudioShell backHref={`/w/${slug}/create`} backLabel="Voltar para Studio" tool="Auto Clips" fill bare>
-      <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} aiAvailable={process.env.CLIPS_AI_ENABLED === "1" && can(role, "editContent")} initialMediaId={typeof initialMediaId === "string" ? initialMediaId : undefined} maxBytes={await maxUploadBytes(workspace.id)} />
+      <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} aiAvailable={process.env.CLIPS_AI_ENABLED === "1" && can(role, "editContent")} initialMediaId={typeof initialMediaId === "string" ? initialMediaId : undefined} maxBytes={await maxUploadBytes(workspace.id)} storage={await storageCapacity(workspace.id)} />
     </StudioShell>
   );
 }

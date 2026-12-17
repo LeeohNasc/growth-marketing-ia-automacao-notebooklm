@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Loader2, Play, X } from "lucide-react";
-import { classifyImportUrl, IMPORT_URL_MESSAGES, type ClassifiedUrl } from "@reelsflow/domain";
+import { classifyImportUrl, IMPORT_URL_MESSAGES, type ClassifiedUrl, formatDuration } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,7 @@ export function importErrorMessage(code: string | null | undefined, maxMb: numbe
 }
 
 const mb = (n: number | null | undefined) => (n ? `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB` : "");
-const dur = (s: number | null | undefined) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
+const dur = (s: number | null | undefined) => (s ? formatDuration(s * 1000) : "");
 
 export function SmartImport({
   slug, workspaceId, canEdit, maxBytes, onImported, onUrlChange, disabled = false, sourceFilter,

@@ -106,6 +106,7 @@ import {
   removeText,
   updateText,
   setWatermark,
+  formatClock,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { measureSourceLoudness } from "@/lib/studio/loudness";
@@ -169,8 +170,8 @@ const store = (k: string, v: string) => {
     /* sem armazenamento local: vale só nesta visita */
   }
 };
-const fmtS = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const fmtP = (s: number) => `${fmtS(s)}.${Math.floor((s % 1) * 10)}`;
+const fmtS = (s: number) => formatClock(s);
+const fmtP = (s: number) => formatClock(s, true);
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `c${Date.now()}${Math.random().toString(36).slice(2)}`);
 
 async function sniffVideo(file: Blob): Promise<"video/mp4" | "video/quicktime" | null> {

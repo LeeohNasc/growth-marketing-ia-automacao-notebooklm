@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, AudioLines, Check, Download, FileText, FileUp, Link2, Loader2, Play, Scissors, Search, Send, Upload, X } from "lucide-react";
+import { ArrowRight, AudioLines, Check, Download, FileText, FileUp, Link2, Loader2, Play, Scissors, Send, Upload, X } from "lucide-react";
 import { EditorHeader, ResizeHandle, usePanelSize } from "@/components/editor/workspace";
 import {
   CAPTION_PRESET_IDS,
@@ -25,10 +25,12 @@ import {
   type ClipTarget,
   type TranscribeLanguage,
   type TranscriptSegment,
+  formatClock,
+  formatDuration,
 } from "@reelsflow/domain";
 import { Stepper } from "@/components/composer/composer-ui";
 import { Button } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/input";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
 import { createClient } from "@/lib/supabase/client";
@@ -37,11 +39,14 @@ import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-clie
 import { analyzeClipsWithAi } from "@/lib/studio/clips-ai-client";
 import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
+import type { StorageCapacity } from "@/lib/limits";
+import { MediaPicker, type PickerItem } from "@/components/media/media-picker";
+import { StorageMeter } from "@/components/media/storage-meter";
 import { getPlaybackUrlAction } from "../../library/actions";
 import { SmartImport } from "@/components/smart-import";
 import { Uploader } from "../../upload/uploader";
 
-export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null };
+export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null; sizeBytes?: number | null; createdAt?: string | null };
 type SourceMode = "library" | "youtube" | "link";
 
 const SOURCES: { id: SourceMode; label: string }[] = [
@@ -50,26 +55,24 @@ const SOURCES: { id: SourceMode; label: string }[] = [
   { id: "youtube", label: "YouTube (referência)" },
 ];
 const ORIGIN_LABEL: Record<string, string> = { library: "Biblioteca", gdrive: "Importado do Google Drive", dropbox: "Importado do Dropbox", direct: "Importado por link direto" };
-const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 type Phase = "idle" | "queued" | "rendering" | "uploading" | "done" | "error" | "canceled";
 type Job = { phase: Phase; progress: number; message?: string; projectId?: string; mediaId?: string; url?: string };
 type Item = { c: ClipCandidate; approved: boolean; offsetX: number };
 
 const LANG_LABEL: Record<TranscribeLanguage, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const fmt = (s: number) => formatClock(s);
 /** Cortes gerados em sequência (um por vez): memória e CPU sob controle em aparelhos modestos. */
 /** Rótulo editorial a partir da nota (clareza, gancho, contexto). Não é previsão de alcance. */
 const editorialLabel = (score: number) => (score >= 75 ? "destaque forte" : score >= 55 ? "bom trecho" : "trecho regular");
 const MAX_BATCH = 10;
 
-export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number }) {
+export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes, storage }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number; storage?: StorageCapacity | null }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
   const [sourceMode, setSourceMode] = useState<SourceMode>("library");
   const [origin, setOrigin] = useState<string>("library");
-  const [query, setQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(!videos.length);
   // cada troca de vídeo/origem abre uma nova "época": respostas de chamadas antigas são descartadas
   const epoch = useRef(0);
@@ -79,10 +82,24 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [autoRun, setAutoRun] = useState(true);
   const autoStage = useRef<"transcribe" | "cuts" | null>(null);
   const autoHandled = useRef<string | null>(null); // um vídeo importado dispara o processamento uma única vez
-  const [mediaId, setMediaId] = useState<string>((initialMediaId && videos.some((v) => v.id === initialMediaId) ? initialMediaId : videos[0]?.id) ?? "");
+  // Só pré-seleciona a mídia indicada explicitamente (?media=); sem indicação, o usuário escolhe — nada de "primeiro vídeo".
+  const [mediaId, setMediaId] = useState<string>(initialMediaId && videos.some((v) => v.id === initialMediaId) ? initialMediaId : "");
   const video = videos.find((v) => v.id === mediaId) ?? null;
   const sourceReady = video?.status === "ready";
-  const libraryList = useMemo(() => (query.trim() ? videos.filter((v) => norm(v.name).includes(norm(query.trim()))) : videos), [videos, query]);
+  const pickerItems = useMemo<PickerItem[]>(
+    () =>
+      videos.map((v) => ({
+        id: v.id,
+        name: v.name,
+        kind: "video" as const,
+        durationMs: v.durationS ? v.durationS * 1000 : null,
+        sizeBytes: v.sizeBytes ?? null,
+        createdAt: v.createdAt ?? null,
+        thumbUrl: v.thumbUrl ?? null,
+        unavailable: v.status === "ready" ? null : "Analisando…",
+      })),
+    [videos],
+  );
   const [lang, setLang] = useState<TranscribeLanguage>("pt");
   const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
   const [segSource, setSegSource] = useState<string | null>(null);
@@ -475,6 +492,22 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   };
   const nextStep = clipSteps.findIndex((x, i) => i > 0 && !x.done);
   const canContinue = nextStep > 0 && clipSteps[nextStep]!.enabled;
+  // Próxima ação em linguagem direta (derivada do mesmo estado que libera as etapas).
+  const nextAction = !video
+    ? "Escolha um vídeo da Biblioteca, envie um arquivo ou importe por link."
+    : !sourceReady
+      ? "Aguarde a análise do vídeo terminar."
+      : !segments
+        ? "Transcreva o áudio, use a transcrição salva ou importe um SRT/VTT."
+        : !items.length
+          ? "Encontre os melhores momentos."
+          : !approved.length
+            ? "Aprove os cortes que quer gerar."
+            : running
+              ? "Gerando os cortes — mantenha a aba aberta."
+              : Object.values(jobs).some((j) => j.phase === "done")
+                ? "Cortes prontos: baixe, edite no Studio ou envie ao Composer."
+                : `Gere ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}.`;
   const mb = Math.round(maxBytes / (1024 * 1024));
   const segBtn = (on: boolean) =>
     cn(
@@ -515,12 +548,6 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
 
           {sourceMode === "library" && (
             <div className="grid gap-2" data-testid="clips-library">
-              {videos.length > 0 && (
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar vídeos…" aria-label="Buscar vídeo na Biblioteca" className="pl-8" />
-                </div>
-              )}
               {canEdit && (
                 <details className="group rounded-lg border" open={uploadOpen} onToggle={(e) => setUploadOpen(e.currentTarget.open)}>
                   <summary className="flex h-9 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -532,39 +559,18 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                 </details>
               )}
               <p className="text-center text-[11px] text-muted-foreground">MP4 ou MOV até {mb} MB.</p>
+              <StorageMeter cap={storage} compact />
               {videos.length > 0 ? (
-                <ul className="grid gap-1 max-lg:max-h-64 max-lg:overflow-y-auto" aria-label="Vídeos da Biblioteca">
-                  {libraryList.map((v) => {
-                    const ready = v.status === "ready";
-                    const on = v.id === mediaId;
-                    return (
-                      <li key={v.id}>
-                        <button
-                          type="button"
-                          onClick={() => !on && pickVideo(v.id)}
-                          disabled={!ready || Boolean(busy) || running}
-                          aria-pressed={on}
-                          className={cn("flex w-full items-center gap-2.5 rounded-lg border p-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed", on ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted/60", !ready && "opacity-60")}
-                        >
-                          <span className="relative grid h-11 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded bg-muted">
-                            {v.thumbUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={v.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
-                            ) : (
-                              <Play className="size-4 text-muted-foreground" aria-hidden />
-                            )}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium">{v.name}</span>
-                            <span className="block text-[11px] text-muted-foreground">{ready ? (v.durationS ? fmt(v.durationS) : "duração indisponível") : "Analisando…"}</span>
-                          </span>
-                          {on && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
-                        </button>
-                      </li>
-                    );
-                  })}
-                  {!libraryList.length && <li className="p-2 text-xs text-muted-foreground">Nenhum vídeo com esse nome.</li>}
-                </ul>
+                <MediaPicker
+                  items={pickerItems}
+                  selected={mediaId ? [mediaId] : []}
+                  onToggle={(id) => id !== mediaId && pickVideo(id)}
+                  label="Vídeos da Biblioteca"
+                  searchPlaceholder="Buscar vídeos…"
+                  searchLabel="Buscar vídeo na Biblioteca"
+                  disabled={Boolean(busy) || running}
+                  pageSize={12}
+                />
               ) : (
                 <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground" data-testid="clips-library-empty">Sua Biblioteca ainda não tem vídeos. Envie um arquivo ou importe por link.</p>
               )}
@@ -613,12 +619,26 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
             </div>
           )}
           {video?.hasAudio === false && <p className="text-xs text-warning">Este vídeo não tem áudio: não há fala para analisar.</p>}
+          {items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="clips-bulk">
+              <span className="font-medium">
+                {items.length} {items.length === 1 ? "momento" : "momentos"} · {approved.length} {approved.length === 1 ? "aprovado" : "aprovados"}
+              </span>
+              <Button type="button" size="sm" variant="outline" disabled={running || approved.length === items.length} onClick={() => setItems((xs) => xs.map((y) => ({ ...y, approved: true })))}>
+                <Check aria-hidden /> Aprovar todos
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={running || !approved.length} onClick={() => setItems((xs) => xs.map((y) => ({ ...y, approved: false })))}>
+                Limpar aprovação
+              </Button>
+              {approved.length > MAX_BATCH && <span className="text-warning">Até {MAX_BATCH} cortes por vez; os demais ficam para a próxima geração.</span>}
+            </div>
+          )}
           {items.length > 0 && <p className="text-[11px] text-muted-foreground">{CLIP_SCORE_DISCLAIMER}</p>}
-          <ul className="grid gap-2" data-testid="clips-list" aria-label="Momentos sugeridos">
+          <ul className="grid gap-2 xl:grid-cols-2" data-testid="clips-list" aria-label="Momentos sugeridos">
             {items.map((x) => {
               const j = jobs[x.c.id];
               return (
-                <li key={x.c.id} className={cn("grid gap-2 rounded-xl border bg-background p-3", x.approved && "border-primary")}>
+                <li key={x.c.id} className={cn("grid min-w-0 content-start gap-1.5 rounded-xl border bg-background p-2.5", x.approved && "border-primary bg-primary/5")}>
                   <div className="flex flex-wrap items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <input
@@ -635,7 +655,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                       <p className="text-xs text-muted-foreground">
                         {fmt(x.c.startS)}–{fmt(x.c.endS)} · {Math.round(x.c.durationS)} s · {editorialLabel(x.c.score)} (nota {x.c.score}/100) · {x.c.source === "ai" ? "IA" : "automático"}
                       </p>
-                      <p className="text-xs text-muted-foreground">{x.c.reason}</p>
+                      <p className="line-clamp-2 text-xs text-muted-foreground" title={x.c.reason}>{x.c.reason}</p>
                     </div>
                     <Button type="button" size="sm" variant="ghost" onClick={() => void preview(x.c)} aria-label="Ver trecho">
                       <Play aria-hidden />
@@ -647,7 +667,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                       <X aria-hidden />
                     </Button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                  <details className="group text-[11px] text-muted-foreground">
+                    <summary className="w-fit cursor-pointer rounded px-1 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ajustar início, fim e enquadramento</summary>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3">
                     <label className="flex items-center gap-1">
                       Início (s)
                       <input type="number" step={0.5} defaultValue={x.c.startS} key={`s${x.c.startS}`} disabled={running} className="w-20 rounded border bg-background px-1 py-0.5 tabular-nums" onBlur={(e) => adjust(x.c.id, { startS: Number(e.target.value) })} />
@@ -662,6 +684,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                       <span className="tabular-nums">{x.offsetX === 0 ? "centro" : x.offsetX < 0 ? "esq." : "dir."}</span>
                     </label>
                   </div>
+                  </details>
                   {j && (
                     <div className="grid gap-1 text-xs" aria-live="polite">
                       {(j.phase === "rendering" || j.phase === "uploading") && (
@@ -728,6 +751,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
               <Button type="button" variant="outline" onClick={() => void loadSaved()} disabled={!sourceReady || Boolean(busy) || running}>
                 <FileText aria-hidden /> Usar transcrição salva
               </Button>
+              {video?.durationS ? (
+                <p className="text-[11px] text-muted-foreground" data-testid="clips-transcribe-cost">
+                  Consumo previsto: {formatDuration(video.durationS * 1000)} da cota de transcrição (nada é consumido se já houver transcrição salva).
+                </p>
+              ) : null}
               <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>
                 <FileUp aria-hidden /> Importar SRT/VTT
               </Button>
@@ -851,6 +879,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                 {error}
               </p>
             )}
+            <p className="text-xs" data-testid="clips-next-action">
+              <span className="font-medium">Próxima ação:</span> <span className="text-muted-foreground">{nextAction}</span>
+            </p>
             <Button type="button" variant="secondary" className="justify-self-end" onClick={() => goToStep(nextStep)} disabled={!canContinue} title={canContinue ? `Ir para: ${clipSteps[nextStep]!.label}` : "Conclua a etapa atual para continuar"}>
               Continuar <ArrowRight aria-hidden />
             </Button>

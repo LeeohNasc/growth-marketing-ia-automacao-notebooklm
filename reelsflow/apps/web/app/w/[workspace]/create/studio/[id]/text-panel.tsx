@@ -12,6 +12,7 @@ import {
   type StudioFontId,
   type StudioText,
   type TextAnim,
+  formatClock,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
@@ -19,7 +20,7 @@ import { cn } from "@/lib/utils";
 
 type Patch = Partial<Omit<StudioText, "id">>;
 
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`;
+const fmt = (s: number) => formatClock(s, true);
 
 /**
  * Painel "Texto" do Studio: adicionar, listar e editar textos sobrepostos. Toda alteração passa pelas funções puras

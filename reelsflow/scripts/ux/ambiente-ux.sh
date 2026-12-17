@@ -58,9 +58,9 @@ if [[ "$(psql "$DB_URL" -X -At -c "select count(*) from public.workspaces")" == 
   i=0
   psql "$DB_URL" -X -At -F ' ' -c "select storage_path, thumbnail_path from public.media_assets order by name" | while read -r sp tp; do
     i=$((i + 1)); hue=$(( (i * 37) % 360 ))
-    ffmpeg -v error -y -f lavfi -i "gradients=size=540x960:rate=30:duration=3:speed=0.02:seed=$i" -f lavfi -i "sine=frequency=$((300 + i * 40)):duration=3" \
+    ffmpeg -nostdin -v error -y -f lavfi -i "gradients=size=540x960:rate=30:duration=3:speed=0.02:seed=$i" -f lavfi -i "sine=frequency=$((300 + i * 40)):duration=3" \
       -vf "hue=h=$hue" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart "$STATE/media/v$i.mp4"
-    ffmpeg -v error -y -i "$STATE/media/v$i.mp4" -frames:v 1 -vf "scale=360:-1" "$STATE/media/t$i.jpg"
+    ffmpeg -nostdin -v error -y -i "$STATE/media/v$i.mp4" -frames:v 1 -vf "scale=360:-1" "$STATE/media/t$i.jpg"
     for pair in "$sp:$STATE/media/v$i.mp4:video/mp4" "$tp:$STATE/media/t$i.jpg:image/jpeg"; do
       IFS=: read -r path file ctype <<<"$pair"
       curl -sf -X POST "$API_URL/storage/v1/object/media/$path" -H "authorization: Bearer $SERVICE_ROLE_KEY" -H "content-type: $ctype" --data-binary "@$file" >/dev/null

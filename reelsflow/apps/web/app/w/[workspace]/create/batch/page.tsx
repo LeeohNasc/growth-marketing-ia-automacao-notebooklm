@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
-import { can } from "@reelsflow/domain";
+import { can, mediaDisplayNames } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
@@ -39,6 +39,8 @@ export default async function BatchPage({ params }: { params: Promise<{ workspac
   );
   const today = Temporal.Now.zonedDateTimeISO(workspace.default_timezone).toPlainDate();
 
+  // Nomes repetidos ganham sufixo (1), (2)… pela data de envio — só na exibição.
+  const dispNames = mediaDisplayNames((media ?? []).map((m) => ({ id: m.id, name: m.name, createdAt: m.created_at })));
   return (
     <div className="grid max-w-page gap-5">
       <PageHeader
@@ -73,7 +75,7 @@ export default async function BatchPage({ params }: { params: Promise<{ workspac
           media={(media ?? []).map(
             (m): BatchMedia => ({
               id: m.id,
-              name: m.name,
+              name: dispNames.get(m.id) ?? m.name,
               kind: m.kind as "video" | "image",
               createdAt: m.created_at,
               thumbUrl: m.thumbnail_path ? (thumbs.get(m.thumbnail_path) ?? null) : null,

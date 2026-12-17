@@ -1,10 +1,10 @@
 "use client";
 import { useRef } from "react";
 import { Music, PictureInPicture2, Type, VolumeX } from "lucide-react";
-import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig } from "@reelsflow/domain";
+import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig, formatClock } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
 
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const fmt = (s: number) => formatClock(s);
 
 /**
  * Linha do tempo do Studio: régua (clique/arraste busca), faixa de clipes (selecionar, arrastar para

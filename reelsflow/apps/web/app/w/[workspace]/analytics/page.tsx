@@ -124,9 +124,9 @@ async function OperationalSection({ workspaceId, tz, period }: { workspaceId: st
   const successRate = finished ? (a!.published / finished) : null;
 
   const kpis = [
-    { label: "Publicadas", value: (a?.published ?? 0).toLocaleString("pt-BR") },
+    { label: "Publicadas", value: a ? a.published.toLocaleString("pt-BR") : "—" },
     { label: "Taxa de sucesso", value: pct(successRate), hint: "publicadas ÷ (publicadas + falhas definitivas)" },
-    { label: "Não publicadas", value: (a?.failed ?? 0).toLocaleString("pt-BR"), hint: "falharam mesmo depois das novas tentativas" },
+    { label: "Não publicadas", value: a ? a.failed.toLocaleString("pt-BR") : "—", hint: "falharam mesmo depois das novas tentativas" },
   ];
   // Indicadores de operação: úteis para diagnóstico, não para decidir conteúdo.
   const techKpis = [

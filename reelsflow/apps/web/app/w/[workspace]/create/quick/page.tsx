@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { Temporal } from "temporal-polyfill";
-import { can } from "@reelsflow/domain";
+import { can, mediaDisplayNames } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
-import { maxUploadBytes } from "@/lib/limits";
+import { maxUploadBytes, storageCapacity } from "@/lib/limits";
 import { signThumbs } from "@/lib/media";
 import { PageHeader } from "@/components/page-header";
 import { ComposerModeSwitch } from "@/components/composer/composer-ui";
@@ -26,10 +26,10 @@ export default async function QuickPublishPage({ params, searchParams }: { param
   const supabase = await createClient();
   const tz = workspace.default_timezone;
 
-  const [{ data: videos }, { data: accounts }, maxBytes] = await Promise.all([
+  const [{ data: videos }, { data: accounts }, maxBytes, storage] = await Promise.all([
     supabase
       .from("media_assets")
-      .select("id, name, kind, duration_ms, default_caption, default_hashtags, source_card_id, created_at, thumbnail_path")
+      .select("id, name, kind, duration_ms, size_bytes, default_caption, default_hashtags, source_card_id, created_at, thumbnail_path")
       .eq("workspace_id", workspace.id)
       .eq("status", "ready")
       .in("kind", ["video", "image"])
@@ -38,6 +38,7 @@ export default async function QuickPublishPage({ params, searchParams }: { param
       .limit(VIDEO_LIMIT + 1),
     supabase.from("social_accounts").select("id, display_name, platform, status, paused, settings, avatar_url").eq("workspace_id", workspace.id).neq("status", "disconnected").order("created_at"),
     canEdit ? maxUploadBytes(workspace.id) : Promise.resolve(0),
+    storageCapacity(workspace.id),
   ]);
 
   // Miniaturas assinadas só para os vídeos mais recentes (os demais mostram um ícone).
@@ -117,6 +118,8 @@ export default async function QuickPublishPage({ params, searchParams }: { param
     default_hashtags?: string[];
   };
 
+  // Nomes repetidos ganham sufixo (1), (2)… pela data de envio — só na exibição.
+  const dispNames = mediaDisplayNames((videos ?? []).map((m) => ({ id: m.id, name: m.name, createdAt: m.created_at })));
   return (
     <div className="grid max-w-page gap-5">
       {(!canEdit || accs.length === 0) && <PageHeader title="Publicação rápida" description="Um vídeo ou imagem, um ou mais perfis, um horário. Nada vai ao ar antes do horário." actions={<ComposerModeSwitch slug={slug} current="quick" />} />}
@@ -144,14 +147,16 @@ export default async function QuickPublishPage({ params, searchParams }: { param
           workspaceId={workspace.id}
           canUseAi={canEdit}
           maxBytes={maxBytes}
+          storage={storage}
           timezone={tz}
           truncated={(videos ?? []).length > VIDEO_LIMIT}
           videos={(videos ?? []).slice(0, VIDEO_LIMIT).map(
             (v): QuickVideo => ({
               id: v.id,
-              name: v.name,
+              name: dispNames.get(v.id) ?? v.name,
               kind: v.kind === "image" ? "image" : "video",
               durationMs: v.duration_ms,
+              sizeBytes: v.size_bytes,
               caption: v.default_caption,
               hashtags: v.default_hashtags ?? [],
               fromCard: Boolean(v.source_card_id),

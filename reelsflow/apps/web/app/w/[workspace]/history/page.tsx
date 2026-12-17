@@ -13,6 +13,7 @@ import { signThumbs } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import { dateTimeFormat } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Publicadas" };
 const PAGE = 50;
@@ -63,7 +64,7 @@ export default async function HistoryPage({ params, searchParams }: { params: Pr
   const account = accounts?.some((a) => a.id === sp.account) ? sp.account : undefined;
   const { items, total } = await listJobs(workspace.id, { statuses: [...statuses], account, order: "desc", limit: PAGE, offset: (page - 1) * PAGE });
   const thumbs = await signThumbs(items.map((j) => j.thumbnailPath).filter((x): x is string => !!x), 3600);
-  const fmt = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: workspace.default_timezone });
+  const fmt = dateTimeFormat(workspace.default_timezone);
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const link = (patch: Record<string, string>) => `/w/${slug}/history?${new URLSearchParams({ ...(sp.show ? { show: sp.show } : {}), ...(account ? { account } : {}), ...patch })}`;
   const thumbOf = (j: JobListItem) => (j.thumbnailPath ? thumbs.get(j.thumbnailPath) : undefined);

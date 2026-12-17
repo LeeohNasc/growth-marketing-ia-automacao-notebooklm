@@ -19,6 +19,7 @@ import {
   type DurationMode,
   type SplitConfig,
   type SplitSlot,
+  formatClock,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -47,7 +48,7 @@ const NAME: Record<SplitSlot, string> = { top: "superior", bottom: "inferior" };
 // Resolução de desenho da prévia (só tela; o arquivo final continua 1080×1920 pelo motor de render).
 const PREVIEW_W = 540;
 const SCALE = PREVIEW_W / SPLIT_OUTPUT.width;
-const fmtS = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const fmtS = (s: number) => formatClock(s);
 const num = (v: string, d: number) => (v.trim() === "" || !Number.isFinite(Number(v.replace(",", "."))) ? d : Number(v.replace(",", ".")));
 
 async function sniffVideo(file: Blob): Promise<"video/mp4" | "video/quicktime" | null> {

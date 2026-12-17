@@ -1,11 +1,11 @@
 "use client";
 import { Trash2 } from "lucide-react";
-import { SPLIT_SIDES, overlayDuration, overlayEnd, type OverlayPatch, type SplitSide, type StudioOverlay } from "@reelsflow/domain";
+import { SPLIT_SIDES, overlayDuration, overlayEnd, type OverlayPatch, type SplitSide, type StudioOverlay, formatClock } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const SIDE_LABEL: Record<SplitSide, string> = { top: "Em cima", bottom: "Embaixo", left: "À esquerda", right: "À direita" };
-const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+const fmt = (s: number) => formatClock(s, true);
 
 /** 2ª trilha de vídeo: lista e ajustes do clipe selecionado (PiP ou tela dividida). */
 export function OverlayPanel(props: {

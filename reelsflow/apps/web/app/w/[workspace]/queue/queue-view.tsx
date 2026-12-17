@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import type { JobListItem } from "@/lib/jobs";
 import { cn } from "@/lib/utils";
 import { cancelJobsAction, retryJobsAction } from "./actions";
+import { dateTimeFormat } from "@/lib/format";
 
 type Props = {
   slug: string;
@@ -43,7 +44,7 @@ export function QueueView(p: Props) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const ask = useConfirm();
-  const fmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: p.tz });
+  const fmt = dateTimeFormat(p.tz);
   const go = (patch: Record<string, string | null>) => {
     const n = new URLSearchParams(sp.toString());
     for (const [k, v] of Object.entries(patch)) {

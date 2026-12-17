@@ -92,10 +92,10 @@ export function CampaignWizard(props: {
               <ul className="grid gap-2">
                 {props.accounts.map((a) => (
                   <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm">
-                    <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <label className="flex min-w-0 grow basis-56 flex-wrap items-center gap-x-2 gap-y-1">
                       <input type="checkbox" name="accounts" value={a.id} className="size-4 accent-[var(--primary)]" />
                       {a.display_name}
-                      {a.username && <span className="text-muted-foreground">@{a.username}</span>}
+                      {a.username && <span className="min-w-0 max-w-full truncate text-muted-foreground">@{a.username}</span>}
                       {a.provider === "zernio" && <span className="text-xs text-muted-foreground">via Zernio</span>}
                       <Badge variant={a.platform === "mock" ? "warning" : "secondary"}>{SOCIAL_PLATFORM_LABELS[a.platform]}</Badge>
                       {(a.paused || a.status !== "active") && <Badge variant="outline">{a.paused ? "Pausada" : "Requer reconexão"}</Badge>}

@@ -69,6 +69,43 @@ export function formatDuration(ms: number | null | undefined): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
+/**
+ * Nomes exibidos sem ambiguidade: arquivos com o mesmo nome (sem diferenciar maiúsculas/acentos) recebem " (1)", " (2)"…
+ * na ordem de envio (mais antigo primeiro; empate pelo id). Nomes únicos ficam como estão. Não altera o arquivo.
+ */
+export function mediaDisplayNames(items: readonly { id: string; name: string; createdAt?: string | null }[]): Map<string, string> {
+  const key = (n: string) => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  const groups = new Map<string, { id: string; name: string; createdAt?: string | null }[]>();
+  for (const it of items) groups.set(key(it.name), [...(groups.get(key(it.name)) ?? []), it]);
+  const out = new Map<string, string>();
+  for (const g of groups.values()) {
+    if (g.length === 1) {
+      out.set(g[0]!.id, g[0]!.name);
+      continue;
+    }
+    [...g]
+      .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id))
+      .forEach((it, i) => out.set(it.id, `${it.name} (${i + 1})`));
+  }
+  return out;
+}
+
+/**
+ * Relógio de reprodução (cursor, trechos, legendas): trunca, nunca arredonda para cima — 59,96 s é "0:59.9",
+ * jamais "0:60.0". `tenths` acrescenta o décimo de segundo. Para a duração de um arquivo use `formatDuration`.
+ */
+export function formatClock(seconds: number | null | undefined, tenths = false): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return tenths ? "0:00.0" : "0:00";
+  const n = Math.floor(seconds * 10 + 1e-6); // décimos inteiros: evita erro de ponto flutuante
+  const total = Math.floor(n / 10);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (x: number) => String(x).padStart(2, "0");
+  const base = h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  return tenths ? `${base}.${n % 10}` : base;
+}
+
 // ---------------------------------------------------------------------------
 // ffprobe
 // ---------------------------------------------------------------------------

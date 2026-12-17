@@ -118,7 +118,7 @@ export default async function VideoAnalyticsPage({ params }: { params: Promise<{
               <p className="text-muted-foreground">{perf.peers} vídeo(s) comparável(is); são necessários pelo menos {PERFORMANCE_RULE.minPeers}.</p>
             ) : (
               <p className="text-muted-foreground">
-                {Math.round((perf.ratio ?? 0) * 100)}% da mediana ({fmtInt(perf.median)} visualizações) de {perf.peers} vídeos da mesma conta com idade parecida.
+                {perf.ratio === null ? "—" : `${Math.round(perf.ratio * 100)}%`} da mediana ({fmtInt(perf.median)} visualizações) de {perf.peers} vídeos da mesma conta com idade parecida.
               </p>
             )}
             <p className="text-xs text-muted-foreground">{PERFORMANCE_RULE.description}</p>
