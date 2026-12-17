@@ -49,6 +49,7 @@ export function importErrorMessage(code: string | null | undefined, maxMb: numbe
     bad_redirect: "O link redireciona de forma inválida.",
     dns_failed: "Endereço não encontrado. Confira o link.",
     connection_failed: "A conexão com o servidor de origem falhou.",
+    storage_full: "Sem espaço de armazenamento: o limite deste espaço de trabalho (ou do serviço, na fase beta) foi atingido. Exclua vídeos da Biblioteca e tente de novo.",
     save_failed: "O arquivo foi baixado, mas não foi possível salvá-lo na Biblioteca.",
     interrupted: "A importação foi interrompida e não pôde ser retomada. Tente de novo.",
     source_changed: "O arquivo de origem mudou durante a importação. Tente de novo.",

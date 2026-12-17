@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { loadContentAnalytics, resolvePeriod } from "@/lib/content-analytics";
 import { STATUS_GROUPS, listJobs, type JobListItem } from "@/lib/jobs";
+import { storageCapacity } from "@/lib/limits";
 import { getProfile, requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
@@ -115,7 +116,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const weekEnd = today.add({ days: 7 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
   const tomorrowStart = today.add({ days: 1 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
 
-  const [opNow, opPrev, problems, review, planned, accounts, needsReauth, week, lastSeen, scheduledCount, realAccounts, anyMedia, anyJob, ent, content, profile] = await Promise.all([
+  const [opNow, opPrev, problems, review, planned, accounts, needsReauth, week, lastSeen, scheduledCount, realAccounts, anyMedia, anyJob, ent, content, profile, cap] = await Promise.all([
     supabase.rpc("publication_analytics", { p_workspace: ws, p_from: period.fromIso, p_to: period.toIso }),
     supabase.rpc("publication_analytics", { p_workspace: ws, p_from: prev.fromIso, p_to: prev.toIso }),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).in("status", ["failed_permanent", "needs_review", "uncertain"]),
@@ -134,6 +135,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
     supabase.rpc("workspace_entitlements", { p_workspace: ws }),
     loadContentAnalytics(ws, both),
     getProfile(user.id),
+    storageCapacity(ws),
   ]);
 
   // ——— Saudação e resumo do dia ———
@@ -215,7 +217,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const usage = e
     ? [
         { key: "pub", icon: CalendarDays, label: "Publicações no mês", used: e.quotas.publications_month?.used ?? null, limit: e.quotas.publications_month?.limit ?? null, fmt: intFmt.format },
-        { key: "storage", icon: HardDrive, label: "Armazenamento", used: e.usage.storage_bytes, limit: typeof e.limits.storage_bytes === "number" ? e.limits.storage_bytes : null, fmt: formatBytes },
+        { key: "storage", icon: HardDrive, label: "Armazenamento", used: cap?.used_bytes ?? e.usage.storage_bytes, limit: cap ? cap.limit_bytes : typeof e.limits.storage_bytes === "number" ? e.limits.storage_bytes : null, fmt: formatBytes },
         { key: "acc", icon: Users, label: "Contas conectadas", used: e.usage.accounts_total, limit: typeof e.limits.social_accounts === "number" ? e.limits.social_accounts : null, fmt: intFmt.format },
       ].filter((u) => u.used !== null)
     : [];

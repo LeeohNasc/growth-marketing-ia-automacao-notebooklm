@@ -396,6 +396,7 @@ export type Database = {
         Args: { p_workspace: string; p_files: Json };
         Returns: { media_id: string; storage_path: string; original_filename: string }[];
       };
+      storage_capacity: { Args: { p_workspace: string }; Returns: Json };
       complete_media_upload: { Args: { p_media: string }; Returns: MediaStatus };
       cancel_media_upload: { Args: { p_media: string }; Returns: undefined };
       begin_media_import: { Args: { p_workspace: string; p_source: string; p_url: string }; Returns: Database["public"]["Tables"]["media_imports"]["Row"] };

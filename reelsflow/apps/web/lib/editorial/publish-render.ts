@@ -1,4 +1,5 @@
 "use client";
+import { planLimitMessage } from "@/lib/limits-messages";
 import { createSHA256 } from "hash-wasm";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardRenderError } from "./export";
@@ -34,7 +35,7 @@ export async function uploadFinalRender(
   });
   const row = (begun as { media_id: string; storage_path: string }[] | null)?.[0];
   if (beginErr || !row) {
-    throw new CardRenderError("begin", beginErr?.message.includes("plan limit") ? "O limite do plano para mídias foi atingido." : "Não foi possível registrar o arquivo final.");
+    throw new CardRenderError("begin", planLimitMessage(beginErr?.message) ?? "Não foi possível registrar o arquivo final.");
   }
   args.onStep?.("uploading");
   const { error: upErr } = await supabase.storage.from("media").upload(row.storage_path, render.blob, { contentType: render.mime, upsert: false });

@@ -87,7 +87,7 @@ export async function runImport(
       p_workspace: job.workspaceId,
       p_files: [{ name: `${name}.${ext}`, mime, size: buf.length, sha256: sha }],
     });
-    if (bErr || !begun?.[0]) throw new ImportError(/size/.test(bErr?.message ?? "") ? "too_large" : "save_failed");
+    if (bErr || !begun?.[0]) throw new ImportError(/size/.test(bErr?.message ?? "") ? "too_large" : /plan limit: (storage_bytes|infra_storage_\w+|videos)/.test(bErr?.message ?? "") ? "storage_full" : "save_failed");
     mediaId = begun[0].media_id as string;
     const path = begun[0].storage_path as string;
     const { error: upErr } = await sb.storage.from("media").upload(path, buf, { contentType: mime, upsert: false });

@@ -136,7 +136,7 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
         p_workspace: job.workspace_id,
         p_files: [{ name: `${name}.${ext}`, mime, size: first.total, sha256: placeholder }],
       });
-      if (bErr || !begun?.[0]) throw new ImportError(/size/.test(bErr?.message ?? "") ? "too_large" : "save_failed");
+      if (bErr || !begun?.[0]) throw new ImportError(/size/.test(bErr?.message ?? "") ? "too_large" : /plan limit: (storage_bytes|infra_storage_\w+|videos)/.test(bErr?.message ?? "") ? "storage_full" : "save_failed");
       const created = await f(deps.tus.endpoint, {
         method: "POST",
         headers: {

@@ -1,4 +1,5 @@
 "use client";
+import { planLimitMessage } from "@/lib/limits-messages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256File } from "@/lib/upload/hash";
 import { SplitRenderError } from "./render";
@@ -31,7 +32,7 @@ export async function uploadToLibrary(
   });
   const row = (begun as { media_id: string; storage_path: string }[] | null)?.[0];
   if (beginErr || !row) {
-    throw new SplitRenderError("begin", beginErr?.message.includes("plan limit") ? "O limite do plano para mídias foi atingido." : "Não foi possível registrar o arquivo na Biblioteca.");
+    throw new SplitRenderError("begin", planLimitMessage(beginErr?.message) ?? "Não foi possível registrar o arquivo na Biblioteca.");
   }
   args.onStep?.("uploading");
   // Com Blob/File o supabase-js envia o tipo do PRÓPRIO arquivo e ignora contentType. O navegador pode rotular

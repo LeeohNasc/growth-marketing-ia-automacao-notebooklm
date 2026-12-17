@@ -4,7 +4,8 @@ import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { can } from "@reelsflow/domain";
-import { maxUploadBytes } from "@/lib/limits";
+import { maxUploadBytes, storageCapacity } from "@/lib/limits";
+import { formatBytes } from "@reelsflow/domain";
 import { listCollections, listMedia } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { Uploader } from "../upload/uploader";
@@ -23,11 +24,15 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
   // Sem filtro de coleção (o caso do clique no menu), coleções e vídeos são buscados em paralelo.
   // Com filtro, a coleção é validada primeiro, como antes (coleção inexistente = sem filtro).
   const canUpload = can(role, "editContent");
-  const [collections, unfiltered, maxBytes] = await Promise.all([
+  const [collections, unfiltered, maxBytes, cap] = await Promise.all([
     listCollections(workspace.id),
     sp.collection ? Promise.resolve(null) : listMedia(workspace.id, query),
     canUpload ? maxUploadBytes(workspace.id) : Promise.resolve(0),
+    canUpload ? storageCapacity(workspace.id) : Promise.resolve(null),
   ]);
+  // Limite real informado pelo banco (plano e teto da fase beta, o menor dos dois)
+  const capFull = !!cap && (cap.service_full || cap.used_bytes >= cap.limit_bytes);
+  const capNear = !!cap && !capFull && cap.used_bytes >= cap.limit_bytes * 0.8;
   const collection = collections.find((c) => c.id === sp.collection)?.id;
   const result = unfiltered ?? (await listMedia(workspace.id, { ...query, collection }));
 
@@ -79,6 +84,23 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
                   <span className="block text-xs text-muted-foreground">MP4, MOV e JPEG · vários de uma vez · ou cole um link do Drive, Dropbox ou URL · duplicados são avisados</span>
                 </span>
               </summary>
+              {cap ? (
+                <p
+                  data-testid="storage-capacity"
+                  role={capFull ? "alert" : undefined}
+                  className={`border-t px-4 py-2 text-xs ${capFull ? "text-destructive" : capNear ? "text-warning" : "text-muted-foreground"}`}
+                >
+                  Armazenamento: {formatBytes(cap.used_bytes)} de {formatBytes(cap.limit_bytes)} usados
+                  {cap.plan_limit_bytes && cap.plan_limit_bytes > cap.limit_bytes ? " (limite da fase beta)" : ""} · até {formatBytes(cap.max_file_bytes)} por arquivo
+                  {cap.service_full
+                    ? " · o armazenamento do serviço está cheio; novos envios ficam bloqueados até liberar espaço."
+                    : capFull
+                      ? " · limite atingido: exclua vídeos para enviar novos."
+                      : capNear
+                        ? " · perto do limite."
+                        : ""}
+                </p>
+              ) : null}
               <div className="border-t p-4">
                 <Uploader workspaceId={workspace.id} slug={slug} maxBytes={maxBytes} embedded />
               </div>
