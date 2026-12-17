@@ -1,5 +1,5 @@
 "use client";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { Check, Film, ImageIcon, Music, Search } from "lucide-react";
 import { formatBytes, formatDuration, mediaDisplayNames } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ export type PickerItem = {
   note?: string | null;
 };
 
+const noopSubscribe = () => () => {};
 const KIND_LABEL = { video: "Vídeos", image: "Imagens", audio: "Áudios" } as const;
 const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -66,6 +67,8 @@ export function MediaPicker({
   const kinds = useMemo(() => [...new Set(items.map((i) => i.kind))], [items]);
   const [kind, setKind] = useState<"all" | PickerItem["kind"]>("all");
   const [limit, setLimit] = useState(pageSize ?? Infinity);
+  // A data depende do fuso do navegador: só é formatada depois de montar (evita divergência com o HTML do servidor).
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const names = useMemo(() => mediaDisplayNames(items), [items]);
   const shown = useMemo(() => {
     const t = norm(q.trim());
@@ -124,7 +127,7 @@ export function MediaPicker({
             const meta = [
               it.kind === "image" ? "Imagem" : it.durationMs ? formatDuration(it.durationMs) : it.kind === "audio" ? "Áudio" : null,
               it.sizeBytes ? formatBytes(it.sizeBytes) : null,
-              it.createdAt ? formatDate(it.createdAt) : null,
+              mounted && it.createdAt ? formatDate(it.createdAt) : null,
             ].filter(Boolean);
             const KindIcon = it.kind === "image" ? ImageIcon : it.kind === "audio" ? Music : Film;
             return (

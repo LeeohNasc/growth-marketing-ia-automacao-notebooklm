@@ -302,7 +302,7 @@ export function LibraryView(props: Props) {
                     <td className="px-3 py-2 text-tech">{formatDuration(item.duration_ms)}</td>
                     <td className="px-3 py-2 text-tech">{item.width ? `${item.width}×${item.height}` : "—"}</td>
                     <td className="px-3 py-2 text-tech">{formatBytes(item.size_bytes)}</td>
-                    <td className="px-3 py-2">{formatDate(item.created_at)}</td>
+                    <td className="px-3 py-2" suppressHydrationWarning>{formatDate(item.created_at)}</td>
                     <td className="px-3 py-2">
                       <CompatDots compat={item.compatibility as Compatibility | null} />
                     </td>
