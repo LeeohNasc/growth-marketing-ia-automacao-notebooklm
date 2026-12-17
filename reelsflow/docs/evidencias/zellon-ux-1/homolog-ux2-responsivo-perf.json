@@ -1,0 +1,140 @@
+{
+ "res": [
+  {
+   "name": "Campanhas: contagem visível",
+   "pass": true,
+   "info": "Nenhuma campanha encontrada com esses filtros. (arquivadas e concluídas ficam nos filtros de situação)"
+  },
+  {
+   "name": "Campanhas: busca sem resultado mostra mensagem",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "Campanhas: filtro tipo=rápida só traz publicações rápidas",
+   "pass": true,
+   "info": "3 linhas"
+  },
+  {
+   "name": "Campanhas: busca com % e _ não quebra a página",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "320px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "375px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "375px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "768px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "768px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "1024px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1024px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "1366px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1366px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "1440px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1440px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "1920px: sem rolagem horizontal em 8 telas",
+   "pass": true,
+   "info": ""
+  },
+  {
+   "name": "1920px: assistente não cobre os botões do Composer",
+   "pass": true,
+   "info": "ok"
+  },
+  {
+   "name": "Perf overview: LCP ≤ 2500 ms e CLS ≤ 0,1",
+   "pass": true,
+   "info": "LCP 1128 ms · CLS 0 · evento 0 ms"
+  },
+  {
+   "name": "Perf library: LCP ≤ 2500 ms e CLS ≤ 0,1",
+   "pass": true,
+   "info": "LCP 1432 ms · CLS 0 · evento 0 ms"
+  },
+  {
+   "name": "Perf calendar: LCP ≤ 2500 ms e CLS ≤ 0,1",
+   "pass": true,
+   "info": "LCP 524 ms · CLS 0 · evento 0 ms"
+  },
+  {
+   "name": "Perf campaigns: LCP ≤ 2500 ms e CLS ≤ 0,1",
+   "pass": true,
+   "info": "LCP 628 ms · CLS 0 · evento 0 ms"
+  }
+ ],
+ "perf": [
+  {
+   "page": "overview",
+   "lcp": 1128,
+   "cls": 0,
+   "inp_ms_click": 0
+  },
+  {
+   "page": "library",
+   "lcp": 1432,
+   "cls": 0,
+   "inp_ms_click": 0
+  },
+  {
+   "page": "calendar",
+   "lcp": 524,
+   "cls": 0,
+   "inp_ms_click": 0
+  },
+  {
+   "page": "campaigns",
+   "lcp": 628,
+   "cls": 0,
+   "inp_ms_click": 0
+  }
+ ]
+}
