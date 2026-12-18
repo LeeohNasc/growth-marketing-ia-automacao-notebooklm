@@ -66,8 +66,8 @@ import {
   isNeutralColor,
   setClipColor,
   clipDuration,
+  clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, updateAdvanced, setClipKeyframe, type ClipTransform,
   clipStarts,
-  coverCrop,
   duplicateClip,
   locate,
   makeClip,
@@ -84,7 +84,7 @@ import {
   addOverlay,
   overlayGainAt,
   frameLayout,
-  overlayAt,
+  overlayAt, activeOverlays, overlaySourceKey,
   removeOverlay,
   updateOverlay,
   totalDuration,
@@ -114,7 +114,7 @@ import {
   moveTextLayer,
   removeText,
   updateText,
-  setWatermark,
+  setWatermark, watermarkRect, silentRanges, removeSourceRange,
   formatClock,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
@@ -141,6 +141,9 @@ import { CaptionsPanel, type CaptionSaveState, type TranscribeState } from "./ca
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { transcribeMedia } from "@/lib/studio/transcribe-client";
 import { Timeline } from "./timeline";
+import { Narration } from "./narration";
+import { EditingPresets } from "./editing-presets";
+import { paintTransformed, paintTransition } from "@/lib/studio/transform-draw";
 import { useTimelineThumbnails } from "@/lib/studio/use-timeline-thumbnails";
 import type { WaveformResult } from "@/lib/studio/timeline-waveform";
 import { useTimelineWaveforms } from "@/lib/studio/use-timeline-waveforms";
@@ -645,15 +648,16 @@ export function StudioEditor(props: Props) {
   }
 
   /** Coloca o vídeo na 2ª trilha a partir do cursor (no primeiro espaço livre), como PiP. */
-  async function overlayFromLibrary(mediaId: string) {
+  async function overlayFromLibrary(mediaId: string, track?: 3) {
     const info = await ensureSource(mediaId);
     if (!info) return;
     const id = newId();
-    const next = addOverlay(cfgRef.current, { id, mediaId, sourceDurationS: info.durationS, atS: tRef.current });
+    const next = addOverlay(cfgRef.current, { id, mediaId, sourceDurationS: info.durationS, atS: tRef.current, track });
     if (!next) {
-      setLoadError((x) => ({ ...x, [mediaId]: "Sem espaço livre na 2ª trilha a partir do cursor. Mova o cursor ou encurte outra sobreposição." }));
+      setUploadMsg("Sem espaço livre nessa trilha. Mova o cursor ou encurte outra sobreposição.");
       return;
     }
+    setUploadMsg(null);
     apply(() => next);
     setSelected(null);
     setSelectedText(null);
@@ -709,9 +713,9 @@ export function StudioEditor(props: Props) {
       setLibrary((l) => [{ id: mediaId, name, durationS: info.durationS, size: null, hasAudio: true, status: "uploaded", kind: "audio" }, ...l]);
       setSources((s) => ({ ...s, [mediaId]: { blob: file, url: URL.createObjectURL(file), info } }));
       apply((c) => ({ ...c, music: makeMusic(mediaId, name, info.durationS) }));
-      setAudioMsg(null);
+      setAudioMsg(null); return true;
     } catch (e) {
-      setAudioMsg(e instanceof SplitRenderError ? e.message : "Falha ao enviar o áudio.");
+      setAudioMsg(e instanceof SplitRenderError ? e.message : "Falha ao enviar o áudio."); return false;
     }
   }
 
@@ -769,32 +773,28 @@ export function StudioEditor(props: Props) {
     }
     const frame = lastFrame.current[id];
     // 2ª trilha ativa neste instante: quadro do elemento próprio + geometria (a mesma do arquivo final)
-    const ovNow = overlayAt(conf, tRef.current);
-    let ovFrame: HTMLCanvasElement | null = null;
-    if (ovNow) {
-      const key = `ov:${ovNow.overlay.mediaId}`;
-      const ve = ovEls.current[ovNow.overlay.mediaId];
+    const layers = activeOverlays(conf,tRef.current).map(on=>{
+      const key = `ov:${overlaySourceKey(on.overlay)}`;
+      const ve = ovEls.current[overlaySourceKey(on.overlay)];
       if (ve && ve.readyState >= 2 && !ve.seeking && ve.videoWidth) {
-        let cache = lastFrame.current[key];
-        if (!cache || cache.width !== ve.videoWidth || cache.height !== ve.videoHeight) {
-          cache = document.createElement("canvas");
-          cache.width = ve.videoWidth;
-          cache.height = ve.videoHeight;
-          lastFrame.current[key] = cache;
+        let cache=lastFrame.current[key];
+        if(!cache || cache.width!==ve.videoWidth || cache.height!==ve.videoHeight) {
+          cache=document.createElement("canvas");cache.width=ve.videoWidth;cache.height=ve.videoHeight;lastFrame.current[key]=cache;
         }
-        cache.getContext("2d")!.drawImage(ve, 0, 0);
+        cache.getContext("2d")!.drawImage(ve,0,0);
       }
-      ovFrame = lastFrame.current[key] ?? null;
-    }
-    const lay = frameLayout(ovNow?.overlay ?? null, OUT.width, OUT.height, ovFrame ? ovFrame.width / ovFrame.height : 16 / 9);
+      const frame=lastFrame.current[key]??null;
+      return {on,frame,layout:frameLayout(on.overlay,OUT.width,OUT.height,frame?frame.width/frame.height:16/9)};
+    });
+    const lay = layers.find(x=>x.on.overlay.track!==3)?.layout ?? frameLayout(null,OUT.width,OUT.height,1);
     const M = lay.main;
     if (frame) {
-      const crop = coverCrop({ width: frame.width, height: frame.height }, { w: M.w, h: M.h }, loc.clip);
+      const tf = transformAt(loc.clip, loc.sourceS);
       const key = colorKey(loc.clip.color);
       if (!lutCache.current.has(key)) lutCache.current.set(key, buildColorLut(loc.clip.color));
       const lut = lutCache.current.get(key)!;
       if (!lut) {
-        ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, M.x, M.y, M.w, M.h);
+        paintTransformed(ctx, frame, M, tf, (crop, d) => ctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
       } else {
         // Mesma tabela do arquivo final, aplicada nos pixels. Reproduzindo: quadro de até 540 px de largura
         // (mantém a fluidez); pausado: no tamanho do buffer.
@@ -810,7 +810,7 @@ export function StudioEditor(props: Props) {
         const sk = ww / OUT.width;
         wctx.fillStyle = "#000";
         wctx.fillRect(0, 0, ww, wh);
-        wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, M.x * sk, M.y * sk, M.w * sk, M.h * sk);
+        paintTransformed(wctx, frame, { x: M.x * sk, y: M.y * sk, w: M.w * sk, h: M.h * sk }, tf, (crop, d) => wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
         const img = wctx.getImageData(0, 0, ww, wh);
         applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww);
         wctx.putImageData(img, 0, 0);
@@ -835,22 +835,13 @@ export function StudioEditor(props: Props) {
       ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", OUT.width / 2, OUT.height / 2);
     }
     // 2ª trilha: depois da cor do clipe principal, antes da marca d'água, dos textos e da legenda (como no arquivo)
-    if (ovNow && lay.overlay) {
-      const R = lay.overlay;
-      if (ovFrame) {
-        const oc = coverCrop({ width: ovFrame.width, height: ovFrame.height }, { w: R.w, h: R.h }, ovNow.overlay);
-        ctx.drawImage(ovFrame, oc.x, oc.y, oc.w, oc.h, R.x, R.y, R.w, R.h);
-      } else {
-        ctx.fillStyle = "#1f1f29";
-        ctx.fillRect(R.x, R.y, R.w, R.h);
-      }
-      if (ovNow.overlay.id === selectedOverlayRef.current && !playingRef.current) {
-        ctx.save();
-        ctx.setLineDash([12, 8]);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "rgba(167,139,250,0.95)";
-        ctx.strokeRect(R.x + 2, R.y + 2, R.w - 4, R.h - 4);
-        ctx.restore();
+    paintTransition(ctx, transitionAt(conf.clips, loc.index, loc.localS, clipDuration), OUT.width, OUT.height);
+    for (const {on,frame,layout} of layers) {
+      const R=layout.overlay; if(!R)continue;
+      if(frame) paintTransformed(ctx,frame,R,{...on.overlay,rotation:on.overlay.rotation??0,opacity:on.overlay.opacity??1},(crop,d)=>ctx.drawImage(frame,crop.x,crop.y,crop.w,crop.h,d.x,d.y,d.w,d.h));
+      else {ctx.fillStyle="#1f1f29";ctx.fillRect(R.x,R.y,R.w,R.h);}
+      if(on.overlay.id===selectedOverlayRef.current&&!playingRef.current){
+        ctx.save();ctx.setLineDash([12,8]);ctx.lineWidth=4;ctx.strokeStyle="rgba(167,139,250,0.95)";ctx.strokeRect(R.x+2,R.y+2,R.w-4,R.h-4);ctx.restore();
       }
     }
   }, [loading, loadError]);
@@ -865,7 +856,7 @@ export function StudioEditor(props: Props) {
     const W = outRef.current.width;
     const H = outRef.current.height;
     // mesma ordem do arquivo final: marca d'água → textos → legenda
-    drawWatermark(ctx, wm, wmImgRef.current, W, H);
+    drawWatermark(ctx, wm, wmImgRef.current, W, H, tRef.current);
     if (texts?.length) drawTexts(ctx, texts, tRef.current, W, H);
     // legendas (M5): por cima dos textos, como no arquivo final
     if (cap.cues.length) drawCaptions(ctx, cap.cues, cap.style, tRef.current, W, H);
@@ -911,9 +902,10 @@ export function StudioEditor(props: Props) {
       const m = musicEl.current;
       const ms = musicSourceTime(conf, tt);
       if (m && ms !== null) m.currentTime = ms;
-      const on = overlayAt(conf, tt);
-      const ve = on ? ovEls.current[on.overlay.mediaId] : null;
-      if (on && ve && Math.abs(ve.currentTime - on.sourceS) > 0.01) ve.currentTime = on.sourceS;
+      for(const on of activeOverlays(conf,tt)){
+        const ve=ovEls.current[overlaySourceKey(on.overlay)];
+        if(ve&&Math.abs(ve.currentTime-on.sourceS)>.01)ve.currentTime=on.sourceS;
+      }
       draw();
     },
     [draw],
@@ -980,7 +972,7 @@ export function StudioEditor(props: Props) {
     const t0 = performance.now() - tRef.current * 1000;
     let raf = 0;
     let active: string | null = null;
-    let ovActive: string | null = null;
+    let ovActive = new Set<string>();
     const stopAll = () => {
       Object.values(videoEls.current).forEach((v) => v?.pause());
       Object.values(ovEls.current).forEach((v) => v?.pause());
@@ -1013,8 +1005,15 @@ export function StudioEditor(props: Props) {
             v.muted = cg === 0;
             v.volume = Math.min(1, cg * mixMaster(conf.audio));
           }
-          if (Math.abs(v.currentTime - loc.sourceS) > 0.3) v.currentTime = loc.sourceS;
-          if (v.paused) void v.play().catch(() => undefined);
+          if (freezeLength(loc.clip)) {
+            v.pause();
+            if (Math.abs(v.currentTime - loc.sourceS) > .025) v.currentTime = loc.sourceS;
+          } else {
+            v.preservesPitch = false; // mesmo efeito de pitch da exportação
+            v.playbackRate = clipSpeed(loc.clip);
+            if (Math.abs(v.currentTime - loc.sourceS) > .12) v.currentTime = loc.sourceS;
+            if (v.paused) void v.play().catch(() => undefined);
+          }
         }
       }
       const m = musicEl.current;
@@ -1030,23 +1029,18 @@ export function StudioEditor(props: Props) {
         }
       }
       // 2ª trilha: elemento próprio, ressincronizado como o principal; ganho = volume × rampa (mesma função do arquivo)
-      const on = overlayAt(conf, tt);
-      const oid = on && tt < end ? on.overlay.mediaId : null;
-      if (ovActive && ovActive !== oid) ovEls.current[ovActive]?.pause();
-      ovActive = oid;
-      if (on && oid) {
-        const ve = ovEls.current[oid];
-        if (ve) {
-          const og = overlayGainAt(on.overlay, on.localS);
-          const g = gainFor(ve);
-          if (g) g.gain.value = og;
-          else {
-            ve.muted = og === 0;
-            ve.volume = Math.min(1, og * mixMaster(conf.audio));
-          }
-          if (Math.abs(ve.currentTime - on.sourceS) > 0.3) ve.currentTime = on.sourceS;
-          if (ve.paused) void ve.play().catch(() => undefined);
-        }
+      const activeLayers = tt < end ? activeOverlays(conf,tt) : [];
+      const keys = new Set(activeLayers.map(on=>overlaySourceKey(on.overlay)));
+      for(const id of ovActive) if(!keys.has(id))ovEls.current[id]?.pause();
+      ovActive=keys;
+      for(const on of activeLayers){
+        const ve=ovEls.current[overlaySourceKey(on.overlay)];
+        if(!ve)continue;
+        const og=overlayGainAt(on.overlay,on.localS),g=gainFor(ve);
+        if(g)g.gain.value=og;
+        else {ve.muted=og===0;ve.volume=Math.min(1,og*mixMaster(conf.audio));}
+        if(Math.abs(ve.currentTime-on.sourceS)>.3)ve.currentTime=on.sourceS;
+        if(ve.paused)void ve.play().catch(()=>undefined);
       }
       // volume geral: depois da soma de clipes e música, como no arquivo final
       if (masterGain.current) masterGain.current.gain.value = mixMaster(conf.audio);
@@ -1207,7 +1201,7 @@ export function StudioEditor(props: Props) {
     const c = canvasRef.current;
     const ctx = c?.getContext("2d");
     const texts = cfgRef.current.texts;
-    if (!c || !ctx || !texts?.length) return;
+    if (!c || !ctx || e.button !== 0) return;
     const r = c.getBoundingClientRect();
     const W = outRef.current.width;
     const H = outRef.current.height;
@@ -1215,14 +1209,55 @@ export function StudioEditor(props: Props) {
     const py = ((e.clientY - r.top) / r.height) * H;
     const hit = textAtPoint(ctx, texts, tRef.current, px, py, W, H);
     if (!hit) {
-      if (selectedTextRef.current) setSelectedText(null);
+      const conf = cfgRef.current, loc = locate(conf, tRef.current);
+      const wm = conf.watermark, img = wmImgRef.current;
+      const wr = wm?.free && img && tRef.current >= (wm.startS ?? 0) && tRef.current < (wm.endS ?? Infinity) ? watermarkRect(wm,img,W,H) : null;
+      if (wr && wm && px >= wr.x && px <= wr.x + wr.w && py >= wr.y && py <= wr.y + wr.h) {
+        setTool("text"); if (!libOpen) toggleLib(true);
+        if (!edit || playing) return;
+        const x = e.clientX, y = e.clientY;
+        c.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => apply(cf => setWatermark(cf, { x: (wm.x ?? .5) + (ev.clientX-x)/r.width, y: (wm.y ?? .5) + (ev.clientY-y)/r.height }), "drag-image");
+        const up = () => { c.removeEventListener("pointermove", move); c.removeEventListener("lostpointercapture", up); };
+        c.addEventListener("pointermove", move); c.addEventListener("lostpointercapture", up);
+        return;
+      }
+      if (!loc) return;
+      const ov = activeOverlays(conf,tRef.current).reverse().find(on=>{
+        const ve=ovEls.current[overlaySourceKey(on.overlay)];
+        const box=frameLayout(on.overlay,W,H,ve?.videoWidth&&ve.videoHeight?ve.videoWidth/ve.videoHeight:16/9).overlay;
+        return box&&px>=box.x&&px<=box.x+box.w&&py>=box.y&&py<=box.y+box.h;
+      });
+      const over = Boolean(ov);
+      setSelectedText(null);
+      if (over && ov) {
+        setSelected(null); setSelectedOverlay(ov.overlay.id); setTool("media"); if (!libOpen) toggleLib(true);
+      } else {
+        setSelected(loc.clip.id); setSelectedOverlay(null); if (!focus) setPropsOpen(true);
+      }
+      if (!edit || playing) return;
+      const transform = transformAt(loc.clip, loc.sourceS);
+      c.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dx = (ev.clientX - e.clientX) / r.width, dy = (ev.clientY - e.clientY) / r.height;
+        if (over && ov) {
+          const o = ov.overlay;
+          apply(cf => updateOverlay(cf, o.id, o.layout === "pip" ? { x: o.x + dx, y: o.y + dy } : { offsetX: o.offsetX - dx * 2, offsetY: o.offsetY - dy * 2 }), `drag-overlay-${o.id}`);
+        } else {
+          const patch = { offsetX: transform.offsetX - dx * 2, offsetY: transform.offsetY - dy * 2 };
+          apply(cf => loc.clip.keyframes?.length ? setClipKeyframe(cf, loc.clip.id, { ...transform, ...patch, sourceS: loc.sourceS }) : updateClip(cf, loc.clip.id, patch), `drag-clip-${loc.clip.id}`);
+        }
+      };
+      const up = () => { c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", up); c.removeEventListener("pointercancel", up); c.removeEventListener("lostpointercapture", up); };
+      c.addEventListener("pointermove", move); c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up); c.addEventListener("lostpointercapture", up);
       return;
     }
     selectText(hit);
     setTool("text");
     if (!libOpen) toggleLib(true);
     if (!edit) return;
-    const x0 = texts.find((x) => x.id === hit)!;
+    const x0 = texts!.find((x) => x.id === hit)!;
     const start = { px, py, x: x0.x, y: x0.y };
     c.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
@@ -1489,6 +1524,16 @@ export function StudioEditor(props: Props) {
       {label}
     </button>
   );
+  const selectedSourceS = sel ? sourceAt(sel, Math.max(0, t - starts[selIndex]!)) : 0;
+  const selectedTransform = sel ? transformAt(sel, selectedSourceS) : null;
+  const changeTransform = (patch: Partial<ClipTransform>, group: string) => {
+    if (!sel || !selectedTransform) return;
+    apply(c => {
+      if (sel.keyframes?.length) return setClipKeyframe(c, sel.id, { ...selectedTransform, ...patch, sourceS: selectedSourceS });
+      const { rotation, opacity, ...rest } = patch;
+      return updateAdvanced(updateClip(c, sel.id, rest), sel.id, { ...(rotation !== undefined ? { rotation } : {}), ...(opacity !== undefined ? { opacity } : {}) });
+    }, group);
+  };
   const slider = (label: string, value: number, min: number, max: number, step: number, show: string, onChange: (v: number) => void, disabled = !edit) => (
     <label className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
       <span className="text-muted-foreground">{label}</span>
@@ -1706,6 +1751,7 @@ export function StudioEditor(props: Props) {
                             <PictureInPicture2 /> Sobrepor
                           </Button>
                         )}
+                        {m.kind !== "audio" && Boolean(cfg.overlays?.length) && <Button type="button" size="sm" variant="ghost" className="h-8 px-1" disabled={!edit||Boolean(loading[m.id])} aria-label={`Sobrepor ${m.name} na 3ª trilha`} title="Adicionar na 3ª trilha (PiP)" onClick={()=>void overlayFromLibrary(m.id,3)}>+3</Button>}
                       </div>
                     </li>
                   ))}
@@ -1755,6 +1801,7 @@ export function StudioEditor(props: Props) {
                   />
                 </label>
               </div>
+              <Narration disabled={!edit || busy || playing} hasMusic={Boolean(music)} onUse={uploadAudio} />
               {audioMsg && <p className="text-xs text-muted-foreground" aria-live="polite">{audioMsg}</p>}
               <NativeSelect aria-label="Música de fundo" value={music?.mediaId ?? ""} disabled={!edit} onChange={(e) => void chooseMusic(e.target.value || null)}>
                 <option value="">Sem música</option>
@@ -1862,7 +1909,7 @@ export function StudioEditor(props: Props) {
               onKeyDown={onCanvasKeyDown}
               // Com a ferramenta Texto, o toque na prévia arrasta o texto (sem isto o navegador assume o gesto como
               // rolagem e cancela o arraste no celular); nas outras ferramentas a prévia continua rolando a página.
-              className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "h-full", tool === "text" && (cfg.texts?.length ?? 0) > 0 && "touch-none")}
+              className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "h-full", edit && Boolean(cfg.clips.length || cfg.texts?.length || cfg.watermark) && "touch-none")}
               style={view.w ? { width: view.w, height: view.h } : { aspectRatio: `${out.width} / ${out.height}` }}
             />
             {total === 0 && !focus && (
@@ -1911,13 +1958,13 @@ export function StudioEditor(props: Props) {
               tabIndex={-1}
             />
           ))}
-          {[...new Set((cfg.overlays ?? []).map((o) => o.mediaId))]
-            .filter((id) => sources[id])
-            .map((id) => (
+          {[...new Map((cfg.overlays ?? []).map(o=>[overlaySourceKey(o),o.mediaId])).entries()]
+            .filter(([,id]) => sources[id])
+            .map(([key,id]) => (
               <video
-                key={`ov-${id}`}
+                key={`ov-${key}`}
                 ref={(el) => {
-                  ovEls.current[id] = el;
+                  ovEls.current[key] = el;
                 }}
                 src={sources[id]!.url}
                 playsInline
@@ -2015,14 +2062,60 @@ export function StudioEditor(props: Props) {
                   {names[sel.mediaId] ?? "Vídeo"} · na linha do tempo de {fmtP(starts[selIndex]!)} a {fmtP(starts[selIndex]! + clipDuration(sel))}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  <SecondsField label="Início no original (s)" value={sel.inS} disabled={!edit} onCommit={(v) => apply((c) => trimClip(c, sel.id, { inS: v }), `in-${sel.id}`)} />
-                  <SecondsField label="Fim no original (s)" value={sel.outS} disabled={!edit} onCommit={(v) => apply((c) => trimClip(c, sel.id, { outS: v }), `out-${sel.id}`)} />
+                  <SecondsField label="Início no original (s)" value={sel.inS} disabled={!edit || Boolean(freezeLength(sel))} onCommit={(v) => apply((c) => trimClip(c, sel.id, { inS: v }), `in-${sel.id}`)} />
+                  <SecondsField label="Fim no original (s)" value={sel.outS} disabled={!edit || Boolean(freezeLength(sel))} onCommit={(v) => apply((c) => trimClip(c, sel.id, { outS: v }), `out-${sel.id}`)} />
                 </div>
-                {slider("Zoom", sel.zoom, 1, 3, 0.05, `${Math.round(sel.zoom * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { zoom: v }), `z-${sel.id}`))}
-                {slider("Horizontal", sel.offsetX, -1, 1, 0.02, sel.offsetX === 0 ? "centro" : sel.offsetX < 0 ? "esquerda" : "direita", (v) => apply((c) => updateClip(c, sel.id, { offsetX: v }), `x-${sel.id}`))}
-                {slider("Vertical", sel.offsetY, -1, 1, 0.02, sel.offsetY === 0 ? "centro" : sel.offsetY < 0 ? "acima" : "abaixo", (v) => apply((c) => updateClip(c, sel.id, { offsetY: v }), `y-${sel.id}`))}
+                {slider("Zoom", selectedTransform!.zoom, 1, 3, .05, `${Math.round(selectedTransform!.zoom * 100)}%`, v => changeTransform({ zoom: v }, `z-${sel.id}`))}
+                {slider("Horizontal", selectedTransform!.offsetX, -1, 1, .02, selectedTransform!.offsetX.toFixed(2), v => changeTransform({ offsetX: v }, `x-${sel.id}`))}
+                {slider("Vertical", selectedTransform!.offsetY, -1, 1, .02, selectedTransform!.offsetY.toFixed(2), v => changeTransform({ offsetY: v }, `y-${sel.id}`))}
+                {slider("Rotação", selectedTransform!.rotation, -180, 180, 1, `${Math.round(selectedTransform!.rotation)}°`, v => changeTransform({ rotation: v }, `rot-${sel.id}`))}
+                {slider("Opacidade", selectedTransform!.opacity, 0, 1, .01, `${Math.round(selectedTransform!.opacity * 100)}%`, v => changeTransform({ opacity: v }, `opacity-${sel.id}`))}
+                <details className="rounded-md border p-2">
+                  <summary className="cursor-pointer text-sm font-medium">Velocidade e transição</summary>
+                  <div className="mt-2 grid gap-2">
+                    {freezeLength(sel) ? <SecondsField label="Duração do quadro congelado (s)" value={freezeLength(sel)} disabled={!edit} onCommit={v => apply(c => updateAdvanced(c, sel.id, { freezeS: v }))} /> :
+                    <label className="grid gap-1 text-sm">Velocidade
+                      <NativeSelect aria-label="Velocidade do clipe" value={String(clipSpeed(sel))} onChange={e => apply(c => updateAdvanced(c, sel.id, { speed: Number(e.target.value) }))}>
+                        {[.25,.5,.75,1,1.25,1.5,2,3,4].map(v => <option key={v} value={v}>{v.toLocaleString("pt-BR")}×</option>)}
+                      </NativeSelect>
+                      <span className="text-[11px] text-muted-foreground">Altera a duração e o tom do áudio. Legendas acompanham a velocidade.</span>
+                    </label>}
+                    <Button size="sm" type="button" variant="outline" disabled={Boolean(freezeLength(sel)) || !edit || t < starts[selIndex]! || t >= starts[selIndex]! + clipDuration(sel)} onClick={() => { const id = newId(); apply(c => freezeAt(c, tRef.current, newId(), id)); if (histRef.current.present.clips.some(c => c.id === id)) setSelected(id); }}>Congelar quadro por 2 s</Button>
+                    {selIndex < cfg.clips.length - 1 && <><label className="grid gap-1 text-sm">Transição para o próximo clipe
+                      <NativeSelect aria-label="Transição para o próximo clipe" value={sel.transition?.kind ?? "none"} onChange={e => apply(c => updateAdvanced(c, sel.id, { transition: e.target.value === "none" ? undefined : { kind: e.target.value as "black" | "white", seconds: sel.transition?.seconds ?? .6 } }))}>
+                        <option value="none">Corte direto</option><option value="black">Passagem por preto</option><option value="white">Passagem por branco</option>
+                      </NativeSelect>
+                    </label>{sel.transition && <SecondsField label="Duração da transição (s)" value={sel.transition.seconds} disabled={!edit} onCommit={v => apply(c => updateAdvanced(c, sel.id, { transition: { ...sel.transition!, seconds: v } }))} />}</>}
+                  </div>
+                </details>
+                <EditingPresets scope={props.workspaceId} clip={sel} format={cfg.format ?? "9:16"} disabled={!edit} onApply={apply} />
+                <details className="rounded-md border p-2">
+                  <summary className="cursor-pointer text-sm font-medium">Silêncios e pausas</summary>
+                  <div className="mt-2 grid gap-2 text-xs">
+                    <p className="text-muted-foreground">Trechos com pico abaixo de 2% por pelo menos 0,5 s. Confira antes de remover; a operação pode ser desfeita.</p>
+                    {!showWaveforms && <Button size="sm" type="button" variant="outline" onClick={() => setShowWaveforms(true)}>Analisar áudio local</Button>}
+                    {(() => {
+                      const wave = waveforms[sel.mediaId];
+                      if (freezeLength(sel)) return <p>Quadro congelado não tem áudio.</p>;
+                      if (wave?.status !== "ready") return <p>{wave ? "Análise de áudio indisponível." : "Aguardando análise."}</p>;
+                      const ranges = silentRanges(wave.envelope, sel.inS, sel.outS);
+                      return ranges.length ? ranges.slice(0, 40).map(range => <div key={range.from} className="flex flex-wrap gap-1 items-center">
+                        <Button type="button" size="sm" variant="ghost" onClick={() => seek(starts[selIndex]! + (range.from - sel.inS)/clipSpeed(sel))}>{fmtP(range.from)} – {fmtP(range.to)}</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={!edit} onClick={() => apply(c => removeSourceRange(c, sel.id, range.from, range.to, newId()))}>Remover</Button>
+                      </div>) : <p>Nenhuma pausa candidata nesse clipe.</p>;
+                    })()}
+                  </div>
+                </details>
+                <details className="rounded-md border p-2">
+                  <summary className="cursor-pointer text-sm font-medium">Quadros-chave ({sel.keyframes?.length ?? 0})</summary>
+                  <div className="mt-2 grid gap-2">
+                    <p className="text-xs text-muted-foreground">Posicione o cursor, adicione um quadro-chave e ajuste posição, zoom, rotação ou opacidade. A interpolação é automática.</p>
+                    <Button size="sm" variant="outline" type="button" disabled={!edit || t < starts[selIndex]! || t >= starts[selIndex]! + clipDuration(sel)} onClick={() => apply(c => setClipKeyframe(c, sel.id, { ...selectedTransform!, sourceS: selectedSourceS }))}>Adicionar quadro-chave</Button>
+                    {(sel.keyframes ?? []).map(k => <div key={k.sourceS} className="flex items-center gap-1"><Button size="sm" type="button" variant="ghost" onClick={() => seek(starts[selIndex]! + (k.sourceS - sel.inS) / clipSpeed(sel))}>{fmtP(k.sourceS)} da origem</Button><Button size="icon" type="button" variant="ghost" aria-label={`Excluir quadro-chave ${k.sourceS}`} onClick={() => apply(c => updateAdvanced(c, sel.id, {keyframes: sel.keyframes?.filter(x => x.sourceS !== k.sourceS)}))}><Trash2 /></Button></div>)}
+                  </div>
+                </details>
                 <div className="flex flex-wrap gap-1.5">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => apply((c) => updateClip(c, sel.id, { zoom: 1, offsetX: 0, offsetY: 0 }))}>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => changeTransform({ zoom: 1, offsetX: 0, offsetY: 0, rotation: 0, opacity: 1 }, "center")}>
                     <RotateCcw /> Centralizar
                   </Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => apply((c) => moveClip(c, sel.id, selIndex - 1))} disabled={selIndex <= 0} aria-label="Mover clipe para a esquerda">

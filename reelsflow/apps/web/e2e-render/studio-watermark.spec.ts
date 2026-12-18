@@ -66,3 +66,17 @@ test("marca d'água: canto, tamanho e opacidade no MP4 iguais à função da pr�
   expect(dmax(gotHalf, want)).toBeLessThanOrEqual(TOL);
   writeFileSync(path.join(OUT, "studio-watermark.txt"), rows.join("\n") + "\n");
 });
+
+test("RC3 — imagem livre só no intervalo escolhido, centro rotacionado",async({page})=>{
+  await page.goto("/");
+  await page.waitForFunction(()=>Boolean((window as unknown as Partial<RFWin>).rf));
+  const cfg={version:1,clips:[{id:"a",mediaId:ID,sourceDurationS:6,inS:0,outS:2}],music:null,
+    watermark:{mediaId:WM,position:"br",size:.35,opacity:1,free:true,x:.5,y:.5,rotation:30,startS:.5,endS:1.5}};
+  const r=await page.evaluate(([c,u])=>(window as unknown as RFWin).rf.studio(c,u,{resolution:1280,watermarkColor:"#00ff00"}),[cfg,URLS] as const);
+  expect(r.error,r.message).toBeUndefined();
+  const f=path.join(OUT,"studio-rc3-free-image.mp4");writeFileSync(f,Buffer.from(r.data!,"base64"));
+  const x=r.width!/2,y=r.height!/2;
+  expect(pixel(f,1,x,y)[1]).toBeGreaterThan(200);
+  expect(pixel(f,.2,x,y)[1]).toBeLessThan(90);
+  expect(pixel(f,1.7,x,y)[1]).toBeLessThan(90);
+});

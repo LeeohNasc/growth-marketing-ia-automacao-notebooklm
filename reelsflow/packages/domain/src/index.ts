@@ -23,3 +23,5 @@ export * from "./long-video";
 export * from "./studio/timeline-tools";
 
 export * from "./studio/waveform";
+
+export * from "./studio/advanced";

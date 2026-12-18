@@ -168,3 +168,35 @@ test.describe("Studio — arquivo final", () => {
     expect((await render(page, { version: 1, clips: [clip("c1", "A", 0, 2)], music: null }, [])).error).toBe("blocked");
   });
 });
+
+test("RC3 — velocidade, quadro congelado, opacidade e transição no MP4", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => Boolean((window as unknown as Partial<RFWin>).rf));
+  const cfg = { version: 1, clips: [
+    clip("fast", "A", 0, 4, {speed:2, opacity:.5, transition:{kind:"white",seconds:.6}}),
+    clip("freeze", "B", 1, 1.2, {freezeS:1, freezeFrameS:1, muted:true}),
+  ], music: null };
+  const r = await render(page,cfg,["A","B"],{resolution:"720p"});
+  expect(r.error,r.message).toBeUndefined();
+  const f=save("studio-rc3.mp4",r.data!);
+  expect(Number(ffprobe(f).format.duration)).toBeGreaterThan(2.9);
+  expect(Number(ffprobe(f).format.duration)).toBeLessThan(3.15);
+  const p=pixel(f,1,360,640);
+  expect(p[0]).toBeGreaterThan(80);
+  expect(p[0]).toBeLessThan(160);
+  expect(pixel(f,2.03,360,640)[0]).toBeGreaterThan(130);
+  expect(near(pixel(f,2.6,360,640),BLUE)).toBe(true);
+  expect(band(f,880,2.55,.3)).toBeLessThan(-40);
+});
+
+test("RC3 — interpolação de opacidade por quadros-chave no arquivo final",async({page})=>{
+  await page.goto("/");
+  await page.waitForFunction(()=>Boolean((window as unknown as Partial<RFWin>).rf));
+  const base={zoom:1,offsetX:0,offsetY:0,rotation:0};
+  const cfg={version:1,clips:[clip("animated","A",0,2,{keyframes:[{...base,sourceS:0,opacity:.1},{...base,sourceS:2,opacity:1}]})],music:null};
+  const r=await render(page,cfg,["A"],{resolution:1280});
+  expect(r.error,r.message).toBeUndefined();
+  const f=save("studio-rc3-keyframes.mp4",r.data!);
+  const a=pixel(f,.2,360,640)[0],b=pixel(f,1,360,640)[0],c=pixel(f,1.8,360,640)[0];
+  expect(a+40).toBeLessThan(b);expect(b+40).toBeLessThan(c);
+});

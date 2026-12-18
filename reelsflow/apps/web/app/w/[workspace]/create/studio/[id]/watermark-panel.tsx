@@ -35,7 +35,7 @@ export function WatermarkPanel(props: {
     max: number,
     step: number,
     show: string,
-    key: "size" | "opacity",
+    key: "size" | "opacity" | "x" | "y" | "rotation",
   ) => (
     <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
       <span className="text-muted-foreground">{label}</span>
@@ -107,13 +107,13 @@ export function WatermarkPanel(props: {
                 key={p}
                 type="button"
                 role="radio"
-                aria-checked={wm.position === p}
+                aria-checked={!wm.free && wm.position === p}
                 disabled={!edit}
                 data-testid={`watermark-pos-${p}`}
-                onClick={() => props.onSet({ position: p })}
+                onClick={() => props.onSet({ position: p, free: false })}
                 className={cn(
                   "rounded-md border px-2 py-1 text-xs",
-                  wm.position === p
+                  !wm.free && wm.position === p
                     ? "border-primary bg-primary/10"
                     : "hover:bg-accent",
                 )}
@@ -122,11 +122,21 @@ export function WatermarkPanel(props: {
               </button>
             ))}
           </div>
+          <label className="flex gap-2 text-xs items-center"><input type="checkbox" checked={wm.free === true} disabled={!edit} onChange={e => props.onSet({free: e.target.checked})} /> Posicionamento livre (imagem sobreposta)</label>
+          {wm.free && <>
+            {range("Horizontal", wm.x ?? .5, 0, 1, .01, String(Math.round((wm.x ?? .5) * 100)) + "%", "x")}
+            {range("Vertical", wm.y ?? .5, 0, 1, .01, String(Math.round((wm.y ?? .5) * 100)) + "%", "y")}
+            {range("Rotação", wm.rotation ?? 0, -180, 180, 1, String(wm.rotation ?? 0) + "°", "rotation")}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="grid gap-1 text-xs">Início (s)<input className="rounded border bg-background px-2 py-1" type="number" min="0" step=".1" disabled={!edit} value={wm.startS ?? 0} onChange={e => props.onSet({startS: Number(e.target.value)})} /></label>
+              <label className="grid gap-1 text-xs">Fim (s, vazio = final)<input className="rounded border bg-background px-2 py-1" type="number" min="0.1" step=".1" disabled={!edit} value={wm.endS ?? ""} onChange={e => props.onSet({endS: e.target.value === "" ? undefined : Number(e.target.value)})} /></label>
+            </div>
+          </>}
           {range(
             "Tamanho",
             wm.size,
             0.06,
-            0.4,
+            wm.free ? 0.9 : 0.4,
             0.01,
             `${Math.round(wm.size * 100)}%`,
             "size",

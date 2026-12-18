@@ -1,4 +1,5 @@
 "use client";
+import { paintTransformed, paintTransition } from "./transform-draw";
 import { drawTexts, ensureStudioFonts } from "./text-draw";
 import { drawCaptions, ensureCaptionFont } from "./caption-draw";
 import { drawWatermark, type WatermarkImage } from "./watermark-draw";
@@ -28,12 +29,12 @@ import {
   buildColorLut,
   colorKey,
   clipDuration,
+  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt,
   clipGain,
   clipGainAt,
   masterGain,
   PeakLimiter,
   clipStarts,
-  coverCrop,
   musicGainAt,
   musicWindow,
   rgbaToI420Limited,
@@ -143,7 +144,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     aTracks[id] = info[id]!.hasAudio ? await inputs[id]!.getPrimaryAudioTrack() : null;
   }
 
-  const clipHasAudio = cfg.clips.some((c) => aTracks[c.mediaId] && clipGain(c) > 0);
+  const clipHasAudio = cfg.clips.some((c) => aTracks[c.mediaId] && !freezeLength(c) && clipGain(c) > 0);
   const win = musicWindow(cfg);
   const musicTrack = cfg.music && win ? aTracks[cfg.music.mediaId] : null;
   // 2ª trilha: só o trecho dentro do vídeo final; amostras [início, fim) na linha do tempo
@@ -195,7 +196,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         const c = cfg.clips[idx]!;
         if (!clipReader || clipReader.index !== idx) {
           const t = aTracks[c.mediaId];
-          clipReader = { index: idx, reader: t && clipGain(c) > 0 ? new PcmReader(t, c.inS, c.outS, false) : null };
+          clipReader = { index: idx, reader: t && !freezeLength(c) && clipGain(c) > 0 ? new PcmReader(t, c.inS, c.outS, false, clipSpeed(c)) : null };
         }
         if (clipReader.reader) {
           const [a, b] = await clipReader.reader.read(len);
@@ -279,27 +280,26 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     let cur: { index: number; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
     // 2ª trilha: um iterador por clipe da sobreposição (quadros [primeiro, último] dentro do vídeo final)
     const ovFrames = overlays.map((o) => ({ o, first: Math.ceil(o.startAtS * fps - 1e-6), last: Math.min(frames, Math.ceil(overlayEnd(o) * fps - 1e-6)) - 1 }));
-    let ovCur: { id: string; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
+    const ovCur = new Map<number, {id:string; iter:AsyncGenerator<VideoSample|null,void,unknown>}>();
     releaseIterators = async () => {
       await cur?.iter.return(undefined);
-      await ovCur?.iter.return(undefined);
+      await Promise.all([...ovCur.values()].map(o => o.iter.return(undefined)));
+      ovCur.clear();
     };
-    const overlayFrame = async (i: number) => {
-      const x = ovFrames.find((f) => i >= f.first && i <= f.last);
-      if (!x) {
-        if (ovCur) await ovCur.iter.return(undefined);
-        ovCur = null;
-        return null;
-      }
-      if (!ovCur || ovCur.id !== x.o.id) {
-        await ovCur?.iter.return(undefined);
+    const overlayFrame = async (i: number, track: 2|3) => {
+      const x = ovFrames.find(f => (f.o.track ?? 2) === track && i >= f.first && i <= f.last);
+      let c = ovCur.get(track);
+      if (!x) { if(c) await c.iter.return(undefined); ovCur.delete(track); return null; }
+      if (!c || c.id !== x.o.id) {
+        await c?.iter.return(undefined);
         const stamps = (function* () {
           for (let f = i; f <= x.last; f++) yield Math.min(x.o.outS - 1e-3, x.o.inS + Math.max(0, f / fps - x.o.startAtS));
         })();
-        ovCur = { id: x.o.id, iter: new VideoSampleSink(vTracks[x.o.mediaId]!).samplesAtTimestamps(stamps) };
+        c = { id: x.o.id, iter: new VideoSampleSink(vTracks[x.o.mediaId]!).samplesAtTimestamps(stamps) };
+        ovCur.set(track,c);
       }
-      const r = await ovCur.iter.next();
-      return r.done ? null : r.value ? { o: x.o, sample: r.value } : null;
+      const r = await c.iter.next();
+      return r.done || !r.value ? null : {o:x.o,sample:r.value};
     };
 
     for (let i = 0; i < frames; i++) {
@@ -314,7 +314,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         const stamps = (function* () {
           for (let f = first; f <= last; f++) {
             const local = f / fps - starts[idx]!;
-            yield Math.min(c.outS - 1e-3, c.inS + Math.max(0, local));
+            yield sourceAt(c, local);
           }
         })();
         cur = { index: idx, iter: new VideoSampleSink(vTracks[c.mediaId]!).samplesAtTimestamps(stamps) };
@@ -323,37 +323,44 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       ctx.fillRect(0, 0, W, H);
       const r = await cur.iter.next();
       const sample = r.done ? null : r.value;
-      const ov = await overlayFrame(i);
+      const ov = await overlayFrame(i, 2);
+      const ov3 = await overlayFrame(i, 3);
       const ovSrc = ov ? info[ov.o.mediaId]! : null;
       const lay = frameLayout(ov?.o ?? null, W, H, ovSrc ? ovSrc.width / ovSrc.height : 1);
       if (sample) {
         const src = info[c.mediaId]!;
         const m = lay.main;
-        const crop = coverCrop({ width: src.width, height: src.height }, { w: m.w, h: m.h }, c);
-        sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, m.x, m.y, m.w, m.h);
+        paintTransformed(ctx, src, m, transformAt(c, sourceAt(c, i / fps - starts[idx]!)), (crop, d) => sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
         sample.close();
       }
       // a sobreposição entra DEPOIS da cor do clipe principal (não recebe o filtro dele) e antes de marca/textos/legenda
       const drawOverlay = () => {
-        if (!ov || !lay.overlay || !ovSrc) return false;
-        const R = lay.overlay;
-        const crop = coverCrop({ width: ovSrc.width, height: ovSrc.height }, { w: R.w, h: R.h }, ov.o);
-        ov.sample.draw(ctx, crop.x, crop.y, crop.w, crop.h, R.x, R.y, R.w, R.h);
-        return true;
+        let drawn = false;
+        for (const layer of [ov, ov3]) {
+          if (!layer) continue;
+          const src = info[layer.o.mediaId]!;
+          const R = frameLayout(layer.o,W,H,src.width/src.height).overlay;
+          if (!R) continue;
+          paintTransformed(ctx,src,R,{...layer.o,rotation:layer.o.rotation??0,opacity:layer.o.opacity??1},(crop,d)=>layer.sample.draw(ctx,crop.x,crop.y,crop.w,crop.h,d.x,d.y,d.w,d.h));
+          drawn=true;
+        }
+        return drawn;
       };
       const lut = sample ? lutFor(c) : null;
       // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
+      const trans = transitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration);
       const hasText =
-        Boolean(ov) ||
+        Boolean(trans) || Boolean(ov) || Boolean(ov3) ||
         wmOn || Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
       // marca d'água, textos e, por cima, a legenda (M5)
       const overlays = () => {
+        paintTransition(ctx, trans, W, H);
         const o = drawOverlay();
-        const w = (wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H) : false) || o;
+        const w = (wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H, i / fps) : false) || o;
         const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0 || w;
         const b = capStyle ? drawCaptions(ctx, capCues, capStyle, i / fps, W, H) : false;
-        return a || b;
+        return a || b || Boolean(trans);
       };
       let withText = false;
       if (hasText && !lut) withText = overlays();
@@ -385,11 +392,13 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       await video.add(frame, i % (fps * 2) === 0 ? { keyFrame: true } : undefined);
       frame.close();
       ov?.sample.close();
+      ov3?.sample.close();
       await pushAudio(Math.min(totalAudio, Math.round(((i + 1) / fps + 1) * RATE)));
       opts.onProgress?.((i + 1) / frames);
     }
     await cur?.iter.return(undefined);
-    await (ovCur as { iter: AsyncGenerator<unknown> } | null)?.iter.return(undefined);
+    await Promise.all([...ovCur.values()].map(o=>o.iter.return(undefined)));
+    ovCur.clear();
     await pushAudio(totalAudio);
     video.close();
     audio?.close();

@@ -139,3 +139,37 @@ test.describe("Studio workspace — timeline avançada", () => {
     await expect(page.getByRole("slider", { name: "Posição de reprodução" })).toBeVisible();
   });
 });
+
+test("RC3 — controles de velocidade, preset e quadro-chave no editor",async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto("/studio-workspace.html");
+  const timeline=page.getByTestId("timeline");
+  await timeline.getByRole("button",{name:/Clipe 1:/}).click();
+  await page.getByText("Velocidade e transição",{exact:true}).click();
+  await page.getByRole("combobox",{name:"Velocidade do clipe"}).selectOption("2");
+  await expect(page.getByRole("combobox",{name:"Velocidade do clipe"})).toHaveValue("2");
+  await page.getByText("Presets de edição",{exact:true}).click();
+  await page.getByRole("textbox",{name:"Nome do preset"}).fill("RC3 teste");
+  await page.getByRole("button",{name:"Salvar",exact:true}).click();
+  await page.getByRole("combobox",{name:"Velocidade do clipe"}).selectOption("1");
+  await page.getByRole("button",{name:"Aplicar ao clipe"}).click();
+  await expect(page.getByRole("combobox",{name:"Velocidade do clipe"})).toHaveValue("2");
+  await page.getByText("Quadros-chave (0)",{exact:true}).click();
+  await page.getByRole("button",{name:"Adicionar quadro-chave"}).click();
+  await expect(page.getByText("Quadros-chave (1)",{exact:true})).toBeVisible();
+});
+
+test("RC3 — gravação de microfone local com revisão e descarte",async ({page,context})=>{
+  await context.grantPermissions(["microphone"]);
+  await page.goto("/studio-workspace.html");
+  await page.getByRole("tab",{name:"Áudio",exact:true}).click();
+  await page.getByRole("button",{name:"Gravar microfone"}).click();
+  const stop=page.getByRole("button",{name:"Parar gravação"});
+  await expect(stop).toBeVisible({timeout:15000});
+  await page.waitForTimeout(1500);
+  await stop.click();
+  await expect(page.locator("audio[aria-label='Ouvir narração gravada']")).toBeVisible({timeout:30000});
+  await expect.poll(()=>page.locator("audio[aria-label='Ouvir narração gravada']").evaluate((el: HTMLAudioElement)=>el.duration)).toBeGreaterThan(.8);
+  await page.getByRole("button",{name:"Descartar",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Gravar microfone"})).toBeVisible();
+});

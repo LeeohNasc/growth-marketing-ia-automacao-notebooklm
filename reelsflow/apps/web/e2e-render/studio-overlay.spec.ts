@@ -149,3 +149,14 @@ test.describe("Studio — 2ª trilha (PiP e tela dividida)", () => {
     expect(bottom).toBeGreaterThan(200);
   });
 });
+
+test("RC3 — três vídeos simultâneos, posição e opacidade independentes", async ({page})=>{
+  await page.goto("/");
+  await page.waitForFunction(()=>Boolean((window as unknown as Partial<RFWin>).rf));
+  const o2=ov({id:"o2",mediaId:B,sourceDurationS:4,inS:0,outS:2,startAtS:0,x:.23,y:.23,size:.35});
+  const o3=ov({id:"o3",mediaId:B,sourceDurationS:4,inS:1,outS:3,startAtS:0,track:3,x:.73,y:.73,size:.35,opacity:.5});
+  const r=await render(page,{version:1,clips:[main("m",A,0,2)],music:null,overlays:[o2,o3]},"three-tracks");
+  expect(near(px(r.f,1,r.W*.23,r.H*.23),BLUE)).toBe(true);
+  expect(near(px(r.f,1,r.W*.73,r.H*.73),[122,59,128])).toBe(true);
+  expect(near(px(r.f,1,r.W*.50,r.H*.50),RED)).toBe(true);
+});

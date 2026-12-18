@@ -95,6 +95,7 @@ export class PcmReader {
     private start: number,
     private end: number,
     private loop: boolean,
+    private speed = 1,
   ) {}
 
   private open() {
@@ -129,7 +130,7 @@ export class PcmReader {
         out.set(tail, a.length);
         return out;
       };
-      const base = Math.floor(this.pos);
+      const base = Math.min(Math.floor(this.pos), this.buf[0].length);
       this.buf = [keep(this.buf[0].subarray(base), l), keep(this.buf[1].subarray(base), rr)];
       this.pos -= base;
     } finally {
@@ -142,7 +143,6 @@ export class PcmReader {
   async read(frames: number): Promise<[Float32Array, Float32Array]> {
     const out: [Float32Array, Float32Array] = [new Float32Array(frames), new Float32Array(frames)];
     for (let i = 0; i < frames; i++) {
-      const step = this.srcRate / RATE;
       while (!this.done && this.pos + 1 >= this.buf[0].length) {
         if (!(await this.pull())) this.done = true;
       }
@@ -151,7 +151,7 @@ export class PcmReader {
       const f = this.pos - k;
       out[0][i] = this.buf[0][k]! * (1 - f) + this.buf[0][k + 1]! * f;
       out[1][i] = this.buf[1][k]! * (1 - f) + this.buf[1][k + 1]! * f;
-      this.pos += step;
+      this.pos += this.srcRate / RATE * this.speed;
     }
     return out;
   }

@@ -10,6 +10,7 @@
  */
 import type { TextMeasurer } from "../editorial/layout";
 import { STUDIO_FONTS, STUDIO_FONT_IDS, sanitizeText, type StudioFontId } from "./text";
+import { clipSpeed, freezeLength } from "./advanced";
 import { clipStarts, locate, type StudioConfig } from "./timeline";
 import { TRANSCRIBE_LANGUAGES, type TranscribeLanguage, type TranscriptSegment } from "./transcript";
 
@@ -390,9 +391,10 @@ export function captionsOnTimeline(cfg: StudioConfig, caps: StudioCaptions): Tim
   const starts = clipStarts(cfg);
   const out: TimelineCue[] = [];
   cfg.clips.forEach((clip, i) => {
+    if (freezeLength(clip)) return;
     const cues = caps.tracks[clip.mediaId]?.cues;
     if (!cues?.length) return;
-    const off = starts[i]! - clip.inS;
+    const map = (sourceS: number) => starts[i]! + (sourceS - clip.inS) / clipSpeed(clip);
     for (let k = firstEndingAfter(cues, clip.inS); k < cues.length; k++) {
       const c = cues[k]!;
       if (c.s >= clip.outS - EPS) break;
@@ -406,9 +408,9 @@ export function captionsOnTimeline(cfg: StudioConfig, caps: StudioCaptions): Tim
         const ws = cut ? c.words.filter((w) => mid(w) >= clip.inS - EPS && mid(w) <= clip.outS + EPS) : c.words;
         if (!ws.length) continue;
         if (ws.length !== c.words.length) t = joinWords(ws);
-        words = ws.map((w) => ({ w: w.w, s: r3(clamp(w.s, a, b) + off), e: r3(clamp(w.e, a, b) + off) }));
+        words = ws.map((w) => ({ w: w.w, s: r3(map(clamp(w.s, a, b))), e: r3(map(clamp(w.e, a, b))) }));
       } else if (cut && (b - a) / (c.e - c.s) < 0.5 - EPS) continue;
-      out.push({ cueId: c.id, mediaId: clip.mediaId, clipId: clip.id, start: r3(a + off), end: r3(b + off), t, ...(words ? { words } : {}) });
+      out.push({ cueId: c.id, mediaId: clip.mediaId, clipId: clip.id, start: r3(map(a)), end: r3(map(b)), t, ...(words ? { words } : {}) });
     }
   });
   return out;

@@ -37,3 +37,17 @@ export function waveformBars(envelope: PeakEnvelope, inS: number, outS: number, 
   }
   return result;
 }
+
+/** Sugestões locais por pico real (não confundir silêncio com ausência de áudio). */
+export function silentRanges(envelope: PeakEnvelope, from: number, to: number, threshold = .02, minSeconds = .5) {
+  const ranges: { from: number; to: number }[] = [];
+  let start = -1;
+  const first = Math.max(0, Math.ceil(from * WAVEFORM_BINS_PER_S));
+  const last = Math.min(envelope.peaks.length, Math.floor(to * WAVEFORM_BINS_PER_S));
+  for (let i = first; i <= last; i++) {
+    if (i < last && envelope.peaks[i]! <= threshold) { if (start < 0) start = i; continue; }
+    if (start >= 0 && (i - start) / WAVEFORM_BINS_PER_S >= minSeconds) ranges.push({from: start / WAVEFORM_BINS_PER_S, to: i / WAVEFORM_BINS_PER_S});
+    start = -1;
+  }
+  return ranges;
+}

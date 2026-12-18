@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
 import { Captions, Film, Music, PictureInPicture2, Type, VolumeX } from "lucide-react";
-import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig, type TimelineCue, formatClock, snapLayerStart, snapTimelineTime } from "@reelsflow/domain";
+import { MIN_CLIP_S, clipSpeed, freezeLength, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig, type TimelineCue, formatClock, snapLayerStart, snapTimelineTime } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
 import type { WaveformResult } from "@/lib/studio/timeline-waveform";
 import { Waveform } from "./waveform";
@@ -63,6 +63,7 @@ export function Timeline({
   showWaveforms?: boolean;
   waveforms?: Record<string, WaveformResult>;
 }) {
+  const tracks = ([2,3] as const).filter(k=>(cfg.overlays??[]).some(o=>(o.track??2)===k));
   const videoH = showWaveforms ? VIDEO_H + 22 : VIDEO_H;
   const audioLaneH = showWaveforms ? LANE_H + 22 : LANE_H;
   const total = totalDuration(cfg);
@@ -87,17 +88,17 @@ export function Timeline({
     e.preventDefault();
     const index = cfg.clips.findIndex((x) => x.id === id);
     const c = cfg.clips[index];
-    if (!c) return;
+    if (!c || freezeLength(c)) return;
     const start = starts[index]!;
     // O início é um trim ripple (a posição do clipe não muda); não prometemos encaixe
     // na posição de uma borda que permanece fixa. O fim encaixa no cursor/marcadores.
     dragPointer(e, (delta) => {
       const d = delta / pxPerS;
-      if (edge === "in") onTrim(id, { inS: c.inS + d });
+      if (edge === "in") onTrim(id, { inS: c.inS + d * clipSpeed(c) });
       else {
         const end = start + clipDuration(c) + d;
-        const valid = [t, ...markers].filter((v) => v >= start + MIN_CLIP_S && v <= start + c.sourceDurationS - c.inS);
-        onTrim(id, { outS: c.inS + snapTimelineTime(end, valid, pxPerS, snapping) - start });
+        const valid = [t, ...markers].filter((v) => v >= start + MIN_CLIP_S / clipSpeed(c) && v <= start + (c.sourceDurationS - c.inS) / clipSpeed(c));
+        onTrim(id, { outS: c.inS + (snapTimelineTime(end, valid, pxPerS, snapping) - start) * clipSpeed(c) });
       }
     });
   };
@@ -125,7 +126,7 @@ export function Timeline({
         <div className="sticky left-0 z-20 shrink-0 border-r bg-background" style={{ width: LABEL_WIDTH }}>
           <div className="flex items-center border-b px-2 text-[10px] text-muted-foreground" style={{ height: RULER_H }}>Trilhas</div>
           {label("Vídeo", Film, videoH)}
-          {(cfg.overlays?.length ?? 0) > 0 && label("Sobreposição", PictureInPicture2, audioLaneH)}
+          {tracks.map(k=><div key={k}>{label(k===2?"Sobreposição 2":"Sobreposição 3",PictureInPicture2,audioLaneH)}</div>)}
           {texts.length > 0 && label("Texto", Type, Math.max(1, textRows.length) * LANE_H)}
           {captions.length > 0 && label("Legendas", Captions, LANE_H)}
           {label("Música", Music, audioLaneH)}
@@ -174,11 +175,11 @@ export function Timeline({
                     {poster && w >= 24 && <span aria-hidden data-testid="timeline-thumbnail" className="pointer-events-none absolute inset-y-0 left-0 w-24 max-w-full bg-cover bg-center opacity-80" style={{ backgroundImage: `url(${poster})` }} />}
                     <span className={cn("relative flex min-w-0 flex-col gap-0.5 bg-background/85 px-2 py-1", sel && w >= 36 && "px-3", poster && w >= 160 && !showWaveforms && "ml-24 bg-transparent")}>
                       <span className="truncate font-medium">{names[c.mediaId] ?? "Vídeo"}</span>
-                      {w >= 40 && <span className="flex items-center gap-1 text-muted-foreground text-tech">{fmt(clipDuration(c))}{c.muted && <VolumeX size={12} aria-hidden />}</span>}
+                      {w >= 40 && <span className="flex items-center gap-1 text-muted-foreground text-tech">{fmt(clipDuration(c))}{freezeLength(c) ? " · Parado" : clipSpeed(c) !== 1 ? ` · ${clipSpeed(c)}×` : ""}{c.transition ? " · Transição" : ""}{c.muted && <VolumeX size={12} aria-hidden />}</span>}
                     </span>
                     {showWaveforms && <span className="relative mx-2 mb-0.5 block min-w-0"><Waveform result={waveforms[c.mediaId]} inS={c.inS} outS={c.outS} muted={c.muted || c.volume === 0} /></span>}
                   </button>
-                  {canEdit && sel && w >= 18 && (["in", "out"] as const).map((edge) => (
+                  {canEdit && sel && w >= 18 && !freezeLength(c) && (["in", "out"] as const).map((edge) => (
                     <span key={edge} role="presentation" title={edge === "in" ? "Arraste para cortar o início (ripple)" : "Arraste para cortar o fim"}
                       onPointerDown={(e) => startTrim(e, c.id, edge)}
                       className={cn("absolute inset-y-1 z-10 w-2.5 cursor-ew-resize touch-none bg-primary/80 hover:bg-primary", edge === "in" ? "left-0 rounded-l-md" : "right-0 rounded-r-md")} />
@@ -188,11 +189,12 @@ export function Timeline({
             })}
           </ol>
 
-          {(cfg.overlays?.length ?? 0) > 0 && (
-            <ul className={minor} style={{ height: audioLaneH }} aria-label="2ª trilha de vídeo">
-              {cfg.overlays!.map((o, i) => {
-                const prev = cfg.overlays?.[i - 1];
-                const next = cfg.overlays?.[i + 1];
+          {tracks.map(track => {
+            const lane = (cfg.overlays??[]).filter(o=>(o.track??2)===track);
+            return <ul key={track} className={minor} style={{ height: audioLaneH }} aria-label={`${track}ª trilha de vídeo`}>
+              {lane.map((o, i) => {
+                const prev = lane[i - 1];
+                const next = lane[i + 1];
                 const lower = prev ? prev.startAtS + overlayDuration(prev) : 0;
                 const upper = (next?.startAtS ?? total) - overlayDuration(o);
                 return (
@@ -200,13 +202,13 @@ export function Timeline({
                   style={{ left: o.startAtS * pxPerS, width: overlayDuration(o) * pxPerS }}
                   onPointerDown={(e) => { if (e.button !== 0) return; onSelectOverlay?.(o.id); if (canEdit && onMoveOverlay && upper >= lower) dragPointer(e, (d) => onMoveOverlay(o.id, Math.max(lower, Math.min(upper, moveStart(o.startAtS, overlayDuration(o), d))))); }}>
                   <span className="flex min-w-0 items-center gap-1"><PictureInPicture2 size={13} className="shrink-0" aria-hidden />
-                  <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`2ª trilha ${i + 1}: ${names[o.mediaId] ?? "vídeo"}`} onClick={() => onSelectOverlay?.(o.id)}>{names[o.mediaId] ?? "Vídeo"} · {o.layout === "pip" ? "PiP" : "dividida"}</button></span>
+                  <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${track}ª trilha ${i + 1}: ${names[o.mediaId] ?? "vídeo"}`} onClick={() => onSelectOverlay?.(o.id)}>{names[o.mediaId] ?? "Vídeo"} · {o.layout === "pip" ? "PiP" : "dividida"}</button></span>
                   {showWaveforms && <Waveform result={waveforms[o.mediaId]} inS={o.inS} outS={o.outS} muted={o.muted || o.volume === 0} />}
                 </li>
                 );
               })}
-            </ul>
-          )}
+            </ul>;
+          })}
 
           {texts.length > 0 && (
             <ul className={minor} style={{ height: textRows.length * LANE_H }} aria-label="Faixa de textos">
