@@ -14,14 +14,19 @@ export function drawWatermark(
   img: WatermarkImage | null | undefined,
   W: number,
   H: number,
+  t = 0,
 ): boolean {
-  if (!wm || !img) return false;
+  if (!wm || !img || (wm.free && (t < (wm.startS ?? 0) || t >= (wm.endS ?? Infinity)))) return false;
   const r = watermarkRect(wm, img, W, H);
   if (!r) return false;
   ctx.save();
   ctx.globalAlpha = wm.opacity;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img.image, r.x, r.y, r.w, r.h);
+  if (wm.free && wm.rotation) {
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    ctx.rotate(wm.rotation * Math.PI / 180);
+    ctx.drawImage(img.image, -r.w / 2, -r.h / 2, r.w, r.h);
+  } else ctx.drawImage(img.image, r.x, r.y, r.w, r.h);
   ctx.restore();
   return true;
 }

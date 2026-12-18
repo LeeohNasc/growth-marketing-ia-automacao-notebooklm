@@ -1,3 +1,4 @@
+import { clipSpeed, freezeLength, normalizeAdvanced, sourceAt, type ClipAdvanced, type ClipKeyframe } from "./advanced";
 /**
  * Zellon AI Studio — linha do tempo de vídeos curtos. Regras puras, sem I/O.
  * Usadas pela prévia E pelo arquivo final (mesmas contas = mesmo resultado).
@@ -80,7 +81,7 @@ export const isStaleStudioRender = (status: string, startedAt: string | null, no
   status === "rendering" && (!startedAt || now - Date.parse(startedAt) > STUDIO_STALE_RENDER_S * 1000);
 export const MIN_TOTAL_S = 1;
 
-export type StudioClip = {
+export type StudioClip = ClipAdvanced & {
   id: string;
   mediaId: string;
   /** Duração do vídeo de origem (s), lida ao adicionar; limita o corte. */
@@ -141,6 +142,7 @@ export type StudioWatermark = {
   size: number;
   /** 0,1–1. */
   opacity: number;
+  free?: boolean; x?: number; y?: number; rotation?: number; startS?: number; endS?: number;
 };
 export const WATERMARK_DEFAULT: Omit<StudioWatermark, "mediaId"> = { position: "br", size: 0.18, opacity: 0.85 };
 /** Margem até a borda, em fração do lado menor do vídeo. */
@@ -153,7 +155,7 @@ const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite
 /** Arredonda a milissegundos (evita lixo de ponto flutuante no JSON e nas comparações). */
 const ms = (v: number) => Math.round(v * 1000) / 1000;
 
-export const clipDuration = (c: Pick<StudioClip, "inS" | "outS">) => Math.max(0, c.outS - c.inS);
+export const clipDuration = (c: Pick<StudioClip, "inS" | "outS"> & ClipAdvanced) => freezeLength(c) || Math.max(0, c.outS - c.inS) / clipSpeed(c);
 export const totalDuration = (cfg: StudioConfig) => ms(cfg.clips.reduce((a, c) => a + clipDuration(c), 0));
 
 /** Início de cada clipe na linha do tempo (s). */
@@ -181,7 +183,7 @@ export function locate(cfg: StudioConfig, t: number): Located | null {
     const d = clipDuration(c);
     if (t < start + d - 1e-9 || i === cfg.clips.length - 1) {
       const local = clamp(t - start, 0, Math.max(0, d - 1e-3));
-      return { index: i, clip: c, startAtS: start, localS: local, sourceS: c.inS + local };
+      return { index: i, clip: c, startAtS: start, localS: local, sourceS: sourceAt(c, local) };
     }
     start += d;
   }
@@ -213,11 +215,20 @@ export function splitAt(cfg: StudioConfig, t: number, newId: string): StudioConf
   const at = locate(cfg, t);
   if (!at || cfg.clips.length >= MAX_CLIPS) return cfg;
   const c = at.clip;
-  const cut = ms(c.inS + (t - at.startAtS));
+  if (freezeLength(c)) {
+    const left = ms(t - at.startAtS), right = ms(clipDuration(c) - left);
+    if (left < MIN_CLIP_S || right < MIN_CLIP_S) return cfg;
+    const clips = [...cfg.clips];
+    const first = { ...c, transition: undefined };
+    clips.splice(at.index, 1, { ...first, freezeS: left }, { ...c, id: newId, freezeS: right });
+    return replace(cfg, clips);
+  }
+  const cut = ms(c.inS + (t - at.startAtS) * clipSpeed(c));
   if (cut - c.inS < MIN_CLIP_S || c.outS - cut < MIN_CLIP_S) return cfg;
   const clips = [...cfg.clips];
   // O fade de entrada fica na primeira parte; o de saída, na segunda (o corte não cria fades no meio).
-  const { fadeOutS: _fo, ...first } = c;
+  const { fadeOutS: _fo, transition: _transition, ...first } = c;
+  void _transition;
   const { fadeInS: _fi, ...second } = c;
   void _fo;
   void _fi;
@@ -230,6 +241,7 @@ export function trimClip(cfg: StudioConfig, id: string, patch: { inS?: number; o
   const i = idx(cfg, id);
   if (i < 0) return cfg;
   const c = cfg.clips[i]!;
+  if (freezeLength(c)) return cfg;
   let inS = clamp(num(patch.inS, c.inS), 0, c.sourceDurationS);
   let outS = clamp(num(patch.outS, c.outS), 0, c.sourceDurationS);
   if (patch.inS !== undefined) inS = Math.min(inS, outS - MIN_CLIP_S);
@@ -260,6 +272,49 @@ export function duplicateClip(cfg: StudioConfig, id: string, newId: string): Stu
   if (i < 0 || cfg.clips.length >= MAX_CLIPS) return cfg;
   const clips = [...cfg.clips];
   clips.splice(i + 1, 0, { ...cfg.clips[i]!, id: newId });
+  return replace(cfg, clips);
+}
+
+/** Insere uma pausa visual sem substituir o original. */
+export function freezeAt(cfg: StudioConfig, t: number, splitId: string, freezeId: string, seconds = 2): StudioConfig {
+  const loc = locate(cfg, t);
+  if (!loc || freezeLength(loc.clip) || cfg.clips.length >= MAX_CLIPS - 1 || totalDuration(cfg) + seconds > MAX_TOTAL_S) return cfg;
+  const c = loc.clip, split = splitAt(cfg, t, splitId);
+  const at = split === cfg ? (loc.localS < clipDuration(c) / 2 ? loc.index : loc.index + 1) : loc.index + 1;
+  const begin = Math.min(loc.sourceS, Math.max(0, c.sourceDurationS - MIN_CLIP_S));
+  const freeze = { ...c, id: freezeId, inS: ms(begin), outS: ms(Math.min(c.sourceDurationS, begin + MIN_CLIP_S)),
+    freezeS: ms(clamp(seconds, .2, 30)), freezeFrameS: loc.sourceS, muted: true, transition: undefined };
+  return addClip(split, freeze, at);
+}
+export function updateAdvanced(cfg: StudioConfig, id: string, patch: Partial<ClipAdvanced>): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0) return cfg;
+  const { speed, freezeS, freezeFrameS, rotation, opacity, transition, keyframes, ...base } = cfg.clips[i]!;
+  const next = { ...base, ...normalizeAdvanced({ ...{speed,freezeS,freezeFrameS,rotation,opacity,transition,keyframes}, ...patch, sourceDurationS: base.sourceDurationS }) };
+  const clips = [...cfg.clips]; clips[i] = next;
+  const result = replace(cfg, clips);
+  return totalDuration(result) <= MAX_TOTAL_S ? result : cfg;
+}
+export function setClipKeyframe(cfg: StudioConfig, id: string, frame: ClipKeyframe): StudioConfig {
+  const c = cfg.clips.find(x => x.id === id); if (!c) return cfg;
+  return updateAdvanced(cfg, id, { keyframes: [...(c.keyframes ?? []).filter(k => Math.abs(k.sourceS - frame.sourceS) > .01), frame] });
+}
+
+/** Recorte revisado pelo usuário, em segundos da origem; preserva os trechos ao redor. */
+export function removeSourceRange(cfg: StudioConfig, id: string, from: number, to: number, splitId: string): StudioConfig {
+  const i = idx(cfg, id);
+  if (i < 0 || !Number.isFinite(from) || !Number.isFinite(to)) return cfg;
+  const c = cfg.clips[i]!;
+  if (freezeLength(c)) return cfg;
+  const a = ms(clamp(from, c.inS, c.outS)), b = ms(clamp(to, c.inS, c.outS));
+  if (b - a < MIN_CLIP_S) return cfg;
+  const left = a - c.inS >= MIN_CLIP_S, right = c.outS - b >= MIN_CLIP_S;
+  if (left && right && cfg.clips.length >= MAX_CLIPS) return cfg;
+  if (!left && !right && cfg.clips.length === 1) return cfg;
+  const parts: StudioClip[] = [];
+  if (left) parts.push({ ...c, outS: a, ...(right ? {fadeOutS: undefined, transition: undefined} : {}) });
+  if (right) parts.push({ ...c, id: left ? splitId : c.id, inS: b, ...(left ? {fadeInS: undefined} : {}) });
+  const clips = [...cfg.clips]; clips.splice(i, 1, ...parts);
   return replace(cfg, clips);
 }
 
@@ -418,6 +473,7 @@ export const clipGain = (c: Pick<StudioClip, "volume" | "muted">) => (c.muted ? 
  * que vale para a mistura inteira — ver `masterGain`).
  */
 export function clipGainAt(cfg: StudioConfig, c: StudioClip, localS: number): number {
+  if (freezeLength(c)) return 0;
   const g = clipGain(c);
   if (g === 0) return 0;
   return g * fadeEnvelope(localS, clipDuration(c), c.fadeInS, c.fadeOutS) * normalizeGain(cfg.audio, c.mediaId);
@@ -497,6 +553,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
       zoom: clamp(num(c.zoom, 1), 1, 3),
       offsetX: clamp(num(c.offsetX, 0), -1, 1),
       offsetY: clamp(num(c.offsetY, 0), -1, 1),
+      ...normalizeAdvanced({ ...c, sourceDurationS: dur }),
       ...(color ? { color } : {}),
       ...fades(num(c.fadeInS, 0), num(c.fadeOutS, 0)),
     });
@@ -547,8 +604,9 @@ export function normalizeWatermark(raw: unknown): StudioWatermark | null {
   return {
     mediaId: w.mediaId,
     position: (WATERMARK_POSITIONS as readonly unknown[]).includes(w.position) ? (w.position as WatermarkPosition) : WATERMARK_DEFAULT.position,
-    size: Math.round(clamp(num(w.size, WATERMARK_DEFAULT.size), 0.06, 0.4) * 1000) / 1000,
+    size: Math.round(clamp(num(w.size, WATERMARK_DEFAULT.size), 0.06, w.free === true ? 0.9 : 0.4) * 1000) / 1000,
     opacity: Math.round(clamp(num(w.opacity, WATERMARK_DEFAULT.opacity), 0.1, 1) * 100) / 100,
+    ...(w.free === true ? {free: true, x: ms(clamp(num(w.x, .5), 0, 1)), y: ms(clamp(num(w.y, .5), 0, 1)), rotation: ms(clamp(num(w.rotation, 0), -180, 180)), startS: ms(clamp(num(w.startS, 0), 0, MAX_TOTAL_S)), ...(typeof w.endS === "number" && Number.isFinite(w.endS) ? {endS: ms(clamp(w.endS, Math.min(MAX_TOTAL_S, num(w.startS, 0) + .1), MAX_TOTAL_S))} : {})} : {}),
   };
 }
 
@@ -561,10 +619,11 @@ export function setWatermark(cfg: StudioConfig, wm: Partial<StudioWatermark> | n
 }
 
 /** Retângulo da marca no quadro W×H (mesma conta na prévia e no arquivo final). Mantém a proporção da imagem. */
-export function watermarkRect(wm: Pick<StudioWatermark, "position" | "size">, img: { width: number; height: number }, W: number, H: number) {
+export function watermarkRect(wm: Pick<StudioWatermark, "position" | "size" | "free" | "x" | "y">, img: { width: number; height: number }, W: number, H: number) {
   if (!(img.width > 0 && img.height > 0)) return null;
-  const w = Math.round(W * wm.size);
+  const w = Math.round(wm.free ? Math.min(W * wm.size, H * img.width / img.height) : W * wm.size);
   const h = Math.max(1, Math.round((w * img.height) / img.width));
+  if (wm.free) return { x: Math.round(clamp((wm.x ?? .5) * W - w / 2, 0, W-w)), y: Math.round(clamp((wm.y ?? .5) * H - h / 2, 0, H-h)), w, h };
   const m = Math.round(Math.min(W, H) * WATERMARK_MARGIN);
   const x = wm.position.endsWith("l") ? m : W - m - w;
   const y = wm.position.startsWith("t") ? m : H - m - h;

@@ -2,6 +2,7 @@
 // Clipes da sobreposição ficam em tempo ABSOLUTO da linha do tempo (startAtS) e nunca se sobrepõem entre si:
 // a cada instante há no máximo um vídeo principal e um sobreposto. A mesma geometria vale na prévia e no MP4.
 import type { StudioConfig } from "./timeline";
+import { clipSpeed, freezeLength } from "./advanced";
 
 export const OVERLAY_LAYOUTS = ["pip", "split"] as const;
 export type OverlayLayout = (typeof OVERLAY_LAYOUTS)[number];
@@ -14,6 +15,8 @@ export const OVERLAY_AUDIO_RAMP_S = 0.05;
 
 export type StudioOverlay = {
   id: string;
+  /** Segunda trilha por padrão; a terceira é PiP livre. */
+  track?: 3; rotation?: number; opacity?: number;
   mediaId: string;
   sourceDurationS: number;
   inS: number;
@@ -61,12 +64,15 @@ export function normalizeOverlays(raw: unknown, totalS: number): StudioOverlay[]
     ids.add(o.id);
     parsed.push({
       id: o.id,
+      ...(o.track === 3 ? {track: 3 as const} : {}),
+      ...(typeof o.rotation === "number" ? {rotation: clamp(num(o.rotation,0),-180,180)} : {}),
+      ...(typeof o.opacity === "number" ? {opacity: clamp(num(o.opacity,1),0,1)} : {}),
       mediaId: o.mediaId,
       sourceDurationS: ms(dur),
       inS: ms(inS),
       outS: ms(outS),
       startAtS: ms(Math.max(0, num(o.startAtS, 0))),
-      layout: (OVERLAY_LAYOUTS as readonly unknown[]).includes(o.layout) ? (o.layout as OverlayLayout) : OVERLAY_DEFAULTS.layout,
+      layout: o.track === 3 ? "pip" : (OVERLAY_LAYOUTS as readonly unknown[]).includes(o.layout) ? (o.layout as OverlayLayout) : OVERLAY_DEFAULTS.layout,
       x: r3(clamp(num(o.x, OVERLAY_DEFAULTS.x), 0, 1)),
       y: r3(clamp(num(o.y, OVERLAY_DEFAULTS.y), 0, 1)),
       size: r3(clamp(num(o.size, OVERLAY_DEFAULTS.size), 0.15, 0.9)),
@@ -80,10 +86,11 @@ export function normalizeOverlays(raw: unknown, totalS: number): StudioOverlay[]
   }
   parsed.sort((a, b) => a.startAtS - b.startAtS);
   const out: StudioOverlay[] = [];
-  let prevEnd = 0;
+  const ends = {2:0,3:0};
   for (const o of parsed) {
     if (out.length >= MAX_OVERLAYS) break;
-    const start = Math.max(o.startAtS, prevEnd);
+    const lane = o.track ?? 2;
+    const start = Math.max(o.startAtS, ends[lane]);
     if (start >= totalS - MIN_OVERLAY_S + 1e-9) continue;
     const shift = start - o.startAtS; // empurrado para depois do anterior: perde o começo
     const inS = Math.min(o.outS, o.inS + shift);
@@ -92,14 +99,15 @@ export function normalizeOverlays(raw: unknown, totalS: number): StudioOverlay[]
     if (outS - inS < MIN_OVERLAY_S - 1e-9) continue;
     const n = { ...o, startAtS: ms(start), inS: ms(inS), outS: ms(outS) };
     out.push(n);
-    prevEnd = overlayEnd(n);
+    ends[lane] = overlayEnd(n);
   }
   return out;
 }
 
 /** Sobreposição ativa no instante t (tempo da linha do tempo) e o tempo correspondente na origem. */
-export function overlayAt(cfg: Pick<StudioConfig, "overlays">, t: number): { overlay: StudioOverlay; sourceS: number; localS: number } | null {
+export function overlayAt(cfg: Pick<StudioConfig, "overlays">, t: number, track: 2|3 = 2): { overlay: StudioOverlay; sourceS: number; localS: number } | null {
   for (const o of cfg.overlays ?? []) {
+    if ((o.track ?? 2) !== track) continue;
     const end = overlayEnd(o);
     if (t >= o.startAtS - 1e-9 && t < end - 1e-9) {
       const localS = clamp(t - o.startAtS, 0, Math.max(0, overlayDuration(o) - 1e-3));
@@ -108,6 +116,12 @@ export function overlayAt(cfg: Pick<StudioConfig, "overlays">, t: number): { ove
   }
   return null;
 }
+
+/** Camadas desenhadas de baixo para cima, uma fonte por trilha. */
+export function activeOverlays(cfg: Pick<StudioConfig,"overlays">, t: number) {
+  return ([2,3] as const).flatMap(track => {const o=overlayAt(cfg,t,track);return o?[o]:[];});
+}
+export const overlaySourceKey = (o: StudioOverlay) => `${o.track ?? 2}:${o.mediaId}`;
 
 /** Ganho do áudio da sobreposição (volume × mudo × rampa curta). A normalização LUFS não se aplica a ela. */
 export function overlayGainAt(o: StudioOverlay, localS: number): number {
@@ -154,7 +168,7 @@ export function frameLayout(o: StudioOverlay | null, W: number, H: number, srcAs
 
 // ---------------------------------------------------------------- edição (funções puras; o editor registra no histórico)
 
-const totalOf = (cfg: StudioConfig) => cfg.clips.reduce((a, c) => a + Math.max(0, c.outS - c.inS), 0);
+const totalOf = (cfg: StudioConfig) => cfg.clips.reduce((a, c) => a + (freezeLength(c) || Math.max(0, c.outS - c.inS) / clipSpeed(c)), 0);
 const withOverlays = (cfg: StudioConfig, list: StudioOverlay[]): StudioConfig => {
   const { overlays: _o, ...rest } = cfg;
   void _o;
@@ -163,25 +177,26 @@ const withOverlays = (cfg: StudioConfig, list: StudioOverlay[]): StudioConfig =>
 };
 
 /** Espaço livre na trilha a partir de t: [início, fim) (fim = próximo clipe da trilha ou fim do vídeo). */
-export function overlayGapAt(cfg: StudioConfig, t: number): { from: number; to: number } | null {
+export function overlayGapAt(cfg: StudioConfig, t: number, track: 2|3 = 2): { from: number; to: number } | null {
   const total = totalOf(cfg);
   let from = clamp(t, 0, total);
-  for (const o of cfg.overlays ?? []) if (from >= o.startAtS - 1e-9 && from < overlayEnd(o)) from = overlayEnd(o);
-  const next = (cfg.overlays ?? []).filter((o) => o.startAtS >= from - 1e-9).map((o) => o.startAtS);
+  const lane = (cfg.overlays ?? []).filter(o => (o.track ?? 2) === track);
+  for (const o of lane) if (from >= o.startAtS - 1e-9 && from < overlayEnd(o)) from = overlayEnd(o);
+  const next = lane.filter((o) => o.startAtS >= from - 1e-9).map((o) => o.startAtS);
   const to = Math.min(total, ...next);
   return to - from >= MIN_OVERLAY_S ? { from: ms(from), to: ms(to) } : null;
 }
 
 export function addOverlay(
   cfg: StudioConfig,
-  a: { id: string; mediaId: string; sourceDurationS: number; atS: number; layout?: OverlayLayout },
+  a: { id: string; mediaId: string; sourceDurationS: number; atS: number; layout?: OverlayLayout; track?: 3 },
 ): StudioConfig | null {
   if ((cfg.overlays?.length ?? 0) >= MAX_OVERLAYS) return null;
-  const gap = overlayGapAt(cfg, a.atS);
+  const gap = overlayGapAt(cfg, a.atS, a.track ?? 2);
   if (!gap) return null;
   const len = Math.min(a.sourceDurationS, gap.to - gap.from);
   if (len < MIN_OVERLAY_S) return null;
-  const o: StudioOverlay = { ...OVERLAY_DEFAULTS, id: a.id, mediaId: a.mediaId, sourceDurationS: a.sourceDurationS, inS: 0, outS: ms(len), startAtS: gap.from, layout: a.layout ?? "pip" };
+  const o: StudioOverlay = { ...OVERLAY_DEFAULTS, id: a.id, mediaId: a.mediaId, sourceDurationS: a.sourceDurationS, inS: 0, outS: ms(len), startAtS: gap.from, layout: a.track === 3 ? "pip" : a.layout ?? "pip", ...(a.track === 3 ? {track: 3 as const, x:.28, y:.70} : {}) };
   return withOverlays(cfg, [...(cfg.overlays ?? []), o]);
 }
 
@@ -193,8 +208,10 @@ export function updateOverlay(cfg: StudioConfig, id: string, patch: OverlayPatch
   const i = list.findIndex((o) => o.id === id);
   if (i < 0) return cfg;
   const cur = list[i]!;
-  const prevEnd = i > 0 ? overlayEnd(list[i - 1]!) : 0;
-  const nextStart = i + 1 < list.length ? list[i + 1]!.startAtS : totalOf(cfg);
+  const lane = (cfg.overlays ?? []).filter(o => (o.track ?? 2) === (cur.track ?? 2));
+  const j = lane.findIndex(o=>o.id===id);
+  const prevEnd = j > 0 ? overlayEnd(lane[j - 1]!) : 0;
+  const nextStart = j + 1 < lane.length ? lane[j + 1]!.startAtS : totalOf(cfg);
   const n = { ...cur, ...patch };
   n.inS = clamp(num(n.inS, cur.inS), 0, cur.sourceDurationS);
   n.outS = clamp(num(n.outS, cur.outS), n.inS, cur.sourceDurationS);

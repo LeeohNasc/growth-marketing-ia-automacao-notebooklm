@@ -6,3 +6,6 @@ export default function Link({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorE
 export async function createCardAction() {}
 export async function duplicateCardAction() {}
 export async function deleteCardAction() {}
+export async function duplicateStudioAction() {}
+export async function deleteStudioAction() {}
+export async function getPlaybackUrlAction(_slug: string, id: string) { return `/fixtures/${id}`; }

@@ -56,7 +56,7 @@ export function OverlayPanel(props: {
   return (
     <section className="grid gap-2 rounded-lg border p-2" aria-labelledby="ov-title" data-testid="overlay-panel">
       <h2 id="ov-title" className="text-sm font-semibold">
-        2ª trilha (PiP / tela dividida)
+        Sobreposições (trilhas 2 e 3)
       </h2>
       {overlays.length === 0 ? (
         <p className="text-xs text-muted-foreground">Use o botão “Sobrepor” de um vídeo da Biblioteca para colocá-lo por cima do vídeo principal a partir do cursor.</p>
@@ -70,7 +70,7 @@ export function OverlayPanel(props: {
                 aria-pressed={x.id === o?.id}
                 className={cn("w-full truncate rounded-md border px-2 py-1 text-left text-xs", x.id === o?.id ? "border-primary bg-primary/10" : "hover:bg-accent")}
               >
-                {i + 1}. {props.names[x.mediaId] ?? "Vídeo"} · {x.layout === "pip" ? "PiP" : "Tela dividida"} · {fmt(x.startAtS)}–{fmt(overlayEnd(x))}
+                {i + 1}. {props.names[x.mediaId] ?? "Vídeo"} · Trilha {x.track ?? 2} · {x.layout === "pip" ? "PiP" : "Tela dividida"} · {fmt(x.startAtS)}–{fmt(overlayEnd(x))}
                 {x.startAtS >= props.total ? " (depois do fim)" : ""}
               </button>
             </li>
@@ -80,7 +80,7 @@ export function OverlayPanel(props: {
       {o && (
         <div className="grid gap-2 border-t pt-2">
           <div role="radiogroup" aria-label="Modo da sobreposição" className="grid grid-cols-2 gap-1">
-            {(["pip", "split"] as const).map((l) => (
+            {(o.track===3?["pip"] as const:["pip", "split"] as const).map((l) => (
               <button
                 key={l}
                 type="button"
@@ -119,6 +119,8 @@ export function OverlayPanel(props: {
               ))}
             </div>
           )}
+          {range("Rotação",o.rotation??0,-180,180,1,`${o.rotation??0}°`,"rotation")}
+          {range("Opacidade",o.opacity??1,0,1,.01,`${Math.round((o.opacity??1)*100)}%`,"opacity")}
           {range("Zoom", o.zoom, 1, 3, 0.05, `${Math.round(o.zoom * 100)}%`, "zoom")}
           {range("Enquadrar", o.offsetX, -1, 1, 0.05, `${Math.round(o.offsetX * 100)}`, "offsetX")}
           <div className="grid grid-cols-3 gap-2">

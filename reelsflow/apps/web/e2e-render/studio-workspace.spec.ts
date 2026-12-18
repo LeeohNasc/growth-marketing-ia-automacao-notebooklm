@@ -1,0 +1,175 @@
+import { test, expect } from "@playwright/test";
+
+test.describe("Studio workspace — timeline avançada", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/studio-workspace.html");
+    await expect(page.getByTestId("timeline")).toBeVisible();
+  });
+
+  test("miniaturas reais das fontes, busca e faixa de legendas", async ({ page }) => {
+    await expect(page.getByTestId("timeline-thumbnail")).toHaveCount(2, { timeout: 20_000 });
+    await expect(page.getByTestId("timeline").getByRole("button", { name: /Legenda: Legenda de teste/ })).toBeAttached();
+    const search = page.getByRole("textbox", { name: "Buscar vídeos da Biblioteca" });
+    await search.fill("video vertical");
+    await expect(page.getByRole("list", { name: "Vídeos da Biblioteca" }).getByRole("listitem")).toHaveCount(1);
+    await search.fill("não existe");
+    await expect(page.getByText("Nenhum vídeo encontrado.")).toBeVisible();
+    await page.getByRole("button", { name: "Limpar busca" }).click();
+    await expect(page.getByRole("list", { name: "Vídeos da Biblioteca" }).getByRole("listitem")).toHaveCount(2);
+    await page.getByRole("button", { name: /Legenda: Legenda de teste/ }).click();
+    await expect(page.getByRole("tab", { name: "Legendas" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("slider", { name: "Posição de reprodução" })).toHaveAttribute("aria-valuenow", "1");
+  });
+
+  test("formas de onda reais, fonte sem áudio e modo opcional", async ({ page }) => {
+    const timeline = page.getByTestId("timeline");
+    const toggle = page.getByRole("button", { name: "Ondas de áudio" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(timeline.getByTestId("audio-waveform")).toHaveCount(0);
+    await toggle.click();
+    const canvas = timeline.getByTestId("audio-waveform");
+    await expect(canvas).toHaveCount(1, { timeout: 30_000 });
+    await expect(timeline.getByRole("button", { name: /Clipe 2:/ }).getByText("Sem áudio")).toBeVisible();
+    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
+      const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+      return pixels.some((value, i) => i % 4 === 3 && value > 0);
+    })).toBe(true);
+    await toggle.click();
+    await expect(canvas).toHaveCount(0);
+    await toggle.click();
+    await expect(canvas).toHaveCount(1);
+    await page.setViewportSize({ width: 390, height: 780 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+
+  test("ondas na sobreposição e na música de fundo", async ({ page }) => {
+    await page.goto("/studio-workspace.html?audio-layers");
+    await page.getByRole("button", { name: "Ondas de áudio" }).click();
+    const overlay = page.getByRole("list", { name: "2ª trilha de vídeo" }).getByTestId("audio-waveform");
+    const music = page.locator('[aria-label="Faixa da música"]').getByTestId("audio-waveform");
+    await expect(overlay).toHaveCount(1, { timeout: 30_000 });
+    await expect(music).toHaveCount(1, { timeout: 30_000 });
+    await expect(overlay).toHaveAttribute("aria-label", /silenciado/);
+    await music.scrollIntoViewIfNeeded();
+    await expect.poll(() => music.evaluate((el: HTMLCanvasElement) =>
+      el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v > 0),
+    )).toBe(true);
+  });
+
+  test("marcador local, encaixe, navegação e teclado", async ({ page }) => {
+    const ruler = page.getByRole("slider", { name: "Posição de reprodução" });
+    await ruler.focus();
+    await ruler.press("Shift+ArrowRight");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "1");
+    await page.getByRole("button", { name: "Adicionar marcador local" }).click();
+    await expect(page.getByRole("button", { name: "Remover marcador local" })).toBeVisible();
+    await page.getByRole("button", { name: "Ir ao próximo corte ou marcador" }).click();
+    await expect(ruler).toHaveAttribute("aria-valuenow", "4");
+    await page.getByRole("button", { name: "Ir ao corte ou marcador anterior" }).click();
+    await expect(ruler).toHaveAttribute("aria-valuenow", "1");
+    await page.getByRole("button", { name: "Encaixe magnético" }).click();
+    await expect(page.getByRole("button", { name: "Encaixe magnético" })).toHaveAttribute("aria-pressed", "false");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Encaixe magnético" })).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "Ir ao próximo corte ou marcador" }).click();
+    await expect(ruler).toHaveAttribute("aria-valuenow", "1");
+    await page.getByRole("button", { name: "Remover marcador local" }).click();
+    await expect(page.getByRole("button", { name: "Adicionar marcador local" })).toBeVisible();
+  });
+
+  test("corte, seleção exclusiva, propriedades e desfazer", async ({ page }) => {
+    const tl = page.getByTestId("timeline");
+    await tl.getByRole("button", { name: /Clipe 1:/ }).click();
+    await expect(tl.getByRole("button", { name: /Clipe 1:/ })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("navigation", { name: "Atalhos de propriedades" }).getByRole("button", { name: "Áudio" }).click();
+    await expect(page.locator("#studio-clip-audio")).toBeFocused();
+    await page.getByRole("navigation", { name: "Atalhos de propriedades" }).getByRole("button", { name: "Cor" }).click();
+    await expect(page.locator("#studio-clip-color")).toBeFocused();
+    const ruler = page.getByRole("slider", { name: "Posição de reprodução" });
+    await ruler.focus();
+    await ruler.press("Shift+ArrowRight");
+    await page.getByRole("button", { name: "Dividir", exact: true }).click();
+    await expect(tl.getByRole("button", { name: /^Clipe \d+:/ })).toHaveCount(3);
+    await page.getByRole("button", { name: "Desfazer (Ctrl+Z)", exact: true }).click();
+    await expect(tl.getByRole("button", { name: /^Clipe \d+:/ })).toHaveCount(2);
+    await tl.getByRole("button", { name: "Texto: Texto de teste" }).click();
+    await expect(tl.getByRole("button", { name: /Clipe 1:/ })).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "Exportar", exact: true }).click();
+    await expect(page.locator("#exportar")).toBeFocused();
+  });
+
+  test("encaixe magnético corta o fim exatamente no cursor", async ({ page }) => {
+    const tl = page.getByTestId("timeline");
+    const ruler = page.getByRole("slider", { name: "Posição de reprodução" });
+    await tl.getByRole("button", { name: /Clipe 1:/ }).click();
+    await ruler.focus();
+    for (let i = 0; i < 3; i++) await ruler.press("Shift+ArrowRight");
+    await expect(ruler).toHaveAttribute("aria-valuenow", "3");
+    const clip = tl.getByRole("button", { name: /Clipe 1:/ });
+    const box = (await clip.boundingBox())!;
+    const handle = (await tl.locator('[title="Arraste para cortar o fim"]').boundingBox())!;
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - (0.98 * box.width / 4), y, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.getByLabel("Fim no original (s)")).toHaveValue("3");
+    await page.getByRole("button", { name: "Desfazer (Ctrl+Z)", exact: true }).click();
+    await expect(page.getByLabel("Fim no original (s)")).toHaveValue("4");
+  });
+
+  test("mobile: trilhas roláveis e sem estouro horizontal na página", async ({ page }) => {
+    for (const width of [390, 320, 768]) {
+      await page.setViewportSize({ width, height: 780 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      await expect(page.getByRole("slider", { name: "Posição de reprodução" })).toBeAttached();
+    }
+  });
+
+  test("projeto vazio e leitor têm estados reais", async ({ page }) => {
+    await page.goto("/studio-workspace.html?empty");
+    await expect(page.getByRole("button", { name: "Adicionar mídia" })).toBeEnabled();
+    await page.getByRole("button", { name: "Adicionar mídia" }).click();
+    await expect(page.getByRole("textbox", { name: "Buscar vídeos da Biblioteca" })).toBeVisible();
+    await page.goto("/studio-workspace.html?viewer");
+    await expect(page.getByRole("button", { name: "Adicionar marcador local" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Exportar vídeo" })).toBeDisabled();
+    await expect(page.getByRole("slider", { name: "Posição de reprodução" })).toBeVisible();
+  });
+});
+
+test("RC3 — controles de velocidade, preset e quadro-chave no editor",async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto("/studio-workspace.html");
+  const timeline=page.getByTestId("timeline");
+  await timeline.getByRole("button",{name:/Clipe 1:/}).click();
+  await page.getByText("Velocidade e transição",{exact:true}).click();
+  await page.getByRole("combobox",{name:"Velocidade do clipe"}).selectOption("2");
+  await expect(page.getByRole("combobox",{name:"Velocidade do clipe"})).toHaveValue("2");
+  await page.getByText("Presets de edição",{exact:true}).click();
+  await page.getByRole("textbox",{name:"Nome do preset"}).fill("RC3 teste");
+  await page.getByRole("button",{name:"Salvar",exact:true}).click();
+  await page.getByRole("combobox",{name:"Velocidade do clipe"}).selectOption("1");
+  await page.getByRole("button",{name:"Aplicar ao clipe"}).click();
+  await expect(page.getByRole("combobox",{name:"Velocidade do clipe"})).toHaveValue("2");
+  await page.getByText("Quadros-chave (0)",{exact:true}).click();
+  await page.getByRole("button",{name:"Adicionar quadro-chave"}).click();
+  await expect(page.getByText("Quadros-chave (1)",{exact:true})).toBeVisible();
+});
+
+test("RC3 — gravação de microfone local com revisão e descarte",async ({page,context})=>{
+  await context.grantPermissions(["microphone"]);
+  await page.goto("/studio-workspace.html");
+  await page.getByRole("tab",{name:"Áudio",exact:true}).click();
+  await page.getByRole("button",{name:"Gravar microfone"}).click();
+  const stop=page.getByRole("button",{name:"Parar gravação"});
+  await expect(stop).toBeVisible({timeout:15000});
+  await page.waitForTimeout(1500);
+  await stop.click();
+  await expect(page.locator("audio[aria-label='Ouvir narração gravada']")).toBeVisible({timeout:30000});
+  await expect.poll(()=>page.locator("audio[aria-label='Ouvir narração gravada']").evaluate((el: HTMLAudioElement)=>el.duration)).toBeGreaterThan(.8);
+  await page.getByRole("button",{name:"Descartar",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Gravar microfone"})).toBeVisible();
+});

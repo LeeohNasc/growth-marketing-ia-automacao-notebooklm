@@ -25,6 +25,11 @@ function tableQuery(table: string) {
       return q;
     },
     eq() {
+      if (patch && table === "studio_projects") {
+        state.calls.push({ op: "update:studio_projects", args: patch });
+        patch = null;
+        return Promise.resolve({ data: null, error: null });
+      }
       if (patch && table === "editorial_cards" && state.card) {
         state.calls.push({ op: "update:editorial_cards", args: patch });
         const contentChanged = ["page_name", "username", "headline", "format", "media_kind", "fit", "style", "focal", "avatar_path", "media_paths"].some(
