@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  AudioWaveform,
   Magnet,
   Search,
   SkipBack,
@@ -141,6 +142,8 @@ import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { transcribeMedia } from "@/lib/studio/transcribe-client";
 import { Timeline } from "./timeline";
 import { useTimelineThumbnails } from "@/lib/studio/use-timeline-thumbnails";
+import type { WaveformResult } from "@/lib/studio/timeline-waveform";
+import { useTimelineWaveforms } from "@/lib/studio/use-timeline-waveforms";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
 type Source = { blob: Blob; url: string; info: StudioSourceInfo };
@@ -305,6 +308,7 @@ export function StudioEditor(props: Props) {
   const [tlWidth, setTlWidth] = useState(800);
   const [mediaQuery, setMediaQuery] = useState("");
   const [snapping, setSnapping] = useState(true);
+  const [showWaveforms, setShowWaveforms] = useState(false);
   const [markers, setMarkers] = useState<number[]>([]);
   const markerKey = `zellon:studio:markers:${props.workspaceId}:${props.project.id}`;
   useEffect(() => {
@@ -395,6 +399,11 @@ export function StudioEditor(props: Props) {
   }, [videos, mediaQuery]);
   const posterIds = useMemo(() => [...new Set(cfg.clips.map((c) => c.mediaId))], [cfg.clips]);
   const posters = useTimelineThumbnails(sources, posterIds, playing || busy);
+  const waveformIds = useMemo(() => [...new Set(studioMediaIds(cfg))], [cfg]);
+  const waveforms = useTimelineWaveforms(sources, waveformIds, showWaveforms, playing || busy);
+  const waveformPending = waveformIds.filter((id) => !waveforms[id] && !loadError[id]).length;
+  const displayWaveforms = Object.fromEntries(waveformIds.flatMap<[string, WaveformResult]>((id) => waveforms[id] ? [[id, waveforms[id]]] :
+    loadError[id] ? [[id, { status: "unavailable" }]] : []));
   const activeMarkers = markers.filter((m) => m <= total);
   const infos = useMemo(() => {
     const out: Record<string, StudioSourceInfo | null> = {};
@@ -2302,7 +2311,9 @@ export function StudioEditor(props: Props) {
           <span>
             {cfg.clips.length} {cfg.clips.length === 1 ? "clipe" : "clipes"} · {fmtP(total)}
           </span>
+          {showWaveforms && waveformPending > 0 && <span role="status" className="text-[11px]">{playing || busy ? "Ondas pausadas" : `Preparando ondas · ${waveformPending} restantes`}</span>}
           <div className="ml-auto flex flex-wrap items-center gap-0.5" role="group" aria-label="Controles da linha do tempo">
+            <Button type="button" size="sm" variant={showWaveforms ? "secondary" : "ghost"} className="h-8 gap-1 px-2 text-[11px]" disabled={waveformIds.length === 0 && !showWaveforms} aria-pressed={showWaveforms} aria-label="Ondas de áudio" title="Mostrar picos do áudio original na timeline (processamento local)" onClick={() => setShowWaveforms((value) => !value)}><AudioWaveform /> Ondas</Button>
             <Button type="button" size="icon" variant="ghost" className="size-8" disabled={previousPoint === null} onClick={() => navigatePoint(previousPoint)} aria-label="Ir ao corte ou marcador anterior" title="Corte ou marcador anterior"><SkipBack /></Button>
             <Button type="button" size="icon" variant="ghost" className="size-8" disabled={nextPoint === null} onClick={() => navigatePoint(nextPoint)} aria-label="Ir ao próximo corte ou marcador" title="Próximo corte ou marcador"><SkipForward /></Button>
             <Button type="button" size="icon" variant={currentMarker !== undefined ? "secondary" : "ghost"} className="size-8" disabled={!edit || total <= 0 || (currentMarker === undefined && markers.length >= MAX_TIMELINE_MARKERS)} onClick={toggleMarker} aria-pressed={currentMarker !== undefined} aria-label={currentMarker !== undefined ? "Remover marcador local" : "Adicionar marcador local"} title={`Marcadores deste navegador: ${markers.length}/${MAX_TIMELINE_MARKERS}`}><Bookmark /></Button>
@@ -2329,6 +2340,8 @@ export function StudioEditor(props: Props) {
           names={names}
           canEdit={edit}
           posters={posters}
+          showWaveforms={showWaveforms}
+          waveforms={displayWaveforms}
           captions={capCues}
           markers={activeMarkers}
           snapping={snapping}

@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { addClip, addText, EMPTY_CAPTIONS, EMPTY_STUDIO, makeClip, makeText, setTrack, type StudioConfig } from "@reelsflow/domain";
+import { addClip, addOverlay, addText, EMPTY_CAPTIONS, EMPTY_STUDIO, makeClip, makeMusic, makeText, setTrack, type StudioConfig } from "@reelsflow/domain";
 import { StudioEditor } from "../app/w/[workspace]/create/studio/[id]/editor";
 import { ConfirmProvider } from "../components/ui/confirm";
 
@@ -11,14 +11,17 @@ const initial: StudioConfig = addText(
 const captions = setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "manual", cues: [{ id: "cue", s: 1, e: 2, t: "Legenda de teste" }] });
 const root = createRoot(document.getElementById("root")!);
 const params = new URLSearchParams(location.search);
+const multitrack = params.has("audio-layers");
+const layers = multitrack ? { ...addOverlay(initial, { id: "overlay", mediaId: ids.a, sourceDurationS: 4, atS: 0 }) ?? initial, music: makeMusic("music.mp3", "Trilha de teste", 6) } : initial;
 root.render(<ConfirmProvider><StudioEditor
   slug="teste" workspaceId="workspace-sintetico" canEdit={!params.has("viewer")}
-  project={{ id: "studio-sintetico", title: "Projeto de teste", config: params.has("empty") ? EMPTY_STUDIO : initial,
+  project={{ id: "studio-sintetico", title: "Projeto de teste", config: params.has("empty") ? EMPTY_STUDIO : layers,
     renderStatus: "draft", renderError: null, renderedMediaId: null, renderStartedAt: null, captions }}
   captionsAvailable
   library={[
     { id: ids.a, name: "Vídeo horizontal", durationS: 4, size: "1920×1080", hasAudio: true, status: "ready", kind: "video" },
     { id: ids.b, name: "Vídeo vertical", durationS: 3, size: "1080×1920", hasAudio: false, status: "ready", kind: "video" },
+    ...(multitrack ? [{ id: "music.mp3", name: "Trilha de teste", durationS: 6, size: null, hasAudio: true, status: "ready", kind: "audio" as const }] : []),
   ]}
 /></ConfirmProvider>);
 document.body.dataset.ready = "1";

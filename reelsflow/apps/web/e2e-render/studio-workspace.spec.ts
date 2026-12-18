@@ -22,6 +22,41 @@ test.describe("Studio workspace — timeline avançada", () => {
     await expect(page.getByRole("slider", { name: "Posição de reprodução" })).toHaveAttribute("aria-valuenow", "1");
   });
 
+  test("formas de onda reais, fonte sem áudio e modo opcional", async ({ page }) => {
+    const timeline = page.getByTestId("timeline");
+    const toggle = page.getByRole("button", { name: "Ondas de áudio" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(timeline.getByTestId("audio-waveform")).toHaveCount(0);
+    await toggle.click();
+    const canvas = timeline.getByTestId("audio-waveform");
+    await expect(canvas).toHaveCount(1, { timeout: 30_000 });
+    await expect(timeline.getByRole("button", { name: /Clipe 2:/ }).getByText("Sem áudio")).toBeVisible();
+    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
+      const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+      return pixels.some((value, i) => i % 4 === 3 && value > 0);
+    })).toBe(true);
+    await toggle.click();
+    await expect(canvas).toHaveCount(0);
+    await toggle.click();
+    await expect(canvas).toHaveCount(1);
+    await page.setViewportSize({ width: 390, height: 780 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+
+  test("ondas na sobreposição e na música de fundo", async ({ page }) => {
+    await page.goto("/studio-workspace.html?audio-layers");
+    await page.getByRole("button", { name: "Ondas de áudio" }).click();
+    const overlay = page.getByRole("list", { name: "2ª trilha de vídeo" }).getByTestId("audio-waveform");
+    const music = page.locator('[aria-label="Faixa da música"]').getByTestId("audio-waveform");
+    await expect(overlay).toHaveCount(1, { timeout: 30_000 });
+    await expect(music).toHaveCount(1, { timeout: 30_000 });
+    await expect(overlay).toHaveAttribute("aria-label", /silenciado/);
+    await music.scrollIntoViewIfNeeded();
+    await expect.poll(() => music.evaluate((el: HTMLCanvasElement) =>
+      el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v > 0),
+    )).toBe(true);
+  });
+
   test("marcador local, encaixe, navegação e teclado", async ({ page }) => {
     const ruler = page.getByRole("slider", { name: "Posição de reprodução" });
     await ruler.focus();

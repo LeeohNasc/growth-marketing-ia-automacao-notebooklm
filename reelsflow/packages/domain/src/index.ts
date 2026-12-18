@@ -21,3 +21,5 @@ export * from "./assistant";
 export * from "./smart-import";
 export * from "./long-video";
 export * from "./studio/timeline-tools";
+
+export * from "./studio/waveform";

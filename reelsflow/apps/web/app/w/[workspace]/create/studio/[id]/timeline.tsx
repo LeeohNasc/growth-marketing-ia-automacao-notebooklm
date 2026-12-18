@@ -3,6 +3,8 @@ import { useRef } from "react";
 import { Captions, Film, Music, PictureInPicture2, Type, VolumeX } from "lucide-react";
 import { MIN_CLIP_S, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig, type TimelineCue, formatClock, snapLayerStart, snapTimelineTime } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
+import type { WaveformResult } from "@/lib/studio/timeline-waveform";
+import { Waveform } from "./waveform";
 
 const fmt = (s: number) => formatClock(s);
 const LABEL_WIDTH = 100;
@@ -35,7 +37,7 @@ export function Timeline({
   cfg, t, pxPerS, selected, names, canEdit, onSelect, onSeek, onTrim, onMove,
   selectedText = null, onSelectText, onMoveText,
   selectedOverlay = null, onSelectOverlay, onMoveOverlay,
-  captions = [], onSelectCaption, posters = {}, markers = [], snapping = true,
+  captions = [], onSelectCaption, posters = {}, markers = [], snapping = true, showWaveforms = false, waveforms = {},
 }: {
   cfg: StudioConfig;
   t: number;
@@ -58,7 +60,11 @@ export function Timeline({
   posters?: Record<string, string>;
   markers?: readonly number[];
   snapping?: boolean;
+  showWaveforms?: boolean;
+  waveforms?: Record<string, WaveformResult>;
 }) {
+  const videoH = showWaveforms ? VIDEO_H + 22 : VIDEO_H;
+  const audioLaneH = showWaveforms ? LANE_H + 22 : LANE_H;
   const total = totalDuration(cfg);
   const starts = clipStarts(cfg);
   const width = Math.max(total * pxPerS + 32, 220);
@@ -118,11 +124,11 @@ export function Timeline({
       <div className="flex min-w-full" style={{ width: width + LABEL_WIDTH }}>
         <div className="sticky left-0 z-20 shrink-0 border-r bg-background" style={{ width: LABEL_WIDTH }}>
           <div className="flex items-center border-b px-2 text-[10px] text-muted-foreground" style={{ height: RULER_H }}>Trilhas</div>
-          {label("Vídeo", Film, VIDEO_H)}
-          {(cfg.overlays?.length ?? 0) > 0 && label("Sobreposição", PictureInPicture2, LANE_H)}
+          {label("Vídeo", Film, videoH)}
+          {(cfg.overlays?.length ?? 0) > 0 && label("Sobreposição", PictureInPicture2, audioLaneH)}
           {texts.length > 0 && label("Texto", Type, Math.max(1, textRows.length) * LANE_H)}
           {captions.length > 0 && label("Legendas", Captions, LANE_H)}
-          {label("Música", Music, LANE_H)}
+          {label("Música", Music, audioLaneH)}
         </div>
         <div className="relative min-w-0 flex-1 select-none">
           <div ref={rulerRef} role="slider" tabIndex={0} aria-label="Posição de reprodução" aria-valuemin={0} aria-valuemax={total}
@@ -149,7 +155,7 @@ export function Timeline({
             ))}
           </div>
 
-          <ol className="relative flex shrink-0 items-stretch border-b border-border/60 bg-muted/10" style={{ height: VIDEO_H }} aria-label="Clipes na linha do tempo">
+          <ol className="relative flex shrink-0 items-stretch border-b border-border/60 bg-muted/10" style={{ height: videoH }} aria-label="Clipes na linha do tempo">
             {cfg.clips.length === 0 && <li className="flex w-full items-center px-3 text-xs text-muted-foreground">Adicione um vídeo em Mídia para começar.</li>}
             {cfg.clips.map((c, i) => {
               const w = clipDuration(c) * pxPerS;
@@ -166,10 +172,11 @@ export function Timeline({
                     title={names[c.mediaId] ?? "Vídeo"}
                     className={cn("relative flex h-full w-full min-w-0 flex-col justify-end overflow-hidden rounded-md border text-left text-[11px] leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", sel ? "border-primary bg-primary/25 ring-1 ring-inset ring-primary" : "border-primary/35 bg-primary/10 hover:border-primary")}>
                     {poster && w >= 24 && <span aria-hidden data-testid="timeline-thumbnail" className="pointer-events-none absolute inset-y-0 left-0 w-24 max-w-full bg-cover bg-center opacity-80" style={{ backgroundImage: `url(${poster})` }} />}
-                    <span className={cn("relative flex min-w-0 flex-col gap-0.5 bg-background/85 px-2 py-1", sel && w >= 36 && "px-3", poster && w >= 160 && "ml-24 bg-transparent")}>
+                    <span className={cn("relative flex min-w-0 flex-col gap-0.5 bg-background/85 px-2 py-1", sel && w >= 36 && "px-3", poster && w >= 160 && !showWaveforms && "ml-24 bg-transparent")}>
                       <span className="truncate font-medium">{names[c.mediaId] ?? "Vídeo"}</span>
                       {w >= 40 && <span className="flex items-center gap-1 text-muted-foreground text-tech">{fmt(clipDuration(c))}{c.muted && <VolumeX size={12} aria-hidden />}</span>}
                     </span>
+                    {showWaveforms && <span className="relative mx-2 mb-0.5 block min-w-0"><Waveform result={waveforms[c.mediaId]} inS={c.inS} outS={c.outS} muted={c.muted || c.volume === 0} /></span>}
                   </button>
                   {canEdit && sel && w >= 18 && (["in", "out"] as const).map((edge) => (
                     <span key={edge} role="presentation" title={edge === "in" ? "Arraste para cortar o início (ripple)" : "Arraste para cortar o fim"}
@@ -182,18 +189,19 @@ export function Timeline({
           </ol>
 
           {(cfg.overlays?.length ?? 0) > 0 && (
-            <ul className={minor} style={{ height: LANE_H }} aria-label="2ª trilha de vídeo">
+            <ul className={minor} style={{ height: audioLaneH }} aria-label="2ª trilha de vídeo">
               {cfg.overlays!.map((o, i) => {
                 const prev = cfg.overlays?.[i - 1];
                 const next = cfg.overlays?.[i + 1];
                 const lower = prev ? prev.startAtS + overlayDuration(prev) : 0;
                 const upper = (next?.startAtS ?? total) - overlayDuration(o);
                 return (
-                <li key={o.id} className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border px-1.5 text-[11px]", canEdit && "cursor-grab touch-none active:cursor-grabbing", selectedOverlay === o.id ? "border-primary bg-primary/30" : "border-chart-4/60 bg-chart-4/20", o.startAtS >= total && "opacity-50")}
+                <li key={o.id} className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border px-1.5 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5", canEdit && "cursor-grab touch-none active:cursor-grabbing", selectedOverlay === o.id ? "border-primary bg-primary/30" : "border-chart-4/60 bg-chart-4/20", o.startAtS >= total && "opacity-50")}
                   style={{ left: o.startAtS * pxPerS, width: overlayDuration(o) * pxPerS }}
                   onPointerDown={(e) => { if (e.button !== 0) return; onSelectOverlay?.(o.id); if (canEdit && onMoveOverlay && upper >= lower) dragPointer(e, (d) => onMoveOverlay(o.id, Math.max(lower, Math.min(upper, moveStart(o.startAtS, overlayDuration(o), d))))); }}>
-                  <PictureInPicture2 size={13} className="shrink-0" aria-hidden />
-                  <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`2ª trilha ${i + 1}: ${names[o.mediaId] ?? "vídeo"}`} onClick={() => onSelectOverlay?.(o.id)}>{names[o.mediaId] ?? "Vídeo"} · {o.layout === "pip" ? "PiP" : "dividida"}</button>
+                  <span className="flex min-w-0 items-center gap-1"><PictureInPicture2 size={13} className="shrink-0" aria-hidden />
+                  <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`2ª trilha ${i + 1}: ${names[o.mediaId] ?? "vídeo"}`} onClick={() => onSelectOverlay?.(o.id)}>{names[o.mediaId] ?? "Vídeo"} · {o.layout === "pip" ? "PiP" : "dividida"}</button></span>
+                  {showWaveforms && <Waveform result={waveforms[o.mediaId]} inS={o.inS} outS={o.outS} muted={o.muted || o.volume === 0} />}
                 </li>
                 );
               })}
@@ -225,10 +233,11 @@ export function Timeline({
             </div>
           )}
 
-          <div className={minor} style={{ height: LANE_H }} aria-label="Faixa da música">
+          <div className={minor} style={{ height: audioLaneH }} aria-label="Faixa da música">
             {cfg.music && win ? (
-              <div className="absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border border-chart-3/60 bg-chart-3/20 px-2 text-[11px]" style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}>
-                <Music size={13} className="shrink-0" aria-hidden /><span className="truncate">{cfg.music.name ?? "Música"}</span>
+              <div className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border border-chart-3/60 bg-chart-3/20 px-2 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5")} style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}>
+                <span className="flex min-w-0 items-center gap-1"><Music size={13} className="shrink-0" aria-hidden /><span className="truncate">{cfg.music.name ?? "Música"}</span></span>
+                {showWaveforms && <Waveform result={waveforms[cfg.music.mediaId]} inS={cfg.music.inS} outS={cfg.music.inS + win.to - win.from} muted={cfg.music.volume === 0} />}
               </div>
             ) : <p className="px-2 py-1.5 text-[11px] text-muted-foreground">{cfg.music ? "Música fora do vídeo" : "Sem música de fundo"}</p>}
           </div>
