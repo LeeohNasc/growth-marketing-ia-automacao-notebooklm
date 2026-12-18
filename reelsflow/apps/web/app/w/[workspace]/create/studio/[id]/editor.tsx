@@ -4,6 +4,11 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
+  Magnet,
+  Search,
+  SkipBack,
+  SkipForward,
   CalendarPlus,
   Columns2,
   Copy,
@@ -35,6 +40,9 @@ import {
   PictureInPicture2,
 } from "lucide-react";
 import {
+  adjacentTimelinePoint,
+  MAX_TIMELINE_MARKERS,
+  normalizeTimelineMarkers,
   COLOR_ADJUST_KEYS,
   COLOR_PRESETS,
   COLOR_PRESET_IDS,
@@ -132,6 +140,7 @@ import { CaptionsPanel, type CaptionSaveState, type TranscribeState } from "./ca
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { transcribeMedia } from "@/lib/studio/transcribe-client";
 import { Timeline } from "./timeline";
+import { useTimelineThumbnails } from "@/lib/studio/use-timeline-thumbnails";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
 type Source = { blob: Blob; url: string; info: StudioSourceInfo };
@@ -160,7 +169,7 @@ const COLOR_LABELS: Record<(typeof COLOR_ADJUST_KEYS)[number], string> = {
 };
 const TL_MIN = 152;
 const TL_MAX = 360;
-const TL_DEFAULT = 160;
+const TL_DEFAULT = 230;
 /** A linha do tempo nunca toma mais que esta fração da altura do editor: a prévia continua sendo a área principal. */
 const TL_MAX_FRACTION = 0.42;
 const store = (k: string, v: string) => {
@@ -294,6 +303,16 @@ export function StudioEditor(props: Props) {
   const [playing, setPlaying] = useState(false);
   const [zoomPx, setZoomPx] = useState<number | null>(null); // null = ajustar à largura
   const [tlWidth, setTlWidth] = useState(800);
+  const [mediaQuery, setMediaQuery] = useState("");
+  const [snapping, setSnapping] = useState(true);
+  const [markers, setMarkers] = useState<number[]>([]);
+  const markerKey = `zellon:studio:markers:${props.workspaceId}:${props.project.id}`;
+  useEffect(() => {
+    try {
+      setMarkers(normalizeTimelineMarkers(JSON.parse(localStorage.getItem(markerKey) ?? "[]")));
+      setSnapping(localStorage.getItem("zellon:studio:snap") !== "0");
+    } catch { setMarkers([]); }
+  }, [markerKey]);
   const tlRef = useRef<HTMLElement>(null);
   const [tlH, setTlH] = useState(TL_DEFAULT);
   // Layout do workspace: painéis recolhíveis (lembrados neste navegador) e modo foco.
@@ -365,10 +384,18 @@ export function StudioEditor(props: Props) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
   const total = totalDuration(cfg);
-  const fitPx = Math.max(8, Math.min(240, (tlWidth - 96) / Math.max(1, total)));
+  // A régua começa depois dos rótulos fixos das trilhas.
+  const fitPx = Math.max(0.1, Math.min(240, (tlWidth - 144) / Math.max(1, total)));
   const pxPerS = zoomPx ?? fitPx;
   const names = useMemo(() => Object.fromEntries(library.map((m) => [m.id, m.name])), [library]);
   const videos = useMemo(() => library.filter((m) => m.kind === "video"), [library]);
+  const visibleVideos = useMemo(() => {
+    const normalized = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return videos.filter((m) => normalized(m.name).includes(normalized(mediaQuery.trim())));
+  }, [videos, mediaQuery]);
+  const posterIds = useMemo(() => [...new Set(cfg.clips.map((c) => c.mediaId))], [cfg.clips]);
+  const posters = useTimelineThumbnails(sources, posterIds, playing || busy);
+  const activeMarkers = markers.filter((m) => m <= total);
   const infos = useMemo(() => {
     const out: Record<string, StudioSourceInfo | null> = {};
     for (const id of studioMediaIds(cfg)) out[id] = sources[id]?.info ?? null;
@@ -604,6 +631,8 @@ export function StudioEditor(props: Props) {
     const at = selIndex >= 0 ? selIndex + 1 : cfgRef.current.clips.length;
     apply((c) => addClip(c, clip, at));
     setSelected(clip.id);
+    setSelectedText(null);
+    setSelectedOverlay(null);
   }
 
   /** Coloca o vídeo na 2ª trilha a partir do cursor (no primeiro espaço livre), como PiP. */
@@ -617,6 +646,8 @@ export function StudioEditor(props: Props) {
       return;
     }
     apply(() => next);
+    setSelected(null);
+    setSelectedText(null);
     setSelectedOverlay(id);
   }
 
@@ -850,10 +881,10 @@ export function StudioEditor(props: Props) {
   const overlayIds = (cfg.overlays ?? []).map((o) => o.id).join(",");
   useEffect(() => {
     const list = cfg.overlays ?? [];
-    if (!list.length || (selectedOverlay && list.some((o) => o.id === selectedOverlay))) return;
+    if (selected || selectedText || !list.length || (selectedOverlay && list.some((o) => o.id === selectedOverlay))) return;
     setSelectedOverlay(overlayAt(cfg, tRef.current)?.overlay.id ?? list[0]!.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reage só à lista de ids e à seleção
-  }, [overlayIds, selectedOverlay]);
+  }, [overlayIds, selectedOverlay, selected, selectedText]);
   tRef.current = t;
 
   /** Posiciona os elementos de mídia no instante `time` (pausado). */
@@ -1137,7 +1168,7 @@ export function StudioEditor(props: Props) {
     const id = newId();
     const before = cfgRef.current;
     apply((c) => splitAt(c, tRef.current, id));
-    if (cfgRef.current !== before || histRef.current.present !== before) setSelected(id);
+    if (cfgRef.current !== before || histRef.current.present !== before) { setSelected(id); setSelectedText(null); setSelectedOverlay(null); }
   }, [apply]);
   const removeSelected = useCallback(() => {
     if (!selected) return;
@@ -1148,7 +1179,7 @@ export function StudioEditor(props: Props) {
   // ------------------------------------------------------------ textos sobrepostos (M3)
   const selectText = useCallback((id: string | null) => {
     setSelectedText(id);
-    if (id) setSelected(null);
+    if (id) { setSelected(null); setSelectedOverlay(null); }
   }, []);
   const addTextHere = useCallback(() => {
     const id = newId();
@@ -1321,15 +1352,18 @@ export function StudioEditor(props: Props) {
   }, [focus]);
 
   // "Exportar" da barra superior: garante que o painel com a exportação esteja aberto (saindo do modo foco) e leva até ele.
-  const goToExport = () => {
+  const jumpToInspector = (id: string) => {
     if (focus) exitFocus();
     setPropsOpen(true);
-    store("rf.studio.props", "1");
     requestAnimationFrame(() => {
-      const el = document.getElementById("exportar");
+      const el = document.getElementById(id);
       el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       el?.focus({ preventScroll: true });
     });
+  };
+  const goToExport = () => {
+    store("rf.studio.props", "1");
+    jumpToInspector("exportar");
   };
 
   // Altura do editor (limita a linha do tempo) e maior retângulo no formato do projeto que cabe na área da prévia, sem cortes.
@@ -1406,6 +1440,22 @@ export function StudioEditor(props: Props) {
   // ------------------------------------------------------------ UI
   const pct = Math.round(render.progress * 100);
   const starts = clipStarts(cfg);
+  const navigationPoints = [0, ...starts, total, ...activeMarkers];
+  const previousPoint = adjacentTimelinePoint(t, navigationPoints, -1);
+  const nextPoint = adjacentTimelinePoint(t, navigationPoints, 1);
+  const currentMarker = activeMarkers.find((m) => Math.abs(m - t) <= 0.04);
+  const toggleMarker = () => {
+    const next = normalizeTimelineMarkers(currentMarker !== undefined
+      ? markers.filter((m) => m !== currentMarker)
+      : [...markers, Math.min(t, total)]);
+    setMarkers(next);
+    store(markerKey, JSON.stringify(next));
+  };
+  const navigatePoint = (point: number | null) => {
+    if (point === null) return;
+    setPlaying(false);
+    seek(point);
+  };
   const toolBtn = (k: Tool, Icon: typeof Film, label: string) => (
     <button
       type="button"
@@ -1512,7 +1562,7 @@ export function StudioEditor(props: Props) {
         <section
           id="studio-tool-panel"
           role="tabpanel"
-          aria-label={tool === "media" ? "Mídia" : tool === "audio" ? "Áudio" : "Texto"}
+          aria-label={tool === "media" ? "Mídia" : tool === "audio" ? "Áudio" : tool === "captions" ? "Legendas" : "Texto"}
           className={cn(
             "scrollbar-rf relative order-4 grid max-h-[60dvh] shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto border-b p-3 lg:order-none lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r",
             !libOpen && "lg:hidden",
@@ -1597,14 +1647,30 @@ export function StudioEditor(props: Props) {
                 </label>
               </div>
               {uploadMsg && <p className="text-xs text-muted-foreground" aria-live="polite">{uploadMsg}</p>}
+              {videos.length > 0 && (
+                <label className="relative block">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <Input className="h-9 pl-8" value={mediaQuery} onChange={(e) => setMediaQuery(e.target.value)} aria-label="Buscar vídeos da Biblioteca" placeholder="Buscar vídeos…" />
+                </label>
+              )}
               {videos.length === 0 ? (
                 <p className="text-xs text-muted-foreground">Nenhum vídeo na Biblioteca. Envie um MP4 ou MOV (até 50 MB).</p>
+              ) : visibleVideos.length === 0 ? (
+                <div className="grid gap-2 text-xs text-muted-foreground">
+                  Nenhum vídeo encontrado.
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setMediaQuery("")}>Limpar busca</Button>
+                </div>
               ) : (
                 <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5" aria-label="Vídeos da Biblioteca">
-                  {videos.map((m) => (
-                    <li key={m.id} className="flex items-center gap-2 rounded-lg border px-2 py-1.5">
+                  {visibleVideos.map((m) => (
+                    <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-md border border-border/70 px-2 py-2 hover:bg-muted/20">
+                      {posters[m.id] ? (
+                        <span aria-hidden className="h-8 w-10 shrink-0 rounded bg-cover bg-center" style={{ backgroundImage: `url(${posters[m.id]})` }} />
+                      ) : (
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-muted/40 text-muted-foreground" aria-hidden><Film size={15} /></span>
+                      )}
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-medium">{m.name}</p>
+                        <p className="line-clamp-2 text-xs font-medium" title={m.name}>{m.name}</p>
                         <p className="text-[11px] text-muted-foreground">
                           {m.durationS ? fmtS(m.durationS) : sources[m.id] ? fmtS(sources[m.id]!.info.durationS) : "—"}
                           {m.hasAudio === false ? " · sem áudio" : ""}
@@ -1612,24 +1678,26 @@ export function StudioEditor(props: Props) {
                         </p>
                         {loadError[m.id] && <p className="text-[11px] text-destructive">{loadError[m.id]}</p>}
                       </div>
-                      <Button type="button" size="icon" variant="outline" className="size-8" onClick={() => void addFromLibrary(m.id)} disabled={!edit || Boolean(loading[m.id])} aria-label={`Adicionar ${m.name} à linha do tempo`}>
-                        {loading[m.id] ? <Loader2 className="animate-spin" /> : <Plus />}
-                      </Button>
-                      {m.kind !== "audio" && (
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          className="size-8"
-                          onClick={() => void overlayFromLibrary(m.id)}
-                          disabled={!edit || Boolean(loading[m.id]) || cfg.clips.length === 0}
-                          aria-label={`Sobrepor ${m.name} (2ª trilha, a partir do cursor)`}
-                          title="Sobrepor (PiP / tela dividida)"
-                          data-testid="overlay-add"
-                        >
-                          <PictureInPicture2 />
+                      <div className="col-span-2 flex gap-1">
+                        <Button type="button" size="sm" variant="outline" className="h-8 min-w-0 flex-1 px-1 text-xs" onClick={() => void addFromLibrary(m.id)} disabled={!edit || Boolean(loading[m.id])} aria-label={`Adicionar ${m.name} à linha do tempo`}>
+                          {loading[m.id] ? <Loader2 className="animate-spin" /> : <Plus />} Adicionar
                         </Button>
-                      )}
+                        {m.kind !== "audio" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 min-w-0 flex-1 px-1 text-xs"
+                            onClick={() => void overlayFromLibrary(m.id)}
+                            disabled={!edit || Boolean(loading[m.id]) || cfg.clips.length === 0}
+                            aria-label={`Sobrepor ${m.name} (2ª trilha, a partir do cursor)`}
+                            title="Sobrepor (PiP / tela dividida)"
+                            data-testid="overlay-add"
+                          >
+                            <PictureInPicture2 /> Sobrepor
+                          </Button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -1643,6 +1711,8 @@ export function StudioEditor(props: Props) {
                 total={total}
                 onSelect={(id) => {
                   setSelectedOverlay(id);
+                  setSelected(null);
+                  setSelectedText(null);
                   const o = cfgRef.current.overlays?.find((x) => x.id === id);
                   if (o && (tRef.current < o.startAtS || tRef.current >= o.startAtS + (o.outS - o.inS))) {
                     setPlaying(false);
@@ -1786,6 +1856,17 @@ export function StudioEditor(props: Props) {
               className={cn("block max-h-full max-w-full rounded-lg border bg-black object-contain", !view.w && "h-full", tool === "text" && (cfg.texts?.length ?? 0) > 0 && "touch-none")}
               style={view.w ? { width: view.w, height: view.h } : { aspectRatio: `${out.width} / ${out.height}` }}
             />
+            {total === 0 && !focus && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background p-4 text-center">
+                <span className="grid size-12 place-items-center rounded-xl border bg-background/90 text-muted-foreground"><Film size={24} aria-hidden /></span>
+                <p className="rounded bg-background/90 px-2 py-1 text-sm font-medium">Comece com um vídeo</p>
+                <Button type="button" size="sm" disabled={!edit} onClick={() => {
+                  setTool("media");
+                  toggleLib(true);
+                  requestAnimationFrame(() => document.getElementById("studio-tool-panel")?.scrollIntoView({ block: "nearest" }));
+                }}><Plus /> Adicionar mídia</Button>
+              </div>
+            )}
             {safeZones && view.w && (cfg.format ?? "9:16") === "9:16" ? (
               // Guia aproximado (só na prévia, não sai no arquivo): faixas onde a interface de Reels/Shorts/TikTok costuma cobrir.
               <div
@@ -1804,7 +1885,7 @@ export function StudioEditor(props: Props) {
           {(cfg.format ?? "9:16") === "9:16" ? (
             <label className="flex items-center gap-2 self-start text-[11px] text-muted-foreground">
               <input type="checkbox" checked={safeZones} onChange={(e) => setSafeZones(e.target.checked)} data-testid="studio-safe-zones-toggle" className="accent-[var(--color-primary)]" />
-              Mostrar zonas seguras (Reels, Shorts, TikTok) — guia aproximado, não sai no vídeo
+              Zonas seguras de redes sociais (só na prévia)
             </label>
           ) : null}
           {Object.entries(sources).map(([id, s]) => (
@@ -1910,7 +1991,12 @@ export function StudioEditor(props: Props) {
           aria-label="Propriedades"
           className={cn("scrollbar-rf relative order-5 grid shrink-0 grid-cols-[minmax(0,1fr)] content-start px-4 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:border-l", !propsOpen && "lg:hidden", focus && "max-lg:hidden")}
         >
-          <PanelSection title={sel ? `Clipe ${selIndex + 1} de ${cfg.clips.length}` : "Clipe"} aria-label="Clipe selecionado">
+          <nav aria-label="Atalhos de propriedades" className="sticky top-0 z-10 -mx-4 flex flex-wrap gap-1 border-b bg-background px-2 py-2">
+            {([["studio-clip", "Vídeo"], ["studio-clip-audio", "Áudio"], ["studio-clip-color", "Cor"], ["exportar", "Saída"]] as const).map(([id, label]) => (
+              <Button key={id} type="button" size="sm" variant="ghost" className="h-8 flex-1 px-1.5 text-xs" disabled={id !== "exportar" && id !== "studio-clip" && !sel} onClick={() => jumpToInspector(id)}>{label}</Button>
+            ))}
+          </nav>
+          <PanelSection id="studio-clip" tabIndex={-1} className="scroll-mt-14" title={sel ? `Clipe ${selIndex + 1} de ${cfg.clips.length}` : "Clipe"} aria-label="Clipe selecionado">
             {!sel ? (
               <p className="text-xs text-muted-foreground">Selecione um clipe na linha do tempo para cortar, ajustar o áudio ou o enquadramento.</p>
             ) : (
@@ -1923,16 +2009,6 @@ export function StudioEditor(props: Props) {
                   <SecondsField label="Início no original (s)" value={sel.inS} disabled={!edit} onCommit={(v) => apply((c) => trimClip(c, sel.id, { inS: v }), `in-${sel.id}`)} />
                   <SecondsField label="Fim no original (s)" value={sel.outS} disabled={!edit} onCommit={(v) => apply((c) => trimClip(c, sel.id, { outS: v }), `out-${sel.id}`)} />
                 </div>
-                {slider("Volume", sel.volume, 0, 2, 0.05, sel.muted ? "mudo" : `${Math.round(sel.volume * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { volume: v }), `vol-${sel.id}`))}
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={sel.muted} onChange={(e) => apply((c) => updateClip(c, sel.id, { muted: e.target.checked }))} />
-                  Silenciar este clipe
-                </label>
-                {slider("Fade entrada", sel.fadeInS ?? 0, 0, Math.min(10, clipDuration(sel)), 0.1, `${(sel.fadeInS ?? 0).toFixed(1)} s`, (v) => apply((c) => updateClip(c, sel.id, { fadeInS: v }), `fi-${sel.id}`))}
-                {slider("Fade saída", sel.fadeOutS ?? 0, 0, Math.min(10, clipDuration(sel)), 0.1, `${(sel.fadeOutS ?? 0).toFixed(1)} s`, (v) => apply((c) => updateClip(c, sel.id, { fadeOutS: v }), `fo-${sel.id}`))}
-                <Button type="button" size="sm" variant="ghost" className="justify-self-start" disabled={cfg.clips.length < 2} onClick={() => apply((c) => applyFadesToAll(c, sel.id))}>
-                  Aplicar fades a todos os clipes
-                </Button>
                 {slider("Zoom", sel.zoom, 1, 3, 0.05, `${Math.round(sel.zoom * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { zoom: v }), `z-${sel.id}`))}
                 {slider("Horizontal", sel.offsetX, -1, 1, 0.02, sel.offsetX === 0 ? "centro" : sel.offsetX < 0 ? "esquerda" : "direita", (v) => apply((c) => updateClip(c, sel.id, { offsetX: v }), `x-${sel.id}`))}
                 {slider("Vertical", sel.offsetY, -1, 1, 0.02, sel.offsetY === 0 ? "centro" : sel.offsetY < 0 ? "acima" : "abaixo", (v) => apply((c) => updateClip(c, sel.id, { offsetY: v }), `y-${sel.id}`))}
@@ -1967,7 +2043,27 @@ export function StudioEditor(props: Props) {
           </PanelSection>
 
           {sel && (
+            <PanelSection id="studio-clip-audio" tabIndex={-1} className="scroll-mt-14" title="Áudio do clipe" aria-label="Áudio do clipe">
+              <fieldset className="grid gap-3" disabled={!edit}>
+                <legend className="sr-only">Volume e fades</legend>
+                {slider("Volume", sel.volume, 0, 2, 0.05, sel.muted ? "mudo" : `${Math.round(sel.volume * 100)}%`, (v) => apply((c) => updateClip(c, sel.id, { volume: v }), `vol-${sel.id}`))}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={sel.muted} onChange={(e) => apply((c) => updateClip(c, sel.id, { muted: e.target.checked }))} />
+                  Silenciar este clipe
+                </label>
+                {slider("Fade entrada", sel.fadeInS ?? 0, 0, Math.min(10, clipDuration(sel)), 0.1, `${(sel.fadeInS ?? 0).toFixed(1)} s`, (v) => apply((c) => updateClip(c, sel.id, { fadeInS: v }), `fi-${sel.id}`))}
+                {slider("Fade saída", sel.fadeOutS ?? 0, 0, Math.min(10, clipDuration(sel)), 0.1, `${(sel.fadeOutS ?? 0).toFixed(1)} s`, (v) => apply((c) => updateClip(c, sel.id, { fadeOutS: v }), `fo-${sel.id}`))}
+                <Button type="button" size="sm" variant="ghost" className="justify-self-start" disabled={cfg.clips.length < 2} onClick={() => apply((c) => applyFadesToAll(c, sel.id))}>
+                  Aplicar fades a todos os clipes
+                </Button>
+              </fieldset>
+            </PanelSection>
+          )}
+          {sel && (
             <PanelSection
+              id="studio-clip-color"
+              tabIndex={-1}
+              className="scroll-mt-14"
               aria-label="Cor do clipe"
               title={
                 <span className="inline-flex items-center gap-1.5">
@@ -2014,7 +2110,7 @@ export function StudioEditor(props: Props) {
             </PanelSection>
           )}
 
-          <section id="exportar" tabIndex={-1} className="grid scroll-mt-4 gap-3 border-b py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <section id="exportar" tabIndex={-1} className="grid scroll-mt-14 gap-3 border-b py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <h2 className="text-sm font-semibold">Exportar</h2>
             {pendingLoad && (
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
@@ -2206,13 +2302,19 @@ export function StudioEditor(props: Props) {
           <span>
             {cfg.clips.length} {cfg.clips.length === 1 ? "clipe" : "clipes"} · {fmtP(total)}
           </span>
-          <span className="ml-auto max-md:hidden">Arraste para reordenar · alças para cortar · S divide · Del exclui</span>
+          <div className="ml-auto flex flex-wrap items-center gap-0.5" role="group" aria-label="Controles da linha do tempo">
+            <Button type="button" size="icon" variant="ghost" className="size-8" disabled={previousPoint === null} onClick={() => navigatePoint(previousPoint)} aria-label="Ir ao corte ou marcador anterior" title="Corte ou marcador anterior"><SkipBack /></Button>
+            <Button type="button" size="icon" variant="ghost" className="size-8" disabled={nextPoint === null} onClick={() => navigatePoint(nextPoint)} aria-label="Ir ao próximo corte ou marcador" title="Próximo corte ou marcador"><SkipForward /></Button>
+            <Button type="button" size="icon" variant={currentMarker !== undefined ? "secondary" : "ghost"} className="size-8" disabled={!edit || total <= 0 || (currentMarker === undefined && markers.length >= MAX_TIMELINE_MARKERS)} onClick={toggleMarker} aria-pressed={currentMarker !== undefined} aria-label={currentMarker !== undefined ? "Remover marcador local" : "Adicionar marcador local"} title={`Marcadores deste navegador: ${markers.length}/${MAX_TIMELINE_MARKERS}`}><Bookmark /></Button>
+            {markers.length > 0 && <Button type="button" size="sm" variant="ghost" className="h-8 px-1.5 text-[11px]" disabled={!edit} onClick={() => { setMarkers([]); store(markerKey, "[]"); }} title="Limpar todos os marcadores deste navegador">Limpar marcas</Button>}
+            <Button type="button" size="icon" variant={snapping ? "secondary" : "ghost"} className="size-8" aria-pressed={snapping} aria-label="Encaixe magnético" title="Encaixe magnético em cortes, cursor e marcadores" onClick={() => { setSnapping(!snapping); store("zellon:studio:snap", snapping ? "0" : "1"); }}><Magnet /></Button>
+          </div>
           {zoomPx !== null && (
             <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setZoomPx(null)}>
               Ajustar
             </Button>
           )}
-          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={() => setZoomPx(Math.max(8, pxPerS / 1.5))} aria-label="Diminuir zoom da linha do tempo">
+          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={() => setZoomPx(Math.max(0.1, pxPerS / 1.5))} aria-label="Diminuir zoom da linha do tempo">
             <ZoomOut />
           </Button>
           <Button type="button" size="icon" variant="ghost" className="size-7" onClick={() => setZoomPx(Math.min(240, pxPerS * 1.5))} aria-label="Aumentar zoom da linha do tempo">
@@ -2226,9 +2328,29 @@ export function StudioEditor(props: Props) {
           selected={selected}
           names={names}
           canEdit={edit}
-          onSelect={setSelected}
+          posters={posters}
+          captions={capCues}
+          markers={activeMarkers}
+          snapping={snapping}
+          onSelectCaption={(cue) => {
+            setSelected(cue.clipId);
+            setSelectedText(null);
+            setSelectedOverlay(null);
+            setTool("captions");
+            if (!libOpen) toggleLib(true);
+          }}
+          onSelect={(id) => {
+            setSelected(id);
+            setSelectedText(null);
+            setSelectedOverlay(null);
+            if (id && !focus && !propsOpen) setPropsOpen(true);
+          }}
           onSeek={(x) => (setPlaying(false), seek(x))}
-          onTrim={(id, patch) => apply((c) => trimClip(c, id, patch), `trim-${id}-${"inS" in patch ? "in" : "out"}`)}
+          onTrim={(id, patch) => {
+            // Congela a escala automática ao cortar via alça para a borda acompanhar o ponteiro.
+            if (zoomPx === null) setZoomPx(pxPerS);
+            apply((c) => trimClip(c, id, patch), `trim-${id}-${"inS" in patch ? "in" : "out"}`);
+          }}
           onMove={(id, to) => apply((c) => moveClip(c, id, to))}
           selectedText={selectedText}
           onSelectText={(id) => {
@@ -2240,6 +2362,8 @@ export function StudioEditor(props: Props) {
           selectedOverlay={selectedOverlay}
           onSelectOverlay={(id) => {
             setSelectedOverlay(id);
+            setSelected(null);
+            setSelectedText(null);
             setTool("media");
             if (!libOpen) toggleLib(true);
           }}

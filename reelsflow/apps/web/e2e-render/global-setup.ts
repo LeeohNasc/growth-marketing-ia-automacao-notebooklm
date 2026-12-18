@@ -102,6 +102,28 @@ export default async function setup() {
       },
     ],
   });
+  // Studio real: somente o Supabase e server actions são substituídos por stubs.
+  await build({
+    entryPoints: [path.join(__dirname, "studio-workspace-harness.tsx")],
+    outfile: path.join(site, "studio-workspace.js"),
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    logLevel: "error",
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{
+      name: "studio-harness-aliases",
+      setup(b) {
+        b.onResolve({ filter: /^@\/lib\/supabase\/client$/ }, () => ({ path: path.join(__dirname, "fake-supabase.ts") }));
+        b.onResolve({ filter: /^next\/link$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /\/actions$/ }, (a) => a.importer.includes("/create/studio/") ? { path: path.join(__dirname, "stubs.tsx") } : undefined);
+        b.onResolve({ filter: /^@\// }, async (a) => b.resolve("./" + a.path.slice(2), { resolveDir: web, kind: a.kind }));
+      },
+    }],
+  });
+  writeFileSync(path.join(site, "studio-workspace.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root" class="h-dvh min-h-0"></main><script type="module" src="/studio-workspace.js"></script></body></html>`);
   // CSS do próprio app (Tailwind compilado no build do Next) para as capturas terem o visual real.
   // Turbopack grava o CSS em .next/static/chunks/*.css (webpack usava .next/static/css).
   const css = ["css", "chunks"]
