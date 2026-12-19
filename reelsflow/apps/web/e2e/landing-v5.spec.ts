@@ -4,10 +4,41 @@ import { expect, test, type Page } from "@playwright/test";
  * Landing V5 na rota "/". Só roda com o build feito com ZELLON_LANDING_V5=1 (ver next.config.ts);
  * sem a flag, a home React anterior continua valendo e é coberta por public.spec.ts e i18n.spec.ts.
  */
-test.skip(process.env.ZELLON_LANDING_V5 !== "1", "landing V5 desligada neste build");
+/**
+ * O proxy (sessão do Supabase + proteção de rotas) não roda nos arquivos de /zellon-landing-pro/. Estes testes provam que
+ * isso não abre rotas privadas nem tira os cabeçalhos de segurança — valem com e sem a flag.
+ */
+test.describe("landing V5 × proxy", () => {
+  for (const path of ["/w", "/w/qualquer/create/studio/1", "/account", "/onboarding", "/reset-password"]) {
+    test(`rota privada ${path} continua exigindo login`, async ({ request }) => {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect([302, 303, 307, 308]).toContain(res.status());
+      expect(res.headers()["location"] ?? "").toMatch(/\/login(\?|$)/);
+    });
+  }
+  test("caminhos que imitam o prefixo da landing não escapam do proxy", async ({ request }) => {
+    for (const path of ["/zellon-landing-pro/../w", "/zellon-landing-pro/%2e%2e/w", "/zellon-landing-prox/w", "/w/zellon-landing-pro/assets/app.js"]) {
+      const res = await request.get(path, { maxRedirects: 0 });
+      // ou o proxy manda para o login, ou a rota simplesmente não existe — nunca 200 com conteúdo privado
+      if (res.status() !== 404) expect(res.headers()["location"] ?? "", path).toMatch(/\/login(\?|$)/);
+    }
+  });
+  test("arquivos da landing mantêm os cabeçalhos de segurança e não tocam em cookies", async ({ request }) => {
+    for (const path of ["/zellon-landing-pro/index.html", "/zellon-landing-pro/assets/app.js", "/zellon-landing-pro/assets/locale.js"]) {
+      const res = await request.get(path);
+      expect(res.status(), path).toBe(200);
+      expect(res.headers()["content-security-policy"], path).toContain("default-src 'self'");
+      expect(res.headers()["x-frame-options"], path).toBe("DENY");
+      expect(res.headers()["set-cookie"], path).toBeUndefined();
+    }
+  });
+});
+
 
 const ALLOWED = new Set(["/", "/signup", "/login", "/privacy", "/terms"]);
 const H1 = { "pt-BR": "Crie, edite e publique.", en: "Create, edit and publish.", es: "Crea, edita y publica." };
+
+const img_ = (page: Page) => page.locator("#demo-image");
 
 function watchErrors(page: Page) {
   const errs: string[] = [];
@@ -18,6 +49,7 @@ function watchErrors(page: Page) {
 }
 
 test.describe("landing V5", () => {
+  test.skip(process.env.ZELLON_LANDING_V5 !== "1", "landing V5 desligada neste build");
   test("GET / entrega a V5 sem redirecionar, com cabeçalhos de segurança", async ({ request }) => {
     const res = await request.get("/", { maxRedirects: 0 });
     expect(res.status()).toBe(200);
@@ -72,13 +104,17 @@ test.describe("landing V5", () => {
     await page.getByRole("tab", { name: "Calendário" }).click();
     await expect(img).toHaveAttribute("src", /calendario\.webp$/);
     await page.getByRole("tab", { name: "Calendário" }).press("ArrowRight");
-    await expect(page.getByRole("tab", { name: "Estúdio" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Editor de vídeo" })).toHaveAttribute("aria-selected", "true");
     const theme = await page.locator("html").getAttribute("data-theme");
     if (isMobile) {
       await page.locator(".mobile-menu summary").click();
       await page.locator(".mobile-theme").click();
     } else await page.locator("#theme-toggle").click();
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", theme ?? "");
+    for (const [tab, img] of [["Auto Clips", "clips"], ["Card Editorial", "card"], ["Legendas", "legendas"], ["Biblioteca", "biblioteca"], ["Tela Dividida", "estudio"]]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(img_(page)).toHaveAttribute("src", new RegExp(`${img}\\.webp$`));
+    }
     await page.locator('[data-zoom="studio-image"]').click();
     await expect(page.locator("#image-dialog")).toBeVisible();
     await page.keyboard.press("Escape");
