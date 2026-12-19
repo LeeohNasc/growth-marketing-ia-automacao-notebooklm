@@ -8,8 +8,11 @@
 - Testes: `e2e/landing-v5.spec.ts` (roda com a flag; sem ela é pulado e `public.spec.ts`/`i18n.spec.ts` cobrem a home antiga).
 
 ## Conteúdo (19/12/2026)
-- Demonstração com 10 telas capturadas do app (ambiente local fictício, `scripts/ux/ambiente-ux.sh`): Central de comando, Compositor,
-  Calendário, Editor de vídeo, Legendas, Auto Clips, Tela Dividida, Card Editorial, Biblioteca, Resultados.
+- Demonstração com 10 telas capturadas do app. Editor, Legendas, Auto Clips, Tela Dividida, Card Editorial e Compositor foram
+  capturados na homologação (workspace de demonstração) usando o próprio VSL do Zellon como mídia: legendas geradas pela transcrição
+  (Groq/Whisper) e Auto Clips com 4 momentos sugeridos pela IA (transcrição de 13 trechos, duração 15 s). Nada foi exportado,
+  publicado ou agendado. Central de comando, Calendário, Resultados e Biblioteca seguem do ambiente local fictício
+  (`scripts/ux/ambiente-ux.sh`); a Biblioteca da homologação contém vídeos de terceiros e não foi usada.
 - Recursos descritos só com o que foi implementado e validado (editor com 2ª faixa, textos, música, filtros e MP4; legendas por
   transcrição ou SRT/VTT; Auto Clips; Card Editorial; Tela Dividida). **Não anunciados:** velocidade, keyframes, transições e 3ª trilha
   (Studio Advanced RC3 validado só localmente com mídia sintética) e edição em lote (indisponível).
@@ -21,4 +24,3 @@
 ## Antes de produção (decisão do proprietário)
 - Remover `noindex,nofollow` das três páginas.
 - Aprovar preços (se houver) antes de qualquer valor na seção de planos.
-- Recapturar o Auto Clips com cortes sugeridos (no ambiente local os vídeos fictícios têm 3 s e não geram cortes).
