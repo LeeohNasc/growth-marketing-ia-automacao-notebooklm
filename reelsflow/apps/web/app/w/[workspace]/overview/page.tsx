@@ -278,119 +278,8 @@ export default async function OverviewPage({ params, searchParams }: { params: P
         }
       />
 
-      {attention.length > 0 && (
-        <section aria-labelledby="att-title" className="rounded-xl border bg-card px-3 shadow-card sm:px-4">
-          <div className="flex flex-wrap items-center gap-2 py-3">
-            <h2 id="att-title" className="text-sm font-semibold">Precisa da sua ação</h2>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{plural(attention.length, "item", "itens")}</span>
-          </div>
-          <ul className="divide-y border-t">
-            {attention.map((a) => (
-              <li key={a.key} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
-                <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", toneCls[a.tone])}>
-                  <a.icon className="size-4" aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="break-words text-sm font-medium leading-snug">{a.title}</p>
-                  <p className="mt-0.5 break-words text-xs leading-relaxed text-muted-foreground">{a.detail}</p>
-                </div>
-                {a.href && a.cta && (
-                  <Button asChild size="sm" variant="ghost" className="col-start-2 -ml-2 w-fit px-2 text-primary sm:col-start-auto sm:ml-0">
-                    <Link href={`/w/${slug}/${a.href}`}>
-                      {a.cta} <ArrowRight aria-hidden />
-                    </Link>
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {showSteps && (
-        <Card className="p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-card-title">Primeiros passos</h2>
-            <span className="text-sm tabular-nums text-muted-foreground">
-              {doneCount} de {steps.length} concluídos
-            </span>
-          </div>
-          <div className="mt-4 h-2 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Progresso dos primeiros passos">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
-          </div>
-          <ol className="mt-2 grid divide-y">
-            {steps.map((st, i) => {
-              const current = st === nextStep;
-              return (
-                <li key={st.title} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3 py-3 sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] sm:items-center">
-                  {st.done ? <CheckCircle2 className="size-5 text-success" aria-hidden /> : <Circle className={current ? "size-5 text-primary" : "size-5 text-muted-foreground"} aria-hidden />}
-                  <div className="min-w-0">
-                    <p className={st.done ? "font-medium text-muted-foreground" : "font-medium"}>
-                      <span className="sr-only">{st.done ? "Concluído: " : `Passo ${i + 1}, pendente: `}</span>
-                      {st.title}
-                    </p>
-                    {!st.done && <p className="text-sm text-muted-foreground">{st.hint}</p>}
-                  </div>
-                  {!st.done && st.href && st.cta && (
-                    <Button asChild size="sm" variant={current ? "default" : "outline"} className="col-start-2 w-fit sm:col-start-auto">
-                      <Link href={`/w/${slug}/${st.href}`}>{st.cta}</Link>
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
-      )}
-
       {!brandNew && (
         <>
-          <section aria-labelledby="week-title" className="grid gap-2.5">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 id="week-title" className="text-[0.9375rem] font-semibold">Próximos 7 dias</h2>
-              <span className="text-xs text-muted-foreground">Planejado (tracejado) · Agendado (sólido)</span>
-              <Link href={`/w/${slug}/calendar?view=week`} className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary-on-tint hover:underline">
-                Abrir calendário <ArrowRight className="size-4" aria-hidden />
-              </Link>
-            </div>
-            <ol className="scrollbar-rf grid auto-cols-[minmax(8.75rem,1fr)] grid-flow-col gap-2 overflow-x-auto pb-1">
-              {weekDays.map((d) => {
-                const shown = d.items.slice(0, 3);
-                const more = d.items.length - shown.length;
-                return (
-                  <li key={d.date} className={cn("flex min-h-32 min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-2.5", d.isToday && "border-primary ring-2 ring-primary/15")}>
-                    <Link href={`/w/${slug}/calendar?view=day&date=${d.date}`} className="flex items-baseline justify-between rounded text-xs font-semibold capitalize text-muted-foreground hover:text-foreground">
-                      <span>{d.isToday ? "Hoje" : d.weekday}</span>
-                      <span className="text-base text-foreground">{d.day}</span>
-                    </Link>
-                    {shown.map((j) => (
-                      <Link
-                        key={j.id}
-                        href={`/w/${slug}/calendar?view=day&date=${d.date}`}
-                        className={cn(
-                          "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-accent",
-                          j.status === "draft" ? "border border-dashed border-border-strong text-muted-foreground" : "bg-muted",
-                          PROBLEM.has(j.status) && "bg-destructive/10 text-destructive",
-                        )}
-                        title={`${j.media ?? "Mídia removida"} · ${j.account ?? ""}`}
-                      >
-                        <NetworkIcon platform={j.platform} className="size-3.5 shrink-0" />
-                        <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">{time.format(new Date(j.scheduled_at))}</span>
-                        <span className="truncate">{j.media ?? "Mídia removida"}</span>
-                      </Link>
-                    ))}
-                    {more > 0 && (
-                      <Link href={`/w/${slug}/calendar?view=day&date=${d.date}`} className="text-xs font-medium text-primary-on-tint hover:underline">
-                        +{more} mais
-                      </Link>
-                    )}
-                    {d.items.length === 0 && <span className="mt-auto text-xs text-muted-foreground/70">Livre</span>}
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-
           <section aria-label="Indicadores" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {kpis.map((k) => (
               <Link
@@ -524,6 +413,119 @@ export default async function OverviewPage({ params, searchParams }: { params: P
             </div>
           </div>
         </>
+      )}
+
+      {attention.length > 0 && (
+        <section aria-labelledby="att-title" className="rounded-xl border bg-card px-3 shadow-card sm:px-4">
+          <div className="flex flex-wrap items-center gap-2 py-3">
+            <h2 id="att-title" className="text-sm font-semibold">Precisa da sua ação</h2>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{plural(attention.length, "item", "itens")}</span>
+          </div>
+          <ul className="divide-y border-t">
+            {attention.map((a) => (
+              <li key={a.key} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
+                <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", toneCls[a.tone])}>
+                  <a.icon className="size-4" aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium leading-snug">{a.title}</p>
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-muted-foreground">{a.detail}</p>
+                </div>
+                {a.href && a.cta && (
+                  <Button asChild size="sm" variant="ghost" className="col-start-2 -ml-2 w-fit px-2 text-primary sm:col-start-auto sm:ml-0">
+                    <Link href={`/w/${slug}/${a.href}`}>
+                      {a.cta} <ArrowRight aria-hidden />
+                    </Link>
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {showSteps && (
+        <Card className="p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-card-title">Primeiros passos</h2>
+            <span className="text-sm tabular-nums text-muted-foreground">
+              {doneCount} de {steps.length} concluídos
+            </span>
+          </div>
+          <div className="mt-4 h-2 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Progresso dos primeiros passos">
+            <div className="h-full rounded-full bg-primary" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+          </div>
+          <ol className="mt-2 grid divide-y">
+            {steps.map((st, i) => {
+              const current = st === nextStep;
+              return (
+                <li key={st.title} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3 py-3 sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] sm:items-center">
+                  {st.done ? <CheckCircle2 className="size-5 text-success" aria-hidden /> : <Circle className={current ? "size-5 text-primary" : "size-5 text-muted-foreground"} aria-hidden />}
+                  <div className="min-w-0">
+                    <p className={st.done ? "font-medium text-muted-foreground" : "font-medium"}>
+                      <span className="sr-only">{st.done ? "Concluído: " : `Passo ${i + 1}, pendente: `}</span>
+                      {st.title}
+                    </p>
+                    {!st.done && <p className="text-sm text-muted-foreground">{st.hint}</p>}
+                  </div>
+                  {!st.done && st.href && st.cta && (
+                    <Button asChild size="sm" variant={current ? "default" : "outline"} className="col-start-2 w-fit sm:col-start-auto">
+                      <Link href={`/w/${slug}/${st.href}`}>{st.cta}</Link>
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </Card>
+      )}
+
+      {!brandNew && (
+          <section aria-labelledby="week-title" className="grid gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 id="week-title" className="text-[0.9375rem] font-semibold">Próximos 7 dias</h2>
+              <span className="text-xs text-muted-foreground">Planejado (tracejado) · Agendado (sólido)</span>
+              <Link href={`/w/${slug}/calendar?view=week`} className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary-on-tint hover:underline">
+                Abrir calendário <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            </div>
+            <ol className="scrollbar-rf grid auto-cols-[minmax(8.75rem,1fr)] grid-flow-col gap-2 overflow-x-auto pb-1">
+              {weekDays.map((d) => {
+                const shown = d.items.slice(0, 3);
+                const more = d.items.length - shown.length;
+                return (
+                  <li key={d.date} className={cn("flex min-h-32 min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-2.5", d.isToday && "border-primary ring-2 ring-primary/15")}>
+                    <Link href={`/w/${slug}/calendar?view=day&date=${d.date}`} className="flex items-baseline justify-between rounded text-xs font-semibold capitalize text-muted-foreground hover:text-foreground">
+                      <span>{d.isToday ? "Hoje" : d.weekday}</span>
+                      <span className="text-base text-foreground">{d.day}</span>
+                    </Link>
+                    {shown.map((j) => (
+                      <Link
+                        key={j.id}
+                        href={`/w/${slug}/calendar?view=day&date=${d.date}`}
+                        className={cn(
+                          "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-accent",
+                          j.status === "draft" ? "border border-dashed border-border-strong text-muted-foreground" : "bg-muted",
+                          PROBLEM.has(j.status) && "bg-destructive/10 text-destructive",
+                        )}
+                        title={`${j.media ?? "Mídia removida"} · ${j.account ?? ""}`}
+                      >
+                        <NetworkIcon platform={j.platform} className="size-3.5 shrink-0" />
+                        <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">{time.format(new Date(j.scheduled_at))}</span>
+                        <span className="truncate">{j.media ?? "Mídia removida"}</span>
+                      </Link>
+                    ))}
+                    {more > 0 && (
+                      <Link href={`/w/${slug}/calendar?view=day&date=${d.date}`} className="text-xs font-medium text-primary-on-tint hover:underline">
+                        +{more} mais
+                      </Link>
+                    )}
+                    {d.items.length === 0 && <span className="mt-auto text-xs text-muted-foreground/70">Livre</span>}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
       )}
     </div>
   );
