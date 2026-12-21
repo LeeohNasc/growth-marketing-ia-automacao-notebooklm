@@ -1,0 +1,66 @@
+# Zellon AI — estado dos testes
+
+Atualizado em 21/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
+"Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
+
+## Rodada 21/12/2026 (container novo, ambiente local descartável)
+
+| Suíte | Comando | Resultado | Observação |
+|---|---|---|---|
+| Typecheck (web) | `pnpm exec tsc --noEmit` (apps/web) | OK | |
+| Lint (5 pacotes) | `pnpm lint` | OK | connectors, domain, worker, supabase/tests, web |
+| Build | `next build` com e sem `ZELLON_LANDING_V5=1` | OK / OK | Supabase fictício (`127.0.0.1:9`) |
+| Domínio | `vitest run` (packages/domain) | **405/405** | |
+| Banco: RLS, isolamento entre clientes, regras | `pnpm test:db` | **342/342** | Postgres efêmero; migrations 1→51 em ordem |
+| Banco na ordem da homologação (46 por último) | `test-db.sh` com a 46 depois da 51 | **342/342** | Ver `HISTORICO_MIGRATIONS.md` |
+| Rotas (provedores simulados) | idem | **43/43** | |
+| Worker (integração) | idem | **163 ok, 5 pulados** | |
+| E2E app, build **sem** a flag V5 | `playwright test` | **112 ok, 28 pulados** | Pulados = testes da Landing V5 (exigem a flag) |
+| E2E app, build **com** a flag V5 | `ZELLON_LANDING_V5=1 playwright test` | **128 ok, 4 pulados, 8 falhas esperadas** | As 8 são `public.spec`/`i18n.spec` da home antiga (fallback), substituída pela V5 quando a flag está ligada. Landing V5 sem falhas |
+| Editores (render real no Chromium) | `playwright test -c playwright.editorial.config.ts` | **86 ok, 6 pulados** | Inclui RC3 (velocidade, quadro-chave, transições, 3 trilhas, MP4 real) e microfone **simulado** |
+| Botão "cabe em 50 MB" (novo) | `studio-workspace.spec.ts` | **ok** | Bloqueia, sugere 1080 média, aplica com um clique, estimativa ≤ 50 MB |
+| Exportações longas + memória | `STUDIO_LONG=1 … studio-long` | **6/6** | Tabela abaixo |
+| Verificação dos editores (script de navegação) | `docs/evidencias/editores-ux/verificacao-editores.cjs` contra o app local | **59/61** | 2 falhas não são regressão: Tela Dividida de exemplo sem vídeos escolhidos (ambiente) e check antigo que exige Auto Clips com vídeo pré-escolhido (comportamento removido de propósito na 5.4 P3) |
+| Upload com espaços, acentos e especiais | Biblioteca, app local | **ok** | `Vídeo de ação — teste.mp4`, `a&b #1 (çã) [x] 50% ü.mp4`: nome preservado, caminho seguro `…/original.mp4` |
+| Reuso de transcrição salva (Auto Clips) | app local, transcrição semeada no banco local | **ok** | "Pronto: transcrição salva, 2 trechos."; sem transcrição → mensagem clara |
+
+### Exportação longa (Chromium headless, desktop; mídia sintética com quadro branco + bipe a cada 10 s)
+| Caso | Tamanho | Cabe em 50 MB | Pico RSS Chromium | Heap JS | Sincronia A/V máx. | SSIM | Cortes |
+|---|---|---|---|---|---|---|---|
+| 30 s 1080 alta | 14,4 MB | sim | 1339 MB | 244 MB | 11 ms | 0,99 | exatos |
+| 1 min 1080 alta | 28,8 MB | sim | 1383 MB | 315 MB | 16 ms | 0,99 | exatos |
+| 3 min 1080 alta | 86,8 MB | **não** (bloqueado antes) | 1445 MB | 332 MB | 16 ms | 0,99 | exatos |
+| 3 min 1080 média | 55,6 MB | **não** | 1481 MB | 322 MB | 16 ms | 0,99 | exatos |
+| 3 min 720 média | 27,4 MB | sim | 1299 MB | 208 MB | 16 ms | 0,99 | exatos |
+| 1 min 720 alta | 14,0 MB | sim | 1256 MB | 163 MB | 16 ms | 0,99 | exatos |
+
+Memória: pico de 1,26–1,48 GB no Chromium desktop. Celulares modestos continuam sendo risco (não medido em aparelho real).
+
+## Achados desta rodada
+- **Falso alarme corrigido no diagnóstico:** o "upload com nome acentuado não entra na fila" visto na homologação em 19/12
+  era do Playwright (`setInputFiles` por caminho descarta nomes não-ASCII neste ambiente), não do app. Testes de upload
+  devem passar o arquivo como `{ name, mimeType, buffer }`.
+- A suíte editorial lê o CSS de `.next/static`: **rodar `next build` antes**, senão ~20 testes de layout falham por falta
+  de CSS (não é regressão).
+- O login local tem limite de tentativas; scripts que fazem muitos logins seguidos recebem "Muitas tentativas" (correto).
+
+## Não executado (e por quê)
+| Item | Motivo | Como validar |
+|---|---|---|
+| Verificação dos editores **na homologação** (63 itens) | Senha da conta demo ficou no container anterior; redefinir não está autorizado | Senha num arquivo do scratchpad, ou validação manual |
+| Microfone **real** | Sem dispositivo no container | Procedimento manual abaixo |
+| Publicação real (Meta/TikTok/YouTube via Zernio) | Contas e permissões de terceiros | Depende de aprovação dos provedores |
+| Stripe ao vivo | Proibido (só modo teste) | — |
+| Dropbox real | Falta arquivo autorizado | — |
+| Memória em celular real | Sem aparelho | Manual |
+
+## Gravação de áudio — procedimento manual (microfone real)
+1. Chrome ou Edge atualizado, com microfone físico; abrir um projeto no Studio → aba **Áudio** → **Gravar microfone**.
+2. Na 1ª vez, o navegador pede permissão: **Permitir**. Falar 5–10 s com uma contagem ("um, dois, três…").
+3. **Parar gravação** → deve aparecer o player "Ouvir narração gravada"; ouvir e conferir que a voz está nítida e completa.
+4. **Descartar** → o botão "Gravar microfone" volta. Gravar de novo e manter a narração.
+5. Negar a permissão (cadeado da barra de endereço → Microfone → Bloquear) e tentar gravar: deve aparecer mensagem de
+   permissão negada, sem travar o editor (comportamento esperado, **ainda não verificado**: os testes automáticos só
+   cobrem a permissão concedida).
+6. Exportar 15–30 s com a narração: no MP4, a voz deve sair em sincronia com a contagem e com o volume ajustado.
+7. Registrar navegador, sistema, microfone e resultado neste arquivo.
