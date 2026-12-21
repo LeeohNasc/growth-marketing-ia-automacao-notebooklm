@@ -88,3 +88,48 @@ Rollback da 39: reaplicar o corpo de `ai_begin` da migration 38 (mesma assinatur
 Rollback da 40: `docs/rollback/20261217000040_down.sql` (recria `ai_begin` da 39 e `ai_finish` da 38).
 Rollback da 41: `docs/rollback/20261218000041_down.sql` (remove guarda, RPC e registro; perde só os hashes do registro).
 Rollback da 42: `docs/rollback/20261219000042_down.sql` (volta às regras da 41; remove a RPC de períodos pagos e a coluna `scheduled_cancellations`). Testado localmente: aplicar → desfazer → reaplicar.
+
+## Atualização 21/12/2026 (consistência homologação × repositório) — fonte atual
+Leitura somente (`list_migrations` e `supabase_migrations.schema_migrations`); nada foi aplicado nem alterado no remoto.
+
+**Contagens**
+| Onde | Registros | Conteúdo |
+|---|---|---|
+| Repositório | 46 arquivos | numeração 1–51 **sem** 12, 13, 14, 16 e 18 (nunca existiram nesta linha) |
+| Homologação (`oejdfucnvrsusdbjkfmm`) | 46 registros | 1–11, 15, 17, 19–45, 47–51 (= 45) **+** `media_imports_report_bytes_fix`; **falta a 46** |
+| Produção (`mxeazufhstmdvpvhfjhw`) | 13 registros | 1–11, 15, 17 (relido em 21/12). Pendentes: 19–51 = **32** |
+
+As duas contagens "46" são coincidência: repositório e homologação não têm o mesmo conjunto. Os registros remotos usam a
+data/hora da aplicação como versão (ex.: `20261216230403`), não o número do arquivo (`20261225000048`): por isso
+`supabase db push` tentaria reaplicar tudo. **Continua proibido usar `db push`** neste projeto.
+
+**`media_imports_report_bytes_fix` (homologação, versão `20261216230403`)**
+- Uma única instrução: `create or replace function public.report_media_import(...)`.
+- Corpo da função **idêntico** ao que está hoje em `20261225000048_media_imports.sql` (md5 do corpo sem espaços
+  `1f085b29…` nos três: registro da correção, função viva em `pg_proc` e arquivo do repositório; 1 única sobrecarga).
+- Conclusão: a correção foi aplicada na homologação depois da 48 e **incorporada ao próprio arquivo 48** no repositório.
+  Banco limpo a partir do repositório chega ao mesmo estado. **Não há divergência efetiva; nenhuma migration corretiva é
+  necessária.** Não registrar a correção como arquivo novo (duplicaria a função sem efeito).
+
+**Conferência das demais (34–51, as que guardam o SQL no histórico remoto)**: md5 do SQL sem comentários e sem espaços,
+remoto × arquivo: 34–45 e 47–51 **idênticos** (a 48 após remover a função corrigida dos dois lados). As 1–33 não têm SQL
+guardado no histórico remoto; foram reconciliadas pelo conteúdo nas atualizações anteriores.
+
+**Migration 46 (`plan_ai_quotas`) — pendente na homologação, segura para aplicação fora de ordem**
+- Nenhum objeto dela existe na homologação (coluna `ai_settings.enforce_plan_quotas`, funções `app.plan_quotas_on`,
+  `app.ai_request_plan_quota`, `app.transcribe_job_plan_quota` e os 2 gatilhos: ausentes).
+- 47–51 não dependem de nenhum objeto da 46 (busca no repositório). A 46 depende só de 5, 21 e 43 (`app.limit_error`,
+  `quota_reserve/commit/release`, `transcribe_jobs.billed_seconds`), todas já aplicadas.
+- Efeito ao aplicar: **nenhuma mudança de comportamento** (`enforce_plan_quotas = false` por padrão; não altera planos nem preços).
+- Não é idempotente (`add column` e `create trigger` sem `if not exists`); reaplicar falha **inteira** dentro da transação,
+  sem estado parcial (testado). Aplicar uma única vez, pela ferramenta de migration (nova versão com timestamp), nunca por `db push`.
+- Rollback: `docs/rollback/20261223000046_down.sql` (testado: desfaz → reaplica sobre 47–51).
+
+**Validação local (21/12, banco descartável, `scripts/test-db.sh`)**
+| Cenário | Banco (RLS e regras) | Rotas (provedores simulados) | Worker |
+|---|---|---|---|
+| Ordem do repositório (1…51) | 342/342 | 43/43 | 163 ok, 5 pulados |
+| Ordem da homologação (… 51 e **46 por último**) | 342/342 | 43/43 | 163 ok, 5 pulados |
+| Stack Supabase local: down da 46 → reaplicar após 51 → reaplicar de novo | ok | — | 2ª aplicação recusada sem efeito parcial |
+
+**Pendente (exige sua autorização):** aplicar a 46 na homologação. Produção continua sem nenhuma das 19–51.
