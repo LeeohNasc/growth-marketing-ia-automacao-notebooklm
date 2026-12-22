@@ -18,6 +18,8 @@ import {
   canEncodeAudio,
   type InputAudioTrack,
 } from "mediabunny";
+import type { CaptionStyle, TimelineCue } from "@reelsflow/domain";
+import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import {
   BT709_LIMITED,
   SPLIT_OUTPUT,
@@ -160,7 +162,7 @@ export class PcmReader {
 export async function renderSplitVideo(
   cfg: SplitConfig,
   blobs: Record<SplitSlot, Blob>,
-  opts: { onProgress?: (p: number) => void; signal?: AbortSignal } = {},
+  opts: { onProgress?: (p: number) => void; signal?: AbortSignal; captions?: { cues: readonly TimelineCue[]; style: CaptionStyle } | null } = {},
 ): Promise<SplitRenderResult> {
   if (typeof VideoEncoder === "undefined") {
     throw new SplitRenderError("no_webcodecs", "Este navegador não consegue gerar vídeo. Use o Chrome, Edge ou Safari atualizados no computador.");
@@ -287,6 +289,8 @@ export async function renderSplitVideo(
     let thumbnail: Blob | null = null;
     const thumbAt = Math.min(frames - 1, fps);
 
+    const caps = opts.captions?.cues.length ? opts.captions : null;
+    if (caps) await ensureCaptionFont(caps.style);
     for (let i = 0; i < frames; i++) {
       if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Renderização cancelada.");
       ctx.fillStyle = "#000";
@@ -301,6 +305,8 @@ export async function renderSplitVideo(
           sample.close();
         }
       }
+      // legendas gravadas no quadro: mesma função e mesmo tempo da prévia
+      if (caps) drawCaptions(ctx, caps.cues, caps.style, i / fps, W, H);
       if (i === thumbAt) thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
       const rgba = ctx.getImageData(0, 0, W, H).data;
       const frame = new VideoSample(rgbaToI420Limited(rgba, W, H, yuv), {

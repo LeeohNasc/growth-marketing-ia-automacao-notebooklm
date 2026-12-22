@@ -1,3 +1,4 @@
+// v4 (22/12/2026): 66 = v3 + aba Legendas da Tela Dividida (só abre a aba, não liga nada).
 // v3 (22/12/2026): 65 = v2 + 2 do botão "Usar transcrição salva" (disponibilidade antes do clique; reuso sem chamar a API).
 // v2 (22/12/2026): 63 verificações = as 61 de 2be6414 (uma atualizada para a 5.4 P3) + 2 novas (ordem do Início e
 // Zonas seguras na linha dos controles da prévia 9:16). Credencial FORA do código: DEMO_EMAIL e SENHA_FILE (arquivo local,
@@ -90,6 +91,9 @@ const focusedInfo = (p) => p.evaluate(() => { const a = document.activeElement; 
       if (thumbs) { decoded = await p.locator("[data-testid^=split-source-] video").evaluateAll((vs) => vs.filter((v) => v.readyState >= 2 && v.videoWidth > 0).length); hrefs.split = h; break; }
     }
     ok("split: miniaturas reais dos vídeos selecionados", thumbs === 2 && decoded === 2, `miniaturas=${thumbs} decodificadas=${decoded}`);
+    await p.getByRole("tab", { name: "Legendas" }).click().catch(() => {}); await p.waitForTimeout(500);
+    ok("split: aba Legendas com opção de legendas automáticas", await p.getByTestId("split-captions-on").isVisible().catch(() => false));
+    await p.getByRole("tab", { name: "Fontes" }).click().catch(() => {});
     ok("split: Trocar posição disponível", (await p.getByRole("button", { name: /Trocar posição/ }).count()) >= 1);
     ok("split: Gerar vídeo final sempre visível", await p.getByRole("heading", { name: "Gerar vídeo final" }).isVisible());
     await p.locator("header").getByRole("button", { name: "Exportar", exact: true }).click(); await p.waitForTimeout(600);

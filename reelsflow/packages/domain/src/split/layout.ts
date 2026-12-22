@@ -1,3 +1,5 @@
+import { CAPTION_PRESETS, normalizeCaptionStyle, type CaptionCue, type CaptionStyle, type TimelineCue } from "../studio/captions";
+import { TRANSCRIBE_LANGUAGES, type TranscribeLanguage } from "../studio/transcript";
 /**
  * Tela Dividida (Split Screen) — regras puras de composição, sem I/O.
  * Usadas pela prévia E pelo arquivo final (mesmas contas = mesmo enquadramento).
@@ -43,7 +45,11 @@ export type SplitConfig = {
   bottom: ClipConfig;
   audio: { mode: AudioMode; topVolume: number; bottomVolume: number };
   duration: DurationMode;
+  /** Legendas automáticas (opcional). Os trechos vêm da transcrição salva do vídeo-fonte; aqui só a escolha e o estilo. */
+  captions?: SplitCaptions | null;
 };
+
+export type SplitCaptions = { on: boolean; source: SplitSlot; language: TranscribeLanguage; style: CaptionStyle };
 
 export const DEFAULT_CLIP: ClipConfig = { startS: 0, endS: null, zoom: 1, offsetX: 0, offsetY: 0 };
 
@@ -204,6 +210,7 @@ export function normalizeSplit(raw: unknown): SplitConfig {
       bottomVolume: vol(a.bottomVolume, 0.35),
     },
     duration: (["main", "loop_other", "shortest"] as const).includes(r.duration as DurationMode) ? (r.duration as DurationMode) : "main",
+    captions: normalizeSplitCaptions(r.captions),
   };
 }
 
@@ -218,4 +225,59 @@ export function mixPcm(a: Float32Array | null, b: Float32Array | null, gainA: nu
     out[i] = v > 1 ? 1 : v < -1 ? -1 : v;
   }
   return out;
+}
+
+// ------------------------------------------------------------ legendas
+/** Centro vertical da divisa entre os dois vídeos (0..1): posição padrão das legendas. */
+export function splitDividerY(ratio: SplitRatio, out: { width: number; height: number } = SPLIT_OUTPUT): number {
+  return splitRects(ratio, out).bottom.y / out.height;
+}
+
+export function defaultSplitCaptions(cfg: Pick<SplitConfig, "ratio" | "audio" | "main">): SplitCaptions {
+  // fonte padrão: o vídeo cujo áudio vai para o arquivo (ou o principal, se mistura/mudo)
+  const source: SplitSlot = cfg.audio.mode === "top" || cfg.audio.mode === "bottom" ? cfg.audio.mode : cfg.main;
+  return { on: true, source, language: "pt", style: { ...CAPTION_PRESETS.bold, y: splitDividerY(cfg.ratio) } };
+}
+
+export function normalizeSplitCaptions(raw: unknown): SplitCaptions | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<Record<keyof SplitCaptions, unknown>>;
+  return {
+    on: r.on === true,
+    source: r.source === "bottom" ? "bottom" : "top",
+    language: TRANSCRIBE_LANGUAGES.includes(r.language as TranscribeLanguage) ? (r.language as TranscribeLanguage) : "pt",
+    style: normalizeCaptionStyle(r.style),
+  };
+}
+
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/**
+ * Trechos da transcrição (tempo da ORIGEM do vídeo-fonte) → linha do tempo do vídeo final, com o mesmo mapeamento de
+ * `sourceTime`: recorta ao trecho escolhido, desloca pelo início e repete a cada volta quando o fonte é o secundário em
+ * `loop_other`. Corta no fim do vídeo final. Resultado ordenado (exigido por `captionAt`).
+ */
+export function splitCaptionCues(cfg: SplitConfig, cues: readonly CaptionCue[], durations: Record<SplitSlot, number>): TimelineCue[] {
+  const cap = cfg.captions;
+  if (!cap?.on || !cues.length) return [];
+  const s = cap.source;
+  const len = clipLength(cfg[s], durations[s]);
+  const total = outputDuration(cfg, durations);
+  if (!(len > 0) || !(total > 0)) return [];
+  const start = clamp(cfg[s].startS, 0, durations[s]);
+  const loops = cfg.duration === "loop_other" && s !== cfg.main ? Math.ceil(total / len - 1e-9) : 1;
+  const out: TimelineCue[] = [];
+  for (let k = 0; k < loops; k++) {
+    const map = (x: number) => k * len + x - start;
+    for (const c of cues) {
+      const a = Math.max(c.s, start);
+      const b = Math.min(c.e, start + len);
+      if (b - a < 0.05 || map(a) >= total) continue;
+      const words = c.words
+        ?.filter((w) => w.s >= a - 1e-3 && w.e <= b + 1e-3 && map(w.s) < total)
+        .map((w) => ({ w: w.w, s: r3(map(w.s)), e: r3(Math.min(map(w.e), total)) }));
+      out.push({ cueId: `${c.id}#${k}`, mediaId: s, clipId: `${s}:${k}`, start: r3(map(a)), end: r3(Math.min(map(b), total)), t: c.t, ...(words?.length ? { words } : {}) });
+    }
+  }
+  return out.sort((x, y) => x.start - y.start);
 }

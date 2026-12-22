@@ -7,7 +7,7 @@ import { layoutFor } from "../lib/editorial/draw";
 import { loadImageDrawable, renderCardImage, renderCardVideo, CardRenderError, type CardRenderInput } from "../lib/editorial/export";
 import { ensureCardFonts } from "../lib/editorial/fonts";
 import { renderPreview } from "../lib/editorial/preview";
-import { normalizeSplit } from "@reelsflow/domain";
+import { normalizeSplit, splitCaptionCues, type CaptionCue } from "@reelsflow/domain";
 import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
 import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
@@ -51,11 +51,17 @@ const errInfo = (e: unknown) => (e instanceof CardRenderError ? { error: e.code,
 
 const api = {
   /** Tela Dividida: renderiza com o renderizador REAL e devolve o MP4 (base64) + resumo. */
-  async split(raw: unknown, topUrl: string, bottomUrl: string) {
+  async split(raw: unknown, topUrl: string, bottomUrl: string, captionCues?: CaptionCue[]) {
     try {
       const [top, bottom] = await Promise.all([fetchBlob(topUrl), fetchBlob(bottomUrl)]);
       const t0 = performance.now();
-      const r = await renderSplitVideo(normalizeSplit(raw), { top, bottom });
+      const cfg = normalizeSplit(raw);
+      let captions = null;
+      if (captionCues && cfg.captions) {
+        const [pt, pb] = await Promise.all([probeSplitSource(top), probeSplitSource(bottom)]);
+        captions = { cues: splitCaptionCues(cfg, captionCues, { top: pt.durationS, bottom: pb.durationS }), style: cfg.captions.style };
+      }
+      const r = await renderSplitVideo(cfg, { top, bottom }, { captions });
       return { data: await b64(r.blob), thumb: r.thumbnail ? await b64(r.thumbnail) : null, durationS: r.durationS, hasAudio: r.hasAudio, audioPath: r.audioPath, ms: Math.round(performance.now() - t0) };
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };

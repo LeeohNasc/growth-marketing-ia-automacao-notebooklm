@@ -14,6 +14,16 @@ import {
   splitRects,
   swapSlots,
   validateSplit,
+  CAPTION_PRESETS,
+  CAPTION_PRESET_IDS,
+  CAPTION_PRESET_LABEL,
+  TRANSCRIBE_LANGUAGES,
+  defaultSplitCaptions,
+  segmentsToCues,
+  splitCaptionCues,
+  splitDividerY,
+  type CaptionCue,
+  type TranscribeLanguage,
   type AudioMode,
   type ClipConfig,
   type DurationMode,
@@ -30,6 +40,8 @@ import type { CardRenderStatus } from "@/lib/database.types";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError, probeSplitSource, renderSplitVideo, type SplitSourceInfo } from "@/lib/split/render";
 import { createClient } from "@/lib/supabase/client";
+import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
+import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
 import { getPlaybackUrlAction } from "../../../library/actions";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string };
@@ -45,6 +57,7 @@ type Props = {
 
 const SLOTS: SplitSlot[] = ["top", "bottom"];
 const NAME: Record<SplitSlot, string> = { top: "superior", bottom: "inferior" };
+const LANG_LABEL: Record<TranscribeLanguage, string> = { pt: "Português", en: "Inglês", es: "Espanhol" };
 // Resolução de desenho da prévia (só tela; o arquivo final continua 1080×1920 pelo motor de render).
 const PREVIEW_W = 540;
 const SCALE = PREVIEW_W / SPLIT_OUTPUT.width;
@@ -72,7 +85,8 @@ export function SplitEditor(props: Props) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rights, setRights] = useState(false);
-  const [tab, setTab] = useState<"fontes" | "enquadramento" | "trechos" | "audio">("fontes");
+  const [tab, setTab] = useState<"fontes" | "enquadramento" | "trechos" | "audio" | "legendas">("fontes");
+  const tRef = useRef(0);
   const [render, setRender] = useState<{ phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; audioPath?: string }>({ phase: "idle", progress: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videos = { top: useRef<HTMLVideoElement>(null), bottom: useRef<HTMLVideoElement>(null) };
@@ -89,6 +103,21 @@ export function SplitEditor(props: Props) {
   const ready = Boolean(src.top && src.bottom);
   const total = ready ? outputDuration(cfg, durations) : 0;
   const issues = validateSplit(cfg, { top: src.top?.info ?? null, bottom: src.bottom?.info ?? null });
+  // ------------------------------------------------------------ legendas: trechos da transcrição SALVA do vídeo-fonte
+  const cap = cfg.captions ?? null;
+  const capMedia = cap?.on ? ids[cap.source] : null;
+  const capKey = cap?.on && capMedia ? `${capMedia}:${cap.language}` : "";
+  const [capSeg, setCapSeg] = useState<{ key: string; cues: CaptionCue[] | null } | null>(null);
+  const capCues = capSeg && capSeg.key === capKey ? capSeg.cues : undefined; // undefined = consultando
+  const [capBusy, setCapBusy] = useState<string | null>(null);
+  const [capError, setCapError] = useState<string | null>(null);
+  const timelineCues = useMemo(
+    () => (cap?.on && capCues ? splitCaptionCues(cfg, capCues, durations) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cfg, capCues, durations.top, durations.bottom],
+  );
+  if (cap?.on && ready && capMedia && capCues !== undefined && !timelineCues.length)
+    issues.push({ code: "captions_missing", blocking: true, message: capCues ? "Legendas ligadas, mas nenhuma fala cai no trecho escolhido." : "Legendas ligadas, mas o vídeo-fonte não tem transcrição salva (aba Legendas)." });
   const blocking = issues.filter((i) => i.blocking);
   const busy = render.phase === "rendering" || render.phase === "uploading";
   const edit = props.canEdit && !busy;
@@ -224,12 +253,60 @@ export function SplitEditor(props: Props) {
     // linha de divisão (só na prévia, para orientar)
     ctx.fillStyle = "rgba(255,255,255,0.35)";
     ctx.fillRect(0, rects.bottom.y - 1, SPLIT_OUTPUT.width, 2);
+    // legendas: mesma função e mesmo tempo da exportação
+    if (cap?.on && timelineCues.length) drawCaptions(ctx, timelineCues, cap.style, tRef.current, SPLIT_OUTPUT.width, SPLIT_OUTPUT.height);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, src, loading]);
+  }, [cfg, src, loading, timelineCues]);
+
+  useEffect(() => {
+    if (!capKey || !capMedia || !cap) return;
+    let stop = false;
+    const idsQ = [capMedia, extractedAudioFor(capMedia)].filter((x): x is string => !!x);
+    void Promise.resolve(
+      supabase.from("studio_transcripts").select("segments").in("media_id", idsQ).eq("language", cap.language).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    )
+      .then(({ data }) => {
+        if (stop) return;
+        const segs = (data as { segments?: unknown } | null)?.segments;
+        setCapSeg({ key: capKey, cues: Array.isArray(segs) && segs.length ? segmentsToCues(segs as never, { idPrefix: "s" }) : null });
+      })
+      .catch(() => !stop && setCapSeg({ key: capKey, cues: null }));
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capKey, supabase]);
+  useEffect(() => {
+    if (cap?.on) void ensureCaptionFont(cap.style).then(() => draw());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cap?.on, cap?.style.font, cap?.style.weight]);
+
+  async function transcribeCaptions() {
+    if (!cap || !capMedia || !src[cap.source] || !props.canEdit) return;
+    const key = capKey;
+    const s = src[cap.source]!;
+    setCapError(null);
+    setCapBusy("Pedindo a transcrição…");
+    const r = await transcribeMedia({
+      supabase,
+      workspaceId: props.workspaceId,
+      mediaId: capMedia,
+      mediaName: s.name,
+      language: cap.language,
+      getBlob: async () => s.blob,
+      onStep: (st, p) => setCapBusy(st === "extracting" ? `Extraindo o áudio… ${Math.round((p ?? 0) * 100)}%` : st === "uploading" ? "Enviando o áudio…" : st === "waiting" ? "Analisando o áudio…" : "Transcrevendo…"),
+    });
+    setCapBusy(null);
+    if (!r.ok) return r.code === "canceled" ? undefined : setCapError(r.message);
+    if (!r.segments.length) return setCapError("Nenhuma fala encontrada no vídeo.");
+    setCapSeg({ key, cues: segmentsToCues(r.segments, { idPrefix: "s" }) });
+  }
+  const setCap = (patch: Partial<NonNullable<SplitConfig["captions"]>>) => setCfg((c) => ({ ...c, captions: { ...(c.captions ?? defaultSplitCaptions(c)), ...patch } }));
 
   const seek = useCallback(
     (time: number) => {
       const tt = Math.max(0, Math.min(time, total));
+      tRef.current = tt;
       setT(tt);
       for (const s of SLOTS) {
         const v = videos[s].current;
@@ -293,6 +370,7 @@ export function SplitEditor(props: Props) {
         if (sv.paused) void sv.play().catch(() => undefined);
         if (Math.abs(sv.currentTime - target) > 0.25) sv.currentTime = target;
       }
+      tRef.current = tt;
       setT(tt);
       draw();
       raf = requestAnimationFrame(tick);
@@ -351,7 +429,7 @@ export function SplitEditor(props: Props) {
         setRender({ phase: "error", progress: 0, message: "Não foi possível iniciar a exportação. Verifique a conexão e tente novamente." });
         return;
       }
-      const r = await renderSplitVideo(cfg, { top: src.top.blob, bottom: src.bottom.blob }, { signal: ac.signal, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
+      const r = await renderSplitVideo(cfg, { top: src.top.blob, bottom: src.bottom.blob }, { signal: ac.signal, captions: cap?.on && timelineCues.length ? { cues: timelineCues, style: cap.style } : null, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
       const url = URL.createObjectURL(r.blob);
       setRender({ phase: "uploading", progress: 1, url, audioPath: r.audioPath });
       const thumbnail = r.thumbnail ?? await makeThumbnail(new File([r.blob], "tela-dividida.mp4", { type: "video/mp4" }));
@@ -483,6 +561,7 @@ export function SplitEditor(props: Props) {
                 { key: "enquadramento", label: "Enquadramento" },
                 { key: "trechos", label: "Trechos" },
                 { key: "audio", label: "Áudio", badge: silent ? <VolumeX className="size-3.5 text-warning" aria-label="áudio silenciado" /> : undefined },
+                { key: "legendas", label: "Legendas" },
               ]}
             />
           </div>
@@ -698,6 +777,84 @@ export function SplitEditor(props: Props) {
                 <p className="text-xs text-muted-foreground">
                   Um só áudio em 100% é copiado sem perda. Mistura ou volume diferente de 100% recodifica o áudio (AAC). Volumes acima de 100% só se aplicam no arquivo final. Música de fundo: em breve.
                 </p>
+              </PanelSection>
+            </EditorTabPanel>
+
+            <EditorTabPanel idPrefix="sp" tab="legendas" current={tab} className="gap-0">
+              <PanelSection title="Legendas automáticas">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    data-testid="split-captions-on"
+                    checked={Boolean(cap?.on)}
+                    disabled={!edit}
+                    onChange={(e) => setCfg((c) => ({ ...c, captions: e.target.checked ? { ...(c.captions ?? defaultSplitCaptions(c)), on: true } : c.captions ? { ...c.captions, on: false } : null }))}
+                  />
+                  Mostrar legendas no vídeo
+                </label>
+                {cap?.on && (
+                  <>
+                    <fieldset className="grid gap-1.5" disabled={!edit}>
+                      <legend className="mb-1 text-xs text-muted-foreground">Fala de qual vídeo</legend>
+                      {SLOTS.map((s) => (
+                        <label key={s} className="flex items-center gap-2 text-sm">
+                          <input type="radio" name="cap-source" checked={cap.source === s} onChange={() => setCap({ source: s })} />
+                          Vídeo {NAME[s]}
+                        </label>
+                      ))}
+                    </fieldset>
+                    <label className="grid gap-1 text-xs text-muted-foreground">
+                      Idioma falado
+                      <NativeSelect value={cap.language} disabled={!edit} onChange={(e) => setCap({ language: TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt" })}>
+                        {TRANSCRIBE_LANGUAGES.map((l) => (
+                          <option key={l} value={l}>
+                            {LANG_LABEL[l]}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                    <p className="text-xs text-muted-foreground" data-testid="split-captions-status" aria-live="polite">
+                      {!capMedia
+                        ? `Escolha o vídeo ${NAME[cap.source]} na aba Fontes.`
+                        : capCues === undefined
+                          ? "Procurando transcrição salva…"
+                          : capCues
+                            ? `Transcrição salva: ${capCues.length} trechos — sem consumo de cota.`
+                            : "Este vídeo ainda não tem transcrição salva neste idioma."}
+                    </p>
+                    {capMedia && capCues === null && (
+                      <>
+                        <Button type="button" size="sm" onClick={() => void transcribeCaptions()} disabled={!edit || !src[cap.source] || Boolean(capBusy)}>
+                          {capBusy ? <Loader2 className="animate-spin" /> : null} Transcrever áudio do vídeo {NAME[cap.source]}
+                        </Button>
+                        <p className="text-[11px] text-muted-foreground">
+                          Consome até {src[cap.source] ? fmtS(src[cap.source]!.info.durationS) : "—"} da cota de transcrição; depois fica salva para reutilizar.
+                        </p>
+                      </>
+                    )}
+                    {capBusy && <p className="text-xs text-muted-foreground">{capBusy}</p>}
+                    {capError && <p className="text-xs text-destructive" role="alert">{capError}</p>}
+                    <label className="grid gap-1 text-xs text-muted-foreground">
+                      Estilo
+                      <NativeSelect value={cap.style.preset} disabled={!edit} onChange={(e) => { const p = CAPTION_PRESET_IDS.find((x) => x === e.target.value) ?? "bold"; setCap({ style: { ...CAPTION_PRESETS[p], y: cap.style.y } }); }}>
+                        {CAPTION_PRESET_IDS.map((p) => (
+                          <option key={p} value={p}>
+                            {CAPTION_PRESET_LABEL[p]}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                    <label className="grid grid-cols-[6rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
+                      <span className="text-muted-foreground">Posição</span>
+                      <input type="range" min={0.1} max={0.92} step={0.01} value={cap.style.y} disabled={!edit} aria-label="Posição vertical da legenda" onChange={(e) => setCap({ style: { ...cap.style, y: Number(e.target.value) } })} />
+                      <span className="text-right text-xs tabular-nums text-muted-foreground">{Math.round(cap.style.y * 100)}%</span>
+                    </label>
+                    <Button type="button" size="sm" variant="outline" disabled={!edit} onClick={() => setCap({ style: { ...cap.style, y: splitDividerY(cfg.ratio) } })}>
+                      Centralizar na divisa
+                    </Button>
+                    <p className="text-[11px] text-muted-foreground">As legendas aparecem na prévia e são gravadas no vídeo final, no mesmo tempo.</p>
+                  </>
+                )}
               </PanelSection>
             </EditorTabPanel>
           </div>
