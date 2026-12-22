@@ -3,7 +3,16 @@
 Atualizado em 22/12/2026 (noite), branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
 
-## Rodada 22/12/2026 — sprint turbo (fonte atual)
+## Rodada 22/12/2026 (noite) — Brazil first + beta fechada (fonte atual)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Suíte do banco completa (inclui `markets-beta.test.ts`, 11 testes da mig 52) | Postgres efêmero local (= CI) | **353/353**; rotas 43/43; worker 163 ok / 5 pulados | real (banco) |
+| Beta no app: feedback pelo menu, captura de erro, cadastro sem convite recusado com mensagem | local (`invite_only` ligado só durante o teste) | os 3 ok; nenhum usuário criado; erro salvo só com o caminho | real (app local) |
+| E2E app, build com flag V5 | local | **130 ok, 12 pulados, 0 falhas** | simulado (Auth falso) |
+| Modelo de custos | `scripts/finance/cost_model.py` | reproduzível; parâmetros externos não confirmados | simulação |
+| Mig 52 na homologação | — | **não aplicada** (aguarda autorização) | não executado |
+
+## Rodada 22/12/2026 — sprint turbo
 | Conjunto | Onde | Resultado | Tipo |
 |---|---|---|---|
 | Senha da conta demo | homologação | redefinida (conta `.test`, só homologação); arquivo local 600, nunca exibida | — |

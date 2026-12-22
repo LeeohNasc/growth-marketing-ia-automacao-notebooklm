@@ -1,50 +1,59 @@
-# Próxima sprint — monetização, cotas e armazenamento (preparação, 22/12/2026)
+# Sprint de monetização — Brazil first, global ready (atualizado 22/12/2026)
 
-> **Status: planejamento. Nada foi ativado.** Cotas comerciais seguem desligadas (`ai_settings.enforce_plan_quotas=false`),
-> nenhum preço semeado, Stripe só em modo de teste, produção intocada. Prazo do projeto: **31/12/2026**.
+> Cotas comerciais **desligadas**, Stripe só em **modo de teste**, nenhum preço semeado em ambiente remoto, produção intocada.
+> RC até **31/12/2026**. Lançamento comercial só depois de capacidade, margem e segurança validadas (ver `COST_MODEL.md`).
 
-## Fatos levantados (homologação, leitura)
-| Item | Situação |
-|---|---|
-| Planos ativos | `starter` v1, `pro` v1 (legado), `agency` v1 (legado) — limites da migration 5 |
-| Planos em rascunho (provisórios, não aprovados) | `business` v1, `pro` v2, `premium` v1 |
-| Armazenamento prometido nos planos | Starter **10 GB** · Pro legado 100 GB · Business 250 GB · Pro v2 512 GB · Premium/Agency **1 TB** |
-| Armazenamento real da infraestrutura | Supabase **Free: 1 GB** no projeto; tetos configurados: **200 MB/workspace, 900 MB global** |
-| Cotas de IA/transcrição por plano | Mecanismo pronto (migration 46, gatilhos em `ai_requests`/`transcribe_jobs`), **nenhum plano define** `ai_credits_month` ou `video_processing_minutes_month` → ausente = sem limite |
-| Limite técnico de transcrição | 600 s por arquivo (homologação) |
-| Uso atual de exemplo | workspace demo: ~188 MB de 200 MB |
+## Decisões incorporadas
+| Tema | Decisão | Onde está |
+|---|---|---|
+| Mercado inicial | Brasil, pt-BR, BRL | `billing_markets.br` = ativo (mig 52) |
+| Preço BR | R$ 99,90/mês · R$ 899,10/ano (25%) | a semear como preço de teste da versão `pro` v3 |
+| Mercado futuro | US$ 20/mês · US$ 180/ano | `billing_markets.intl` = planejado (não vende) |
+| Arquitetura | preço por {versão × intervalo × modo × mercado}; mesmos limites/recursos em qualquer moeda; sem câmbio dinâmico | mig 52 + teste `markets-beta.test.ts` |
+| Idiomas | pt-BR padrão; en/es prontos | i18n existente |
+| Fuso | configurável por workspace | `workspaces.default_timezone` (já existia) |
+| Plano da beta | `pro` v3 **rascunho**: 50 GB, 300 min de transcrição, 300 créditos de IA | mig 52 (assentos/contas provisórios) |
 
-**Conclusão (inferência):** os planos hoje prometem 50× a 5.000× o armazenamento que a infraestrutura suporta. Vender
-qualquer plano com esses números seria promessa não cumprível → **NO-GO comercial** até decidir.
+## Fatos que mudam o plano
+- **Pagamentos BR:** a documentação da Stripe informa que o **Pix Automático não está disponível para empresas sediadas
+  no Brasil**; o **Boleto** é documentado para assinaturas. Cartão funciona. → Na Stripe, assinatura recorrente = cartão +
+  boleto. Pix recorrente exigiria outro provedor (contratação: decisão sua). Pix avulso (ex.: anual à vista) depende de
+  convite da Stripe. Confirmar com a Stripe antes de decidir.
+- **Custo:** 50 GB e 300 min custam pouco (≈ US$ 1,24/cliente no teto); o risco é **tráfego de saída** e o **anual com
+  câmbio alto** (margem negativa no perfil máximo). Detalhes em `COST_MODEL.md`.
+- **Capacidade:** homologação em Supabase Free (1 GB total). 50 GB por cliente exige infraestrutura paga.
 
-## Decisões que dependem de você (bloqueiam a sprint)
-1. **Infraestrutura de armazenamento:** manter Free (1 GB total — só demonstração) **ou** contratar plano pago/armazenamento
-   externo (custo recorrente; exige sua autorização). Sem isso, nenhum plano pode prometer GB.
-2. **Preços** de Starter/Business/Pro/Premium (mensal/anual) e moeda.
-3. **Cotas mensais por plano:** créditos de IA (`ai_credits_month`) e minutos de processamento/transcrição
-   (`video_processing_minutes_month`). Sugestão de ponto de partida a validar com custo real da Groq: medir custo por
-   minuto transcrito em homologação antes de fixar.
-4. **Política de excedente:** bloquear ao atingir (padrão implementado) ou vender pacote extra.
-5. **Teste grátis:** sim/não, duração e limites.
+## M1–M4 revisados
+| # | Entrega | Situação |
+|---|---|---|
+| M1 | Mercados + preço por moeda + versão `pro` v3 (50 GB/300 min/300 créditos) | **Feito localmente** (mig 52, 11 testes); aplicar na homologação depende de autorização |
+| M2 | Preços de teste na Stripe (BRL mensal/anual) + checkout/portal de ponta a ponta com cartão e boleto de teste | Pendente: precisa da chave de teste da Stripe na homologação e da mig 52 lá |
+| M3 | Tela de uso (armazenamento, IA, minutos) com aviso em 80% e bloqueio claro em 100% | Pendente (mecanismo de cotas pronto) |
+| M4 | Cotas ligadas **só na homologação** + limite/monitoramento de egress | Pendente; egress entrou por causa do modelo de custos |
 
-## Escopo técnico da sprint (após as decisões)
-| # | Entrega | Dif. | Depende de |
-|---|---|---|---|
-| M1 | Nova versão de cada plano com `storage_bytes` coerente com a infraestrutura escolhida + cotas de IA/minutos | B | 1, 3 |
-| M2 | Semear `billing_prices` em **modo teste** e validar checkout/portal Stripe de ponta a ponta | M | 2 |
-| M3 | Tela de uso (armazenamento, IA, minutos) por workspace, com aviso em 80% e bloqueio claro em 100% | M | M1 |
-| M4 | Ligar `enforce_plan_quotas` **só na homologação**, com testes de reserva/commit/release e de concorrência | M | M1 |
-| M5 | Bloqueio por recurso (`split_screen`, `auto_captions`, `ai_clips`, edição em massa) com mensagem de upgrade | M | definição de planos |
-| M6 | Plano de produção: migrations 14→51, backup/restauração comprovados, rollback por migration, janela | A | autorização separada |
+## Beta fechada brasileira (mig 52 + app)
+| Requisito | Implementação | Situação |
+|---|---|---|
+| Cadastro por convite | portão **no banco** (vale p/ senha, link e OAuth); convite de equipe também libera; desligado por padrão | feito + testado |
+| Controle de usuários autorizados | `beta_invites` (só servidor), revogação e validade | feito |
+| Coleta de feedback | "Feedback e suporte" no menu da conta → `feedback` (RLS: só o próprio) | feito + testado no app |
+| Monitoramento de erros | `client_errors` (sem serviço externo), máx. 10/aba e 60/h/usuário, sem query string | feito + testado no app |
+| Custos por usuário, armazenamento e IA | `beta_metrics()` por workspace (sem dados pessoais), só servidor | feito |
+| Ativação / uso / retenção | `beta_metrics`: ativado (vídeo + publicação), ativo em 7 dias, última atividade | feito (retenção por coorte: próxima) |
+| Canal de suporte | tipo "Preciso de ajuda" + e-mail opcional `NEXT_PUBLIC_SUPPORT_EMAIL` | feito; endereço a definir |
+| Funcionalidades experimentais | `workspace_beta_features` (só servidor concede; soma ao plano) | feito + testado |
+| Validar cadastro → edição → exportação → publicação | fluxos da homologação já cobrem edição/exportação/agendamento; publicação real não é feita (regra) | publicação só simulada |
+
+## Decisões pendentes (suas)
+1. Autorizar a **migration 52 na homologação** (não destrutiva; reversão documentada no próprio arquivo).
+2. **Infraestrutura** para oferecer 50 GB (Supabase pago ou armazenamento externo) — sem isso a beta precisa de teto baixo.
+3. Pagamentos: **cartão + boleto na Stripe** (recomendado para a RC) ou provedor com Pix Automático (nova contratação).
+4. Regime tributário e taxa Stripe confirmados (afetam ~10 p.p. de margem).
+5. Assentos/contas sociais do plano único e política de egress (limite mensal ou cobrança extra).
+6. E-mail de suporte e lista inicial de convidados.
 
 ## Riscos
-- Prometer armazenamento acima da infraestrutura (jurídico/reputacional) — maior risco atual.
-- Ligar cotas sem tela de uso → usuário bloqueado sem entender (suporte/reputação).
-- Custo de IA sem teto comercial enquanto as cotas estiverem desligadas (hoje contido pelos limites de homologação).
-- Prazo 31/12: M1–M4 cabem se as decisões 1–3 vierem até ~26/12; M6 (produção) **não** cabe com segurança no mesmo prazo.
-
-## Critérios de aceite
-- Nenhum plano ativo promete recurso que a infraestrutura não entrega (verificação automática: soma de `storage_bytes`
-  contratados × capacidade real documentada).
-- Checkout de teste → assinatura → limites aplicados → downgrade, todos com teste automatizado.
-- Cotas ligadas na homologação: estourar cota bloqueia com mensagem clara e não consome IA; release devolve a reserva.
+- Prometer 50 GB sem infraestrutura contratada (jurídico/reputacional).
+- Anual com preço travado e câmbio alto (margem negativa em uso máximo).
+- Portão de convite revela se um e-mail tem convite (aceito durante a beta; não revela se a conta existe).
+- Prazo: M2–M4 cabem até 31/12 se 1–3 vierem até ~26/12; produção fica fora da RC.

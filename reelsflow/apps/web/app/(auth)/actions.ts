@@ -8,6 +8,7 @@ import { getT } from "@/lib/i18n/server";
 import { siteUrl } from "@/lib/env";
 import { isAuthUnavailable } from "@/lib/supabase/auth-timeout";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function signInAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const { t } = await getT();
@@ -39,6 +40,17 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
   const rate = await checkAuthRate("signup");
   if (!rate.allowed) return { message: rateLimitedMessage(rate.retryAfter, t), values };
 
+  // Beta fechada: o banco recusa cadastro sem convite (migration 52); aqui só damos a mensagem clara antes.
+  // Revela apenas se o e-mail tem convite — aceito durante a beta (não revela se a conta existe).
+  const admin = createAdminClient();
+  if (admin) {
+    const { data: allowed, error: gateError } = await (admin.rpc as unknown as (fn: string, args: object) => Promise<{ data: boolean | null; error: unknown }>)(
+      "beta_signup_allowed",
+      { p_email: parsed.data.email },
+    );
+    if (!gateError && allowed === false) return { message: t.auth.inviteOnly, values };
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.auth.signUp({
     email: parsed.data.email,
@@ -49,7 +61,7 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
     },
   });
   // E-mail já cadastrado não gera erro (o Supabase responde igual) — evita enumeração.
-  if (error) return { message: authError(t, error.code), values };
+  if (error) return { message: !admin && /database error saving new user/i.test(error.message) ? t.auth.inviteOnly : authError(t, error.code), values };
 
   redirect(`/check-email?type=signup`);
 }

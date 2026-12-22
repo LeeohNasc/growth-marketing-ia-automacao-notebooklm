@@ -22,6 +22,14 @@ Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `R
 A estabilização está na homologação desde 22/12. PRs de rascunho da cadeia: #35 → main, #38 → redesign, #39 Landing V5 → RC3,
 #40 dashboard → Landing V5, #41 estabilização → dashboard (CI `verify` verde, sem conflitos, nenhum merge).
 
+## Feito em 22/12 (noite): Brazil first, global ready — só local
+- Migration 52 (`markets_beta`), **não aplicada em ambiente remoto**: mercados (`br` ativo BRL, `intl` planejado USD), preço
+  por mercado sem câmbio dinâmico e com os mesmos limites/recursos, checkout no mercado do workspace, `pro` v3 em rascunho
+  (50 GB, 300 min, 300 créditos), beta fechada (convite no banco, feedback, erros, recursos experimentais, métricas).
+- App: "Feedback e suporte" no menu da conta, captura de erros do navegador e mensagem de beta no cadastro.
+- `COST_MODEL.md` + simulação: 50 GB/300 min baratos; o risco é egress e anual com câmbio alto.
+- Pix Automático indisponível para empresa brasileira na Stripe (segundo a doc da Stripe); boleto e cartão servem para assinatura.
+
 ## Feito em 22/12 (sprint turbo, homologação)
 - Migration 46 aplicada na homologação; estabilização publicada (`dpl_6koxBLV…`); PRs de rascunho #39–#41.
 - Senha da conta demo **redefinida só na homologação** (conta de teste `.test`, dona do workspace de exemplo); credencial
