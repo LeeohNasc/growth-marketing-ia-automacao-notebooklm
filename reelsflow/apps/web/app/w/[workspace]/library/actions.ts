@@ -60,6 +60,13 @@ export async function getPlaybackUrlAction(slug: string, mediaId: string): Promi
   const { supabase, workspaceId } = await ctx(slug);
   const { data: m } = await supabase.from("media_assets").select("storage_path").eq("id", mediaId).eq("workspace_id", workspaceId).maybeSingle();
   if (!m) return null;
+  // Tráfego de saída (migration 53): conta o arquivo; recusa só por anti-abuso, teto da infra ou cota (se ligada).
+  // Falha de infraestrutura (ex.: banco sem a migration 53) não derruba a prévia: só recusa explícita ou anti-abuso.
+  const { data: eg, error: egErr } = await (supabase.rpc as unknown as (fn: string, a: object) => Promise<{ data: { ok?: boolean } | null; error: { code?: string } | null }>)(
+    "egress_reserve",
+    { p_workspace: workspaceId, p_media: [mediaId], p_purpose: "preview" },
+  );
+  if (eg?.ok === false || egErr?.code === "54000") return null;
   const { data } = await supabase.storage.from("media").createSignedUrl(m.storage_path, 600);
   return data?.signedUrl ?? null;
 }

@@ -57,3 +57,14 @@
 - Anual com preço travado e câmbio alto (margem negativa em uso máximo).
 - Portão de convite revela se um e-mail tem convite (aceito durante a beta; não revela se a conta existe).
 - Prazo: M2–M4 cabem até 31/12 se 1–3 vierem até ~26/12; produção fica fora da RC.
+
+## Situação M1–M4 em 22/12 (madrugada)
+| Critério | Evidência | Situação |
+|---|---|---|
+| Checkout mensal/anual, BRL, mercado br | homologação (banco, transação revertida): 9990 / 89910 BRL; moeda divergente recusada (22023) | ✅ no banco · ⛔ Stripe real |
+| Webhooks autenticados e idempotentes, ativação, renovação, cancelamento, inadimplência (carência), portal | `billing-stripe.test.ts` + 43 testes de rotas (provedor simulado): assinatura/segredo/tolerância 300 s, mesmo evento 5× concorrente, fora de ordem, renovação, falha, carência, cancelamento, portal só owner/admin | ✅ simulado · ⛔ Stripe real |
+| Renovação mensal das cotas | `quota_period` + testes de reserva/commit/expiração por período (`billing-catalog`) | ✅ |
+| Tela de consumo | `billing/page.tsx` (`workspace_entitlements`), agora com tráfego de vídeos | ✅ local |
+| Isolamento entre clientes | testes de quota, egress e entitlements (fora do workspace = recusado) | ✅ |
+| Planos legados preservados | homologação: versões ativas starter1/pro1/agency1 intactas; pro v3 em rascunho | ✅ |
+| Cartão e boleto (teste) | depende de chaves Stripe de teste na homologação; boleto exige conta Stripe BR; Pix Automático indisponível para conta BR | ⛔ bloqueado |

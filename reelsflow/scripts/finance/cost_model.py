@@ -1,52 +1,70 @@
-"""Simulação do COST_MODEL.md (receita em BRL × custos em USD). Uso: python3 scripts/finance/cost_model.py
-Todos os parâmetros externos estão aqui, com a origem. Mude e rode de novo; nada é buscado na rede."""
+"""Simulação do COST_MODEL.md (receita em BRL × custos em USD). Uso: python3 -I scripts/finance/cost_model.py
+Parâmetros externos aqui, com origem. Nada é buscado na rede. Margem bruta = (receita líquida de taxa do cartão e
+imposto − custo direto com IOF e rateio do fixo) / receita líquida."""
 P = dict(
     price_month_brl=99.90, price_year_brl=899.10,
-    card_pct=0.0399, card_fixed_brl=0.39,        # Stripe BR cartão nacional — fonte de terceiros citando a página da Stripe: CONFIRMAR
-    tax_base=0.06, tax_stress=0.155,             # Simples Nacional: faixa ilustrativa, depende do regime/anexo: CONFIRMAR COM CONTADOR
-    iof=0.035,                                   # IOF sobre gasto em moeda estrangeira no cartão: CONFIRMAR alíquota vigente
-    stt_usd_per_hour=0.04,                       # Groq whisper-large-v3-turbo, custo medido no projeto (ZELLON_5_x)
-    ai_usd_per_credit_avg=0.0007, ai_usd_per_credit_worst=0.00353,   # medido no projeto (RC1 M5)
-    storage_usd_per_gb=0.0213,                   # Supabase Pro, excedente acima de 100 GB (página de preços)
-    egress_usd_per_gb=0.09,                      # Supabase Pro, excedente não-cacheado acima de 250 GB
-    fixed_usd=45.0,                              # Supabase Pro US$ 25 + Vercel/worker estimado US$ 20: CONFIRMAR plano Vercel/hospedagem do worker
-    included_storage_gb=100, included_egress_gb=250,
+    card_pct=0.0399, card_fixed_brl=0.39,   # Stripe BR cartão nacional (fonte de terceiros citando a Stripe): CONFIRMAR
+    tax_base=0.06, tax_stress=0.155,        # ilustrativo (Simples Nacional): CONFIRMAR COM CONTADOR
+    iof=0.035,                              # IOF sobre gasto no cartão em USD: CONFIRMAR
+    stt_usd_per_hour=0.04,                  # Groq whisper-large-v3-turbo — MEDIDO no projeto
+    ai_avg=0.0007, ai_worst=0.00353,        # US$/crédito — MEDIDO no projeto
+    fixed_usd=45.0,                         # Supabase Pro 25 (banco/Auth, necessário em qualquer cenário) + Vercel/worker ~20: CONFIRMAR
+    render_usd=0.0,                         # exportação roda no navegador do cliente (sem custo de servidor)
 )
-PROFILES = {  # por cliente/mês
-    "típico":   dict(storage_gb=8,  stt_min=60,  credits=80,  egress_gb=6),
-    "intenso":  dict(storage_gb=25, stt_min=180, credits=200, egress_gb=30),
-    "máximo":   dict(storage_gb=50, stt_min=300, credits=300, egress_gb=100, worst_ai=True),
+# Preços oficiais consultados em 22/12/2026 (páginas de preço de cada fornecedor).
+STORAGE = {
+    "Supabase Storage": dict(gb=0.0213, free_gb=100, egress=0.09, free_egress=250, read_op=0.0, write_op=0.0),
+    "Cloudflare R2":    dict(gb=0.015, free_gb=10, egress=0.0, free_egress=0, read_op=0.36e-6, write_op=4.50e-6),
+    "Backblaze B2":     dict(gb=0.00695, free_gb=10, egress=0.01, free_egress_x=3, read_op=0.0, write_op=0.0),
 }
-def per_client_usd(pr, n):
-    """Custo variável médio por cliente com n clientes no mesmo perfil (franquias do plano Pro rateadas)."""
-    st = max(0, pr["storage_gb"] * n - P["included_storage_gb"]) * P["storage_usd_per_gb"] / n
-    eg = max(0, pr["egress_gb"] * n - P["included_egress_gb"]) * P["egress_usd_per_gb"] / n
+# Zernio: 2 contas grátis por conta Zernio; 3–10 US$ 6; 11–100 US$ 3; 101+ US$ 1 (graduado).
+def zernio_total(accounts):
+    t, n = 0.0, accounts
+    for lo, hi, price in ((1, 2, 0), (3, 10, 6), (11, 100, 3), (101, 10**9, 1)):
+        if n >= lo: t += (min(n, hi) - lo + 1) * price
+    return t
+# zernio_accounts: contas publicadas via Zernio (TikTok/YouTube). Instagram/Facebook usam a Graph API direta (custo US$ 0).
+# Rodar com ZERNIO_ALL=1 para o cenário "tudo via Zernio".
+PROFILES = {  # por cliente/mês (hipóteses até haver dado real da beta)
+    "baixo":  dict(zernio_accounts=1, storage_gb=8,  stt_min=60,  credits=80,  egress_gb=6,   accounts=2, uploads=30,  views_mb=6_000),
+    "médio":  dict(zernio_accounts=2, storage_gb=25, stt_min=180, credits=200, egress_gb=30,  accounts=3, uploads=80,  views_mb=30_000),
+    "máximo": dict(zernio_accounts=2, storage_gb=50, stt_min=300, credits=300, egress_gb=100, accounts=4, uploads=200, views_mb=100_000, worst=True),
+}
+def cost_usd(provider, pr, n):
+    s = STORAGE[provider]
+    st = max(0, pr["storage_gb"] * n - s["free_gb"]) * s["gb"] / n
+    free_eg = s.get("free_egress", 0) if "free_egress_x" not in s else pr["storage_gb"] * n * s["free_egress_x"]
+    eg = max(0, pr["egress_gb"] * n - free_eg) * s["egress"] / n
+    ops = pr["views_mb"] * s["read_op"] + pr["uploads"] * 10 * s["write_op"]  # ~1 leitura/MB entregue; ~10 escritas por envio
     stt = pr["stt_min"] / 60 * P["stt_usd_per_hour"]
-    ai = pr["credits"] * (P["ai_usd_per_credit_worst"] if pr.get("worst_ai") else P["ai_usd_per_credit_avg"])
-    return st + eg + stt + ai, dict(storage=st, egress=eg, stt=stt, ai=ai)
+    ai = pr["credits"] * (P["ai_worst"] if pr.get("worst") else P["ai_avg"])
+    zer = zernio_total(pr["zernio_accounts"] * n) / n
+    fixed = P["fixed_usd"] / n
+    parts = dict(armazenamento=st, egress=eg, operações=ops, transcrição=stt, ia=ai, publicação_zernio=zer, fixo=fixed)
+    return sum(parts.values()), parts
 def net_brl(monthly, tax):
     gross = P["price_month_brl"] if monthly else P["price_year_brl"] / 12
     fee = (P["price_month_brl"] * P["card_pct"] + P["card_fixed_brl"]) if monthly else (P["price_year_brl"] * P["card_pct"] + P["card_fixed_brl"]) / 12
     return gross - fee - gross * tax
-rows = []
-for name, pr in PROFILES.items():
-    for n in (10, 50, 100):
-        var, parts = per_client_usd(pr, n)
-        for fx in (5.0, 5.5, 6.0, 7.0):
-            usd = (var + P["fixed_usd"] / n) * (1 + P["iof"])
-            cost = usd * fx
-            for plan in ("mensal", "anual"):
-                for taxname, tax in (("base", P["tax_base"]), ("estresse", P["tax_stress"])):
-                    net = net_brl(plan == "mensal", tax)
-                    rows.append((name, n, fx, plan, taxname, net, cost, net - cost, (net - cost) / net))
-def md():
-    out = ["| Perfil | Clientes | Câmbio | Plano | Imposto | Receita líquida R$/mês | Custo R$/mês | Margem R$ | Margem % |", "|---|---|---|---|---|---|---|---|---|"]
-    for r in rows:
-        if r[2] in (5.5, 7.0) and r[4] == ("estresse" if r[3] == "anual" else "base") or (r[0] == "máximo" and r[2] == 7.0):
-            out.append(f"| {r[0]} | {r[1]} | {r[2]:.1f} | {r[3]} | {r[4]} | {r[5]:.2f} | {r[6]:.2f} | {r[7]:.2f} | {r[8]*100:.0f}% |")
-    return "\n".join(dict.fromkeys(out))
+def margin(provider, prof, n, fx, monthly, tax):
+    c, _ = cost_usd(provider, PROFILES[prof], n)
+    net = net_brl(monthly, tax)
+    return (net - c * (1 + P["iof"]) * fx) / net
+import os
+if os.environ.get("ZERNIO_ALL"):
+    for _p in PROFILES.values(): _p["zernio_accounts"] = _p["accounts"]
 if __name__ == "__main__":
-    print(md())
-    worst = min(rows, key=lambda r: r[8]); print("\npior caso:", worst)
-    for name, pr in PROFILES.items():
-        v, parts = per_client_usd(pr, 100); print(name, "US$/cliente (100 clientes):", round(v, 2), {k: round(x, 2) for k, x in parts.items()})
+    print("## Custo por cliente (US$/mês, 100 clientes no mesmo perfil)\n")
+    print("| Fornecedor | Perfil | Total | Armaz. | Egress | Operações | Transcrição | IA | Zernio | Fixo |\n|---|---|---|---|---|---|---|---|---|---|")
+    for prov in STORAGE:
+        for prof in PROFILES:
+            t, p = cost_usd(prov, PROFILES[prof], 100)
+            print(f"| {prov} | {prof} | {t:.2f} | " + " | ".join(f"{v:.2f}" for v in p.values()) + " |")
+    for n in (1000, 100, 10):
+        print(f"\n## Margem bruta — {n} clientes (mensal / anual), câmbio 5,5 imposto base | câmbio 7,0 imposto estresse\n")
+        print("| Fornecedor | Perfil | Mensal 5,5 base | Anual 5,5 base | Mensal 7,0 estresse | Anual 7,0 estresse |\n|---|---|---|---|---|---|")
+        for prov in STORAGE:
+            for prof in PROFILES:
+                cells = [margin(prov, prof, n, fx, m, tx) for fx, tx in ((5.5, P["tax_base"]), (7.0, P["tax_stress"])) for m in (True, False)]
+                print(f"| {prov} | {prof} | " + " | ".join(f"{c*100:.0f}%" for c in (cells[0], cells[1], cells[2], cells[3])) + " |")
+    print("\nZernio total:", {a: zernio_total(a) for a in (40, 100, 400)})

@@ -89,7 +89,19 @@ Rollback da 40: `docs/rollback/20261217000040_down.sql` (recria `ai_begin` da 39
 Rollback da 41: `docs/rollback/20261218000041_down.sql` (remove guarda, RPC e registro; perde só os hashes do registro).
 Rollback da 42: `docs/rollback/20261219000042_down.sql` (volta às regras da 41; remove a RPC de períodos pagos e a coluna `scheduled_cancellations`). Testado localmente: aplicar → desfazer → reaplicar.
 
-## Atualização 21/12/2026 (consistência homologação × repositório) — fonte atual
+## Atualização 22/12/2026 (noite) — migration 52 aplicada na homologação — fonte atual
+- **52 `markets_beta`** aplicada **uma vez** na homologação (`apply_migration`, autorizada em 22/12). Registros: 47 → **48**.
+  Produção intocada (13).
+- Backup prévio no schema `backup_m52` da homologação (sem acesso público): subscriptions (12), billing_prices (0),
+  billing_plan_versions (6), definições das 5 funções alteradas e o índice substituído.
+- Reversão executável e testável: [`docs/rollback/m52_homologacao.sql`](rollback/m52_homologacao.sql) (uma transação;
+  restaura funções/índice do backup, remove objetos da beta e o registro `markets_beta`). Só com autorização.
+- Conferência pós-aplicação: contagens de usuários (15), workspaces (12), mídias (112), assinaturas (12), studio (62),
+  split (19), campanhas (58) **idênticas**; 0 tabelas sem RLS; cotas continuam desligadas; advisor: só o INFO esperado
+  (`beta_invites` com RLS e sem política).
+- **53 `egress_controls`**: só no repositório e no Supabase local. **Não aplicar na homologação sem nova autorização.**
+
+## Atualização 21/12/2026 (consistência homologação × repositório)
 Leitura somente (`list_migrations` e `supabase_migrations.schema_migrations`); nada foi aplicado nem alterado no remoto.
 
 **Contagens**

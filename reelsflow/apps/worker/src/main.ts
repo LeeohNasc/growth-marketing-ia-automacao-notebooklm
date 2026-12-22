@@ -7,6 +7,7 @@ import { loadConfig } from "./config";
 import { createLogger } from "./log";
 import { SupabaseStorage } from "./storage";
 import { runLoop } from "./worker";
+import { mediaUrlWithEgress } from "./egress";
 
 const config = loadConfig();
 const log = createLogger({ service: "reelsflow-worker", worker_id: config.WORKER_ID });
@@ -29,7 +30,7 @@ try {
 }
 const credentials = new PgCredentialProvider(db, cipher);
 // 2 h: tempo para a Meta baixar e processar o vídeo; a URL expira depois.
-const mediaUrl = (p: string, ttl?: number) => storage.signedUrl(p, ttl ?? 2 * 3600);
+const mediaUrl = mediaUrlWithEgress(db, storage, log);
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {

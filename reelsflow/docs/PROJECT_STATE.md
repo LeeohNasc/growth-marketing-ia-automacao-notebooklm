@@ -16,13 +16,22 @@ Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `R
 | Ambiente | App (Vercel) | Banco (Supabase) |
 |---|---|---|
 | Produção | projeto `reelsflow`, `dpl_C6dhxcUg9mVspynKb2FHDBDmftpS` (antigo, intocado) | `mxeazufhstmdvpvhfjhw`: 13 migrations (1–11, 15, 17) |
-| Homologação | projeto `criaflow-demo` → `criaflow-demo.vercel.app`, `dpl_6koxBLVcRUYxGSWhvBjKQ7c5qUJ3` (= estabilização, 22/12); rollback `dpl_9roD6pHrLo2KAm48oHQ83rBQxKhc` (= `9a0c936`) | `oejdfucnvrsusdbjkfmm`: 1–51 (46 aplicada em 22/12; cotas comerciais desligadas) |
+| Homologação | projeto `criaflow-demo` → `criaflow-demo.vercel.app`, `dpl_5iKMwyiNSy93WuPPohpTJzwt7HVK` (22/12 madrugada); rollback `dpl_E8XgeWoN53piwyrsAMxuc8w9NdLw` | `oejdfucnvrsusdbjkfmm`: 1–51 (46 aplicada em 22/12; cotas comerciais desligadas) |
 | Local descartável | `scripts/ux/ambiente-ux.sh` (Supabase local + `next dev`) | migrations 1→51 |
 
 A estabilização está na homologação desde 22/12. PRs de rascunho da cadeia: #35 → main, #38 → redesign, #39 Landing V5 → RC3,
 #40 dashboard → Landing V5, #41 estabilização → dashboard (CI `verify` verde, sem conflitos, nenhum merge).
 
-## Feito em 22/12 (noite): Brazil first, global ready — só local
+## Feito em 22/12 (madrugada): homologação com mig 52, egress, S3, beta
+- Mig 52 aplicada na homologação (48 registros), versão atual publicada (`dpl_5iKMwyiNSy93WuPPohpTJzwt7HVK`; rollback
+  `dpl_E8XgeWoN53piwyrsAMxuc8w9NdLw`). Cadastro por convite **desligado**. Stripe sem chaves na homologação.
+- Mig 53 (só local): egress com reserva atômica, limite por assinatura (desligado), teto global (desligado), anti-abuso
+  120 URLs/min; `billing_catalog` por mercado; `pro` v3 com 1 conta por rede.
+- Adaptador S3 (`apps/worker/src/s3.ts`) pronto para R2/B2, não ligado. Comparação: `ARMAZENAMENTO_EGRESS.md`.
+- `COST_MODEL.md` revisado: Zernio é o maior custo variável; ≥70% só com R2/B2 + Graph API direta + escala.
+- `BETA_BRASIL.md`: convites, acompanhamento dos 10 primeiros, coortes, checklist.
+
+## Feito em 22/12 (noite): Brazil first, global ready
 - Migration 52 (`markets_beta`), **não aplicada em ambiente remoto**: mercados (`br` ativo BRL, `intl` planejado USD), preço
   por mercado sem câmbio dinâmico e com os mesmos limites/recursos, checkout no mercado do workspace, `pro` v3 em rascunho
   (50 GB, 300 min, 300 créditos), beta fechada (convite no banco, feedback, erros, recursos experimentais, métricas).

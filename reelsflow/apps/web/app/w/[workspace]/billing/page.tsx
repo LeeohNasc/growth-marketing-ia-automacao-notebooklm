@@ -116,7 +116,7 @@ export default async function BillingPage({
       .eq("workspace_id", workspace.id)
       .maybeSingle(),
     supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
-    supabase.rpc("billing_catalog", { p_livemode: cfg.livemode }),
+    supabase.rpc("billing_catalog", { p_livemode: cfg.livemode }), // padrão p_market = br (mig 53); chamada compatível com bancos sem a 53
     storageCapacity(workspace.id),
   ]);
   const e = ent as Entitlements | null;
@@ -213,7 +213,7 @@ export default async function BillingPage({
             )}
             {limitRows.map(([k, used]) => {
               const label = LIMIT_LABELS[k] ?? k;
-              const format = k === "storage_bytes" ? formatBytes : undefined;
+              const format = k === "storage_bytes" || k === "egress_bytes_month" ? formatBytes : undefined;
               if (k === "storage_bytes") return <StorageRow key={k} label={label} cap={cap} planLimit={e.limits[k]} />;
               const limit = e.limits[k];
               if (typeof limit === "number") return <Meter key={k} label={label} used={used} limit={limit} format={format} />;

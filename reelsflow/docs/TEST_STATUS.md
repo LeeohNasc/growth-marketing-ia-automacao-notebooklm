@@ -3,7 +3,20 @@
 Atualizado em 22/12/2026 (noite), branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
 
-## Rodada 22/12/2026 (noite) — Brazil first + beta fechada (fonte atual)
+## Rodada 22/12/2026 (madrugada) — mig 52 na homologação, egress, S3, beta (fonte atual)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Mig 52 aplicada + conferência de dados/RLS/advisor | homologação | contagens idênticas; 48 registros; só INFO esperado | real |
+| Deploy da versão atual (`dpl_5iKMwyiNSy93WuPPohpTJzwt7HVK`) + fumaça (/, /login, /signup, /privacy, /?lang=en) | homologação | 5 × 200 | real |
+| Feedback pelo menu + captura de erro (conta demo) | homologação | ambos gravados | real |
+| Checkout no banco: mensal R$ 99,90 e anual R$ 899,10 (BRL, mercado br), moeda errada recusada, flag experimental, métricas | homologação, transação revertida | ok; nada persistido (preços 0, pro v3 rascunho) | real (revertido) |
+| Suíte do banco + `egress.test.ts` (7) | Postgres efêmero local | **360/360**; rotas 43/43; worker 163 ok / 5 pulados | real (banco) |
+| Adaptador S3 (vetores oficiais AWS SigV4 + servidor simulado) | local | 4/4 | real (cripto) / simulado (rede) |
+| Convite ligado: sem convite recusado; com convite → onboarding pt-BR → workspace; prévia contabiliza egress; consumo mostra tráfego | local (mig 53) | todos ok, 0 erros de página | real (local) |
+| Consultas operacionais da beta (`BETA_BRASIL.md`) | local, transação revertida | sem erro | real |
+| Checkout Stripe real em teste, webhooks reais, portal, cartão/boleto | — | **bloqueado**: homologação sem chaves Stripe | não executado |
+
+## Rodada 22/12/2026 (noite) — Brazil first + beta fechada
 | Conjunto | Onde | Resultado | Tipo |
 |---|---|---|---|
 | Suíte do banco completa (inclui `markets-beta.test.ts`, 11 testes da mig 52) | Postgres efêmero local (= CI) | **353/353**; rotas 43/43; worker 163 ok / 5 pulados | real (banco) |

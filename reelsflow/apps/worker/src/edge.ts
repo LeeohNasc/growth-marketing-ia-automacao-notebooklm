@@ -6,6 +6,7 @@
  * O driver de banco (postgres.js) é injetado pelo chamador para que o bundle
  * não dependa de como o runtime resolve pacotes npm.
  */
+import { mediaUrlWithEgress } from "./egress";
 import { ConnectorRegistry, MockConnector } from "@reelsflow/connectors";
 import { FacebookConnector, GraphClient, InstagramConnector, TokenCipher, ZernioClient, ZernioConnector } from "@reelsflow/connectors/server";
 import { POSTGRES_JS_OPTIONS, postgresJsDb } from "./db";
@@ -77,7 +78,7 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
         credentials: new PgCredentialProvider(db, cipher),
         instagramTokens: { cipher, graph },
         zernio,
-        mediaUrl: (p, ttl) => storage.signedUrl(p, ttl ?? 2 * 3600),
+        mediaUrl: mediaUrlWithEgress(db, storage, log),
         ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
         tmpDir: "/tmp",
         probeMode: "remote",

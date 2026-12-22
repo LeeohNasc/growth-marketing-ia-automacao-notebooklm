@@ -49,6 +49,7 @@ export const LIMIT_LABELS: Record<string, string> = {
   video_processing_minutes_month: "Processamento de vídeo (min/mês)",
   ai_credits_month: "Créditos de IA no mês",
   reports_exports_month: "Exportações de relatório no mês",
+  egress_bytes_month: "Tráfego de vídeos no mês (estimado)",
 };
 
 export const FEATURE_LABELS: Record<string, string> = {
