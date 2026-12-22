@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { collectionNameSchema, extraHashtags, fieldErrors, normalizeHashtags, updateMediaSchema } from "@reelsflow/domain";
+import { BULK_MAX, buildBulkStudio, can, collectionNameSchema, extraHashtags, fieldErrors, normalizeBulkPreset, normalizeHashtags, updateMediaSchema, type TranscriptSegment } from "@reelsflow/domain";
+import type { Json } from "@/lib/database.types";
 import type { ActionState } from "@/lib/action-state";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -125,4 +126,60 @@ export async function moveInCollectionAction(slug: string, collectionId: string,
   if (i < 0 || j < 0 || j >= order.length) return { ok: false };
   [order[i], order[j]] = [order[j]!, order[i]!];
   return reorderCollectionAction(slug, collectionId, order);
+}
+
+export type BulkStudioResult =
+  | { ok: true; created: { id: string; title: string; captions: boolean }[]; skipped: { name: string; reason: string }[] }
+  | { ok: false; message: string };
+
+/**
+ * Edição em massa: um rascunho do Studio por vídeo com o mesmo ajuste. Sem exportar, sem publicar e sem IA —
+ * legendas só quando o vídeo já tem transcrição salva no idioma escolhido.
+ */
+export async function bulkStudioAction(slug: string, mediaIds: string[], rawPreset: unknown): Promise<BulkStudioResult> {
+  const { workspace, user, role } = await requireWorkspace(slug);
+  if (!can(role, "editContent")) return { ok: false, message: "Você não tem permissão para criar projetos." };
+  const list = [...new Set(ids(mediaIds))];
+  if (!list.length) return { ok: false, message: "Selecione ao menos um vídeo." };
+  if (list.length > BULK_MAX) return { ok: false, message: `Selecione no máximo ${BULK_MAX} vídeos por vez.` };
+  const preset = normalizeBulkPreset(rawPreset);
+  const supabase = await createClient();
+  const { data: media, error } = await supabase
+    .from("media_assets")
+    .select("id, name, duration_ms, status, mime_type, deleted_at")
+    .eq("workspace_id", workspace.id)
+    .in("id", list);
+  if (error) return { ok: false, message: "Não foi possível ler os vídeos selecionados." };
+  const skipped: { name: string; reason: string }[] = [];
+  const usable = (media ?? []).filter((m) => {
+    const why = m.deleted_at ? "na lixeira" : !m.mime_type?.startsWith("video/") ? "não é vídeo" : m.status !== "ready" ? "ainda não está pronto" : !m.duration_ms ? "sem duração conhecida" : null;
+    if (why) skipped.push({ name: m.name, reason: why });
+    return !why;
+  });
+  if (!usable.length) return { ok: true, created: [], skipped };
+  const segs = new Map<string, TranscriptSegment[]>();
+  if (preset.captions) {
+    const { data: tr } = await supabase
+      .from("studio_transcripts")
+      .select("media_id, segments, created_at")
+      .in("media_id", usable.map((m) => m.id))
+      .eq("language", preset.language)
+      .order("created_at", { ascending: false });
+    for (const row of tr ?? []) if (!segs.has(row.media_id) && Array.isArray(row.segments)) segs.set(row.media_id, row.segments as unknown as TranscriptSegment[]);
+  }
+  const rows = usable.map((m) => {
+    const b = buildBulkStudio({ id: m.id, name: m.name, durationS: m.duration_ms! / 1000 }, preset, segs.get(m.id));
+    return {
+      workspace_id: workspace.id,
+      created_by: user.id,
+      title: b.title,
+      config: JSON.parse(JSON.stringify(b.config)) as Json,
+      ...(b.captions ? { captions: JSON.parse(JSON.stringify(b.captions)) as Json } : {}),
+    };
+  });
+  const { data: ins, error: insErr } = await supabase.from("studio_projects").insert(rows).select("id, title, captions");
+  if (insErr || !ins) return { ok: false, message: "Não foi possível criar os projetos." };
+  if (preset.captions) for (const m of usable) if (!segs.has(m.id)) skipped.push({ name: m.name, reason: "criado sem legendas (sem transcrição salva neste idioma)" });
+  revalidatePath(`/w/${slug}/create`);
+  return { ok: true, created: ins.map((r) => ({ id: r.id, title: r.title, captions: Boolean(r.captions) })), skipped };
 }

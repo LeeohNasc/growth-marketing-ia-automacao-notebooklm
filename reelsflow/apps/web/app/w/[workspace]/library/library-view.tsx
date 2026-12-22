@@ -62,6 +62,7 @@ import {
   updateMediaAction,
 } from "./actions";
 import { useConfirm } from "@/components/ui/confirm";
+import { BulkEdit } from "./bulk-edit";
 import { formatDate } from "@/lib/format";
 
 type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean };
@@ -424,6 +425,9 @@ export function LibraryView(props: Props) {
                   <Button size="sm" variant="outline" className={darkBtn} disabled={pending} onClick={() => run(async () => ({ ...(await removeFromCollectionAction(slug, filters.collection, sel)), count: sel.length }), "{n} arquivo(s) removido(s) da coleção.")}>
                     Remover da coleção
                   </Button>
+                )}
+                {sel.length > 0 && items.some((i) => selected.has(i.id) && i.kind === "video") && (
+                  <BulkEdit slug={slug} className={darkBtn} mediaIds={items.filter((i) => selected.has(i.id) && i.kind === "video").map((i) => i.id)} onDone={() => (setSelected(new Set()), router.refresh())} />
                 )}
                 {selFailed > 0 && (
                   <Button size="sm" variant="outline" className={darkBtn} disabled={pending} onClick={() => run(() => retryProcessingAction(slug, sel), "{n} arquivo(s) enviado(s) para nova análise.")}>
