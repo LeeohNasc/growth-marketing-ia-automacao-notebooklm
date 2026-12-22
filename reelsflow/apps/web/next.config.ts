@@ -51,6 +51,24 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  /**
+   * Landing V5 (HTML/CSS/JS estático em public/zellon-landing-pro) na rota "/", sem redirecionamento.
+   * Ligada só com ZELLON_LANDING_V5=1 no build; sem a flag, vale a home React anterior (app/page.tsx),
+   * que continua no código como fallback reversível. O idioma segue o mesmo cookie do app (zellon_locale).
+   */
+  async rewrites() {
+    if (process.env.ZELLON_LANDING_V5 !== "1") return [];
+    const home = (locale: string, page: string) => ({
+      source: "/",
+      has: [{ type: "cookie" as const, key: "zellon_locale", value: locale }],
+      destination: `/zellon-landing-pro/${page}`,
+    });
+    return {
+      beforeFiles: [home("en", "en/index.html"), home("es", "es/index.html"), { source: "/", destination: "/zellon-landing-pro/index.html" }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
 };
 
 export default nextConfig;
