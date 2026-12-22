@@ -1,6 +1,6 @@
 # Zellon AI — estado do projeto (ponto de retomada)
 
-Atualizado em 21/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
+Atualizado em 22/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
 ## Onde estamos
@@ -16,10 +16,11 @@ Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `R
 | Ambiente | App (Vercel) | Banco (Supabase) |
 |---|---|---|
 | Produção | projeto `reelsflow`, `dpl_C6dhxcUg9mVspynKb2FHDBDmftpS` (antigo, intocado) | `mxeazufhstmdvpvhfjhw`: 13 migrations (1–11, 15, 17) |
-| Homologação | projeto `criaflow-demo` → `criaflow-demo.vercel.app`, `dpl_9roD6pHrLo2KAm48oHQ83rBQxKhc` (= `9a0c936`); rollback `dpl_9smUx…` | `oejdfucnvrsusdbjkfmm`: 1–45 e 47–51 (**46 pendente**, autorização) |
+| Homologação | projeto `criaflow-demo` → `criaflow-demo.vercel.app`, `dpl_6koxBLVcRUYxGSWhvBjKQ7c5qUJ3` (= estabilização, 22/12); rollback `dpl_9roD6pHrLo2KAm48oHQ83rBQxKhc` (= `9a0c936`) | `oejdfucnvrsusdbjkfmm`: 1–51 (46 aplicada em 22/12; cotas comerciais desligadas) |
 | Local descartável | `scripts/ux/ambiente-ux.sh` (Supabase local + `next dev`) | migrations 1→51 |
 
-A estabilização (`claude/zellon-estabilizacao`) **ainda não está na homologação**.
+A estabilização está na homologação desde 22/12. PRs de rascunho da cadeia: #35 → main, #38 → redesign, #39 Landing V5 → RC3,
+#40 dashboard → Landing V5, #41 estabilização → dashboard (CI `verify` verde, sem conflitos, nenhum merge).
 
 ## Concluído e validado (com evidência)
 Landing V5 (3 idiomas, VSL 60 s, noindex, sem preços) · Studio Pro (editor, 2ª/3ª trilha, textos, áudio, filtros, velocidade,
@@ -41,7 +42,7 @@ quadros-chave, transições, MP4) · Auto Clips (cortes reais da IA na homologa�
 - Lançamento comercial: NO-GO até decisões de preço, cotas por plano, tetos de armazenamento e transcrição (ver backlog).
 - Render no navegador: 1,3–1,5 GB de pico no desktop; celulares modestos não medidos.
 - Publicação real depende de Meta/TikTok/YouTube via Zernio (não validada).
-- Conta demo da homologação: senha fora deste container (impede verificação automática lá).
+- Conta demo da homologação: senha fora deste container — bloqueia a validação funcional (ETAPA 3) e a verificação dos editores lá.
 
 ## Próximo passo
 Ver `MASTER_BACKLOG.md` §"Próxima tarefa". Nada de produção, cobrança ou migrations remotas sem autorização.

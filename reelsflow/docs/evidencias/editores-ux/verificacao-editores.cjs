@@ -1,14 +1,17 @@
+// v2 (22/12/2026): 63 verificações = as 61 de 2be6414 (uma atualizada para a 5.4 P3) + 2 novas (ordem do Início e
+// Zonas seguras na linha dos controles da prévia 9:16). Credencial FORA do código: DEMO_EMAIL e SENHA_FILE (arquivo local,
+// nunca versionado); BASE escolhe o ambiente (padrão no lib). Uso: S=<scratch> [BASE=…] [DEMO_EMAIL=…] [SENHA_FILE=…] node verificacao-editores.cjs
 // Verificações dos editores refatorados na homologação. Só leitura: navega, clica em controles de navegação
 // (abas, Exportar que só rola/foca, alças por teclado) e não salva nada (o título não é alterado).
 const { chromium, B, fs, S } = require(process.env.S + "/audit-rc2/lib.cjs");
-const W = "estudio-aurora";
+const W = process.env.WS || "estudio-aurora";
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => { cond ? pass++ : fail++; console.log(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? "  " + extra : ""}`); };
 async function login(browser, viewport) {
   const ctx = await browser.newContext({ viewport, timezoneId: "America/Sao_Paulo" });
   const p = await ctx.newPage();
-  await p.goto(B + "/login"); await p.fill("input[type=email]", "demo@exemplo.test");
-  await p.fill("input[type=password]", fs.readFileSync(S + "/demo/.senha", "utf8").trim());
+  await p.goto(B + "/login"); await p.fill("input[type=email]", process.env.DEMO_EMAIL || "demo@exemplo.test");
+  await p.fill("input[type=password]", fs.readFileSync(process.env.SENHA_FILE || S + "/demo/.senha", "utf8").trim());
   await Promise.all([p.waitForURL(/\/w\//), p.click("button[type=submit]")]);
   return { p, ctx };
 }
@@ -17,6 +20,14 @@ const focusedInfo = (p) => p.evaluate(() => { const a = document.activeElement; 
   const browser = await chromium.launch();
   const { p, ctx } = await login(browser, { width: 1440, height: 900 });
   const errors = []; p.on("pageerror", (e) => errors.push(String(e).slice(0, 160)));
+  // Início: métricas antes de "Precisa da sua ação" e de "Próximos 7 dias" (ordem de 21/12/2026)
+  {
+    await p.goto(`${B}/w/${W}/overview`, { waitUntil: "networkidle" }); await p.waitForTimeout(1500);
+    const tops = await p.evaluate(() => { const y = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top + scrollY : null; };
+      return { kpi: y("section[aria-label=Indicadores]"), perf: [...document.querySelectorAll("h2")].map((h) => h.textContent.trim() === "Desempenho" ? h.getBoundingClientRect().top + scrollY : null).find((v) => v != null) ?? null, att: y("#att-title"), week: y("#week-title") }; });
+    const after = [tops.att, tops.week].filter((v) => v != null);
+    ok("início: métricas e Desempenho antes dos alertas e dos próximos 7 dias", tops.kpi != null && tops.perf != null && after.every((v) => v > tops.perf && v > tops.kpi), JSON.stringify(tops));
+  }
   const hrefs = {};
   for (const [k, q, re] of [["studio", "video", "/create/studio/"], ["split", "split", "/create/split/"], ["card", "card", "/create/editorial/"]]) {
     await p.goto(`${B}/w/${W}/create?tipo=${q}`, { waitUntil: "networkidle" });
@@ -58,6 +69,10 @@ const focusedInfo = (p) => p.evaluate(() => { const a = document.activeElement; 
     await p.keyboard.press("ArrowDown");
     const cv = await p.getByTestId("studio-preview").boundingBox();
     ok("studio: prévia ampla (altura ≥ 50% da janela)", cv && cv.height >= 450, JSON.stringify(cv && { w: Math.round(cv.width), h: Math.round(cv.height) }));
+    // 9:16: "Zonas seguras" fica na linha dos controles (play/Dividir), não numa linha própria que encolhe a prévia.
+    const sz = await p.getByTestId("studio-safe-zones-toggle").boundingBox().catch(() => null);
+    const dv = await p.getByRole("button", { name: "Dividir", exact: true }).first().boundingBox().catch(() => null);
+    ok("studio: Zonas seguras na linha dos controles da prévia", Boolean(sz && dv && Math.abs((sz.y + sz.height / 2) - (dv.y + dv.height / 2)) <= 24 && sz.y >= cv.y + cv.height), JSON.stringify({ sz: sz && Math.round(sz.y), dividir: dv && Math.round(dv.y) }));
   }
 
   // Tela dividida
@@ -91,16 +106,17 @@ const focusedInfo = (p) => p.evaluate(() => { const a = document.activeElement; 
     ok("clips: 4 etapas", (await steps.locator("li").count()) === 4);
     const locked = await steps.getByText("(bloqueada)").count();
     ok("clips: etapas sem vídeo aparecem bloqueadas", locked >= 2, `bloqueadas=${locked}`);
-    // Comportamento existente: o 1º vídeo da Biblioteca já vem escolhido; a prévia mostra exatamente esse vídeo.
-    const selId = await p.getByTestId("clips-selected").getAttribute("data-media-id").catch(() => null);
-    ok("clips: exatamente um vídeo selecionado na prévia", (await p.getByTestId("clips-selected").count()) === 1 && Boolean(selId), `media=${selId ? "sim" : "não"}`);
+    // 5.4 P3: nenhum vídeo vem escolhido ao abrir (antes o 1º era pré-selecionado); a escolha é sempre explícita.
+    ok("clips: nenhum vídeo pré-selecionado ao abrir", (await p.getByTestId("clips-selected").count()) === 0, `selecionados=${await p.getByTestId("clips-selected").count()}`);
     ok("clips: YouTube rotulado como referência", (await p.getByText("YouTube (referência)").count()) >= 1);
     ok("clips: Enviar com limite real de 50 MB", (await p.getByText(/até 50 MB/).count()) >= 1);
-    const first = p.getByRole("list", { name: "Vídeos da Biblioteca" }).getByRole("button").first();
+    // Primeiro vídeo PRONTO (itens ainda em "Analisando…" ficam desabilitados e não são escolhíveis).
+    const first = p.getByRole("list", { name: "Vídeos da Biblioteca" }).locator("button:not([disabled])").first();
     if (await first.count()) {
       await first.click(); await p.waitForTimeout(2500);
       const sel = p.getByTestId("clips-selected");
-      ok("clips: só o vídeo escolhido aparece selecionado", (await sel.count()) === 1);
+      const selId = await sel.first().getAttribute("data-media-id").catch(() => null);
+      ok("clips: só o vídeo escolhido aparece selecionado", (await sel.count()) === 1 && Boolean(selId), `media=${selId ? "sim" : "não"}`);
       const src = await p.locator("video").first().evaluate((v) => Boolean(v.currentSrc || v.getAttribute("src")));
       ok("clips: prévia do vídeo selecionado carregada", src);
       ok("clips: Transcrever áudio disponível", await p.getByRole("button", { name: "Transcrever áudio" }).isEnabled());

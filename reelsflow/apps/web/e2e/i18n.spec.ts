@@ -8,6 +8,7 @@ const pick = async (page: Page, name: RegExp | string, option: string) => {
 
 test.describe("idiomas", () => {
   test("português é o padrão, sem detecção automática pelo navegador", async ({ browser }) => {
+    test.skip(process.env.ZELLON_LANDING_V5 === "1", "home anterior: substituída pela Landing V5 neste build; coberta no build sem a flag (equivalente V5 em landing-v5.spec)");
     const ctx = await browser.newContext({ locale: "en-US", extraHTTPHeaders: { "accept-language": "en-US,en;q=0.9" } });
     const page = await ctx.newPage();
     await page.goto("/");
@@ -17,6 +18,7 @@ test.describe("idiomas", () => {
   });
 
   test("trocar para inglês e espanhol traduz o site, persiste e chega à entrada", async ({ page }) => {
+    test.skip(process.env.ZELLON_LANDING_V5 === "1", "home anterior: substituída pela Landing V5 neste build; coberta no build sem a flag (equivalente V5 em landing-v5.spec)");
     await page.goto("/");
     await pick(page, /Idioma da interface/, "English");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("From idea to post. Fully in your control.");

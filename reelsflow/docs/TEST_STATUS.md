@@ -3,6 +3,38 @@
 Atualizado em 21/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
 
+## Rodada 22/12/2026 (homologação + organização dos testes) — fonte atual
+Legenda: **real** = executado contra o sistema verdadeiro · **simulado** = dependência substituída de propósito ·
+**bloqueado** = não executado por falta de acesso/dado · **não executado** = fora do escopo desta rodada.
+
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Migration 46 | Supabase homologação | aplicada 1×; schema, RLS (70 políticas, 0 tabelas sem RLS) e contagens iguais a antes; cotas comerciais desligadas | real |
+| Smoke pós-deploy (`/`, `/login`, `/signup`, `/privacy`, landing `en`, `/w` → login) | homologação `dpl_6koxBLV…` | 200/200/200/200/200/307 | real |
+| E2E `landing-v5` + `public` + `i18n` | homologação | 102 ok, 8 pulados (home anterior), **2 falhas esperadas**: "login com Auth indisponível" só vale no build local com Auth apontando para `127.0.0.1:9` | real (as 2: simulação não aplicável) |
+| E2E app, build **com** flag V5 | local | **130 ok, 12 pulados, 0 falhas** (antes: 128 ok + 8 falhas esperadas) | simulado (Auth falso) |
+| E2E app, build **sem** flag | local | **112 ok, 30 pulados, 0 falhas** | simulado (Auth falso) |
+| Verificação dos editores v2 (63 itens) | local | **62/63**; a falha (miniaturas da Tela Dividida) é falta de dado local: nenhum projeto split com 2 fontes | real (app local) / 1 bloqueado por dado |
+| Verificação dos editores v2 | homologação | **bloqueado**: senha da conta demo indisponível neste container | bloqueado |
+| Validação funcional ETAPA 3 (Studio, Auto Clips, legendas, exportação etc.) na homologação | — | **bloqueado** pelo mesmo motivo | bloqueado |
+| Microfone real | — | sem dispositivo | não executado |
+
+**Organização Landing V5 × home anterior (sem perder cobertura):** os 4 testes da home anterior (`public.spec`: proposta/CTAs e
+tema; `i18n.spec`: português padrão e troca de idioma) agora pulam **só** no build com `ZELLON_LANDING_V5=1` e rodam no build
+sem a flag. O único caso sem equivalente na V5 ("português padrão sem detecção pelo navegador") foi **adicionado** ao
+`landing-v5.spec`. Total de testes idêntico nas duas configurações (142).
+
+**Reconciliação 63 × 61 (verificação dos editores):**
+- A cópia versionada (61, commit `2be6414`) tinha 1 item **desatualizado**: "clips: exatamente um vídeo selecionado na prévia"
+  exige pré-seleção, removida de propósito na 5.4 P3. → substituído por "clips: nenhum vídeo pré-selecionado ao abrir"; a
+  exigência de `data-media-id` foi mantida no item "só o vídeo escolhido aparece selecionado" (cobertura preservada).
+- A versão de 63 usada na homologação em 19/12 (`ux/eds/check.cjs`) **se perdeu** com aquele container. Do histórico só é
+  recuperável que o item "prévia ampla" tinha a variante "ou largura ≥ 700 se 16:9"; **os outros 2 itens extras não são
+  identificáveis** — não foram reconstituídos por suposição.
+- **v2 versionada (63)** = 61 (1 atualizado) + 2 novos para mudanças posteriores: "início: métricas e Desempenho antes dos
+  alertas e dos próximos 7 dias" e "studio: Zonas seguras na linha dos controles da prévia". Credencial agora vem de
+  `SENHA_FILE`/`DEMO_EMAIL` (nada no código); seleção de vídeo ignora itens ainda "Analisando…" (desabilitados).
+
 ## Rodada 21/12/2026 (container novo, ambiente local descartável)
 
 | Suíte | Comando | Resultado | Observação |

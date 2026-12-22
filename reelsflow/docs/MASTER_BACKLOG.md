@@ -1,13 +1,12 @@
 # Zellon AI — backlog mestre
 
-Atualizado em 21/12/2026. Prioridade: P0 crítico · P1 importante · P2 competitivo · P3 futuro. Dificuldade 1 (trivial) a 5 (grande).
+Atualizado em 22/12/2026. Prioridade: P0 crítico · P1 importante · P2 competitivo · P3 futuro. Dificuldade 1 (trivial) a 5 (grande).
 "Decisão" = depende do proprietário, não de código. Itens concluídos saem daqui e vão para `PROJECT_STATE.md`.
 
 ## P0 — críticos
 | # | Item | Dif. | Tipo | Estado |
 |---|---|---|---|---|
-| P0-1 | Aplicar a migration 46 na homologação (sem efeito de comportamento; `enforce_plan_quotas=false`) | 1 | Autorização | Validada localmente nas duas ordens; aguarda autorização |
-| P0-2 | Levar `claude/zellon-estabilizacao` à homologação e repetir a verificação dos editores lá | 1 | Autorização + acesso | Bloqueado: senha da conta demo fora do container |
+| P0-2 | Validação funcional da estabilização na homologação (já publicada em 22/12) + verificação dos editores v2 lá | 1 | Acesso | **Bloqueado**: senha da conta demo (fornecer em arquivo local do scratchpad) |
 | P0-3 | Decisões comerciais: preços, cotas por plano (`ai_credits_month`, `video_processing_minutes_month`), tetos de armazenamento prometidos × infraestrutura, limite de transcrição (600 s) | 1 técnica | Decisão | Aberto (NO-GO comercial até lá) |
 | P0-4 | Plano de atualização da produção (13 → 51), com backup/restauração comprovados e rollback por migration | 4 | Técnica + autorização | Não iniciado |
 
@@ -16,9 +15,10 @@ Atualizado em 21/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 |---|---|---|---|
 | P1-1 | Microfone real: executar o procedimento manual (`TEST_STATUS.md`) e cobrir permissão negada com teste automático | 2 | Procedimento pronto |
 | P1-2 | Publicação real via Zernio (Meta/TikTok/YouTube) e métricas reais no Analytics | 3 | Depende de terceiros |
-| P1-3 | Consolidar a cadeia em PRs de rascunho atualizados (#35 → base; #38; landing; dashboard; estabilização) e CI verde | 2 | Branch pronta, PRs não abertos |
-| P1-4 | Atualizar `verificacao-editores.cjs` para a versão de 63 itens (a cópia versionada tem 61 e um check que contradiz a 5.4 P3) | 2 | Aberto |
+| P1-4 | Projeto split de exemplo com 2 fontes no ambiente local (o check de miniaturas fica bloqueado sem ele) | 1 | Aberto |
 | P1-5 | Testes de upload: usar `{ name, mimeType, buffer }` (Playwright por caminho descarta nomes não-ASCII) e criar E2E de nomes especiais | 1 | Aberto |
+
+Especificações técnicas de P2-1…P2-4 e do processamento em segundo plano: `ESPECIFICACOES_PROXIMAS.md` (não iniciadas).
 
 ## P2 — competitivos
 | # | Item | Dif. | Estado |
@@ -41,4 +41,5 @@ Proibido sem autorização explícita: produção, Stripe ao vivo, novas contas/
 Apify, migrations remotas, exclusão de dados.
 
 ## Próxima tarefa recomendada
-P0-1 + P0-2 (ambas só pedem sua autorização/acesso; risco baixo e reversível) → depois P1-3 (PRs de consolidação com CI).
+P0-2 (validação funcional na homologação; só depende da senha da conta demo) → P2-3 (botão de transcrição salva, baixo risco)
+→ P0-3/P0-4 (decisões comerciais e plano de produção).
