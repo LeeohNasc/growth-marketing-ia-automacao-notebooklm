@@ -29,9 +29,9 @@ A estabilização está na homologação desde 22/12. PRs de rascunho da cadeia:
 - Validação funcional na homologação: verificação dos editores **63/63**; fluxos completos (upload com nome especial →
   worker; Studio com velocidade 2×, quadro-chave, transição, 3ª trilha; exportação MP4 aprovada pelo worker; Auto Clips
   com transcrição salva; calendário) — ver `TEST_STATUS.md`.
-- Novo (ainda **não publicado** na homologação): botão "Usar transcrição salva" com disponibilidade antes do clique;
+- Publicado na homologação em 22/12 (`dpl_E8Xge…`, rollback `dpl_6koxBLV…`) e validado (v4 66/66, fluxos 11/11): botão "Usar transcrição salva" com disponibilidade antes do clique;
   **legendas automáticas na Tela Dividida**; **edição em massa** (até 10 vídeos → rascunhos do Studio); exportação com
-  saída em pedaços e leitura de quadro sem alocação (memória −3,6% RSS / −11% heap, sem perda de qualidade).
+  saída em pedaços e leitura de quadro sem alocação (3 min 1080p: RSS 1434→1365 MB, heap 319→285 MB; sincronia ≤ 16 ms e SSIM ≥ 0,9895 mantidos). Ganho modesto: o grosso do pico é do decodificador/codificador do navegador (fase 2 no backlog).
 - Dados sintéticos no seed local: Tela Dividida com 2 fontes e uma transcrição salva.
 - Sprint de monetização preparada: `SPRINT_MONETIZACAO.md` (bloqueada por decisões comerciais).
 

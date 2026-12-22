@@ -23,6 +23,7 @@ const step = async (n, fn) => { try { await fn(); } catch (e) { ok(n + " (erro)"
     ok("biblioteca: upload processado pelo worker (sai de Analisando)", ready);
   });
   await step("biblioteca busca", async () => {
+    await p.goto(`${B}/w/${W}/library`, { waitUntil: "domcontentloaded" }); await p.waitForTimeout(2500); // no modo COPY o upload é pulado e a página ainda não é a Biblioteca
     const q = p.getByRole("searchbox").or(p.getByPlaceholder(/Buscar/)).first(); await q.fill("QA ação"); await p.waitForTimeout(1500);
     ok("biblioteca: busca encontra o arquivo novo", (await p.getByText("QA ação", { exact: false }).count()) >= 1);
   });

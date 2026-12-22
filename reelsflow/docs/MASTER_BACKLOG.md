@@ -6,7 +6,7 @@ Atualizado em 22/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 ## P0 — críticos
 | # | Item | Dif. | Tipo | Estado |
 |---|---|---|---|---|
-| P0-2 | Publicar na homologação as entregas de 22/12 (transcrição salva, legendas na Tela Dividida, edição em massa, memória) e repetir verificação v4 (66) + fluxos | 1 | Deploy | Pronto para publicar |
+| P0-2 | Entregas de 22/12 publicadas na homologação (`dpl_E8Xge…`) e validadas: v4 66/66, fluxos 11/11, edição em massa | 1 | — | **Concluído 22/12** |
 | P0-3 | **Decisões comerciais** (ver `SPRINT_MONETIZACAO.md`): infraestrutura de armazenamento (planos prometem 10 GB–1 TB × 1 GB real), preços, cotas por plano (`ai_credits_month`, `video_processing_minutes_month`), tetos de armazenamento prometidos × infraestrutura, limite de transcrição (600 s) | 1 técnica | Decisão | Aberto (NO-GO comercial até lá) |
 | P0-4 | Plano de atualização da produção (13 → 51), com backup/restauração comprovados e rollback por migration | 4 | Técnica + autorização | Não iniciado |
 
@@ -40,4 +40,4 @@ Proibido sem autorização explícita: produção, Stripe ao vivo, novas contas/
 Apify, migrations remotas, exclusão de dados.
 
 ## Próxima tarefa recomendada
-P0-2 (publicar e validar as entregas de 22/12 na homologação) → P0-3 (suas decisões comerciais) → M1–M4 de `SPRINT_MONETIZACAO.md`.
+P0-3 (suas decisões comerciais) → M1–M4 de `SPRINT_MONETIZACAO.md`.

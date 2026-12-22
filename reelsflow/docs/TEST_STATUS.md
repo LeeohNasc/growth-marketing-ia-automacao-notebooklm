@@ -1,9 +1,29 @@
 # Zellon AI — estado dos testes
 
-Atualizado em 21/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
+Atualizado em 22/12/2026 (noite), branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
 
-## Rodada 22/12/2026 (homologação + organização dos testes) — fonte atual
+## Rodada 22/12/2026 — sprint turbo (fonte atual)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Senha da conta demo | homologação | redefinida (conta `.test`, só homologação); arquivo local 600, nunca exibida | — |
+| Verificação dos editores v2 (63) | homologação `dpl_6koxBLV…` | **63/63** | real |
+| Verificação dos editores **v4 (66)** = 63 + disponibilidade da transcrição salva + reutilização sem chamar a API + aba Legendas da Tela Dividida | homologação `dpl_E8Xge…` | **66/66** | real |
+| Verificação v3 (65) com dados sintéticos de Tela Dividida | local | **65/65** (miniaturas da Tela Dividida agora cobertas) | real (app local) |
+| Fluxos completos (`evidencias/homologacao/fluxos-completos.cjs`): upload com nome especial → worker; Biblioteca/busca; Studio dividir, 2×, quadro-chave, transição, 3ª trilha; exportação 720p aprovada pelo worker ("Pronto para agendar"); Auto Clips com transcrição salva; calendário | homologação `dpl_E8Xge…` | **10/10 + busca 1/1** (exportação MP4 5,013 s = 2 s a 2× + 4 s, correto); sem erro de JS | real |
+| Edição em massa (`evidencias/homologacao/edicao-em-massa.cjs`) | local (3 vídeos) e homologação (2 vídeos) | rascunhos criados; legendas só onde havia transcrição salva; formato 1:1 e 1,5× conferidos no Studio; sem erro de JS | real |
+| Domínio (vitest) | local | **413/413** (inclui legendas da Tela Dividida 5 e edição em massa 3) | unitário |
+| Editorial (render no navegador) | local, build de produção | **88 ok, 6 pulados, 0 falhas** (inclui legendas gravadas na Tela Dividida, nível de pixel) | simulado (mídia sintética) |
+| Exportação longa (`STUDIO_LONG=1`, 6 casos) | local | **6/6**: sincronia ≤ 16 ms, SSIM ≥ 0,9895, duração e cortes exatos, todos ≤ 50 MB exceto 3 min 1080 alta (86 MB, já conhecido) | simulado |
+| RSS pico isolado (nenhum outro Chromium aberto) após a otimização | local | 3 min 1080 alta **1365 MB** · 3 min 1080 média **1335 MB** · 3 min 720 média **1253 MB** (base histórica 1256–1481 MB). Uma rodada com Chromium de outros scripts em paralelo marcou 2,1–2,4 GB: **descartada**, a métrica soma todos os processos Chromium da máquina | medição |
+| Memória da exportação, 3 min 1080 alta, isolado | local | antes: RSS pico 1434 MB, heap 319 MB · depois: **1383 MB (−3,6%), heap 284 MB (−11%)**, qualidade/sincronia iguais | medição |
+| E2E app, build com flag V5 (após todas as entregas) | local | **130 ok, 12 pulados, 0 falhas** (sem a flag não repetido: nenhuma entrega depende dela) | simulado (Auth falso) |
+| tsc + eslint dos arquivos alterados | local | limpos | estático |
+
+**Dados de teste criados na homologação (workspace de exemplo, mantidos):** 1 upload "QA ação…", 1 cópia de projeto do Studio,
+~8 exportações "Cópia de Vídeo sem título (n)" (~1,3 MB cada), 2 rascunhos "(em massa)". Workspace perto do teto de 200 MB.
+
+## Rodada 22/12/2026 (homologação + organização dos testes) — anterior
 Legenda: **real** = executado contra o sistema verdadeiro · **simulado** = dependência substituída de propósito ·
 **bloqueado** = não executado por falta de acesso/dado · **não executado** = fora do escopo desta rodada.
 
