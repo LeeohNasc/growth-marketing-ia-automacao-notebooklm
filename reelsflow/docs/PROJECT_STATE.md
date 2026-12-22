@@ -22,10 +22,23 @@ Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `R
 A estabilização está na homologação desde 22/12. PRs de rascunho da cadeia: #35 → main, #38 → redesign, #39 Landing V5 → RC3,
 #40 dashboard → Landing V5, #41 estabilização → dashboard (CI `verify` verde, sem conflitos, nenhum merge).
 
+## Feito em 22/12 (sprint turbo, homologação)
+- Migration 46 aplicada na homologação; estabilização publicada (`dpl_6koxBLV…`); PRs de rascunho #39–#41.
+- Senha da conta demo **redefinida só na homologação** (conta de teste `.test`, dona do workspace de exemplo); credencial
+  apenas em arquivo local do scratchpad (fora do repositório, nunca exibida).
+- Validação funcional na homologação: verificação dos editores **63/63**; fluxos completos (upload com nome especial →
+  worker; Studio com velocidade 2×, quadro-chave, transição, 3ª trilha; exportação MP4 aprovada pelo worker; Auto Clips
+  com transcrição salva; calendário) — ver `TEST_STATUS.md`.
+- Novo (ainda **não publicado** na homologação): botão "Usar transcrição salva" com disponibilidade antes do clique;
+  **legendas automáticas na Tela Dividida**; **edição em massa** (até 10 vídeos → rascunhos do Studio); exportação com
+  saída em pedaços e leitura de quadro sem alocação (memória −3,6% RSS / −11% heap, sem perda de qualidade).
+- Dados sintéticos no seed local: Tela Dividida com 2 fontes e uma transcrição salva.
+- Sprint de monetização preparada: `SPRINT_MONETIZACAO.md` (bloqueada por decisões comerciais).
+
 ## Concluído e validado (com evidência)
 Landing V5 (3 idiomas, VSL 60 s, noindex, sem preços) · Studio Pro (editor, 2ª/3ª trilha, textos, áudio, filtros, velocidade,
 quadros-chave, transições, MP4) · Auto Clips (cortes reais da IA na homologação em 19/12) · Legendas automáticas (Groq/Whisper)
-· reuso de transcrição salva · Card Editorial · Tela Dividida (sem legendas) · Biblioteca e upload (nomes com acentos/especiais)
+· reuso de transcrição salva · Card Editorial · Tela Dividida (com legendas automáticas desde 22/12) · Biblioteca e upload (nomes com acentos/especiais)
 · tetos de armazenamento (200 MB/workspace, 900 MB global) · calendário e publicação **simulada** · Início com métricas primeiro
 · RLS/isolamento (342 testes de banco) · exclusão de conta segura · Stripe **modo teste**. Detalhes em `TEST_STATUS.md`.
 
@@ -39,10 +52,10 @@ quadros-chave, transições, MP4) · Auto Clips (cortes reais da IA na homologa�
 
 ## Riscos
 - Produção 32 migrations atrás da homologação; atualização exige janela, backup e autorização.
-- Lançamento comercial: NO-GO até decisões de preço, cotas por plano, tetos de armazenamento e transcrição (ver backlog).
+- Lançamento comercial: NO-GO. Planos prometem 10 GB–1 TB; a infraestrutura (Supabase Free) tem 1 GB. Ver `SPRINT_MONETIZACAO.md`.
 - Render no navegador: 1,3–1,5 GB de pico no desktop; celulares modestos não medidos.
 - Publicação real depende de Meta/TikTok/YouTube via Zernio (não validada).
-- Conta demo da homologação: senha fora deste container — bloqueia a validação funcional (ETAPA 3) e a verificação dos editores lá.
+- Conta demo: senha nova só no scratchpad deste container; num container novo será preciso redefinir de novo (mesmo procedimento).
 
 ## Próximo passo
 Ver `MASTER_BACKLOG.md` §"Próxima tarefa". Nada de produção, cobrança ou migrations remotas sem autorização.

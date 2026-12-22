@@ -6,8 +6,8 @@ Atualizado em 22/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 ## P0 — críticos
 | # | Item | Dif. | Tipo | Estado |
 |---|---|---|---|---|
-| P0-2 | Validação funcional da estabilização na homologação (já publicada em 22/12) + verificação dos editores v2 lá | 1 | Acesso | **Bloqueado**: senha da conta demo (fornecer em arquivo local do scratchpad) |
-| P0-3 | Decisões comerciais: preços, cotas por plano (`ai_credits_month`, `video_processing_minutes_month`), tetos de armazenamento prometidos × infraestrutura, limite de transcrição (600 s) | 1 técnica | Decisão | Aberto (NO-GO comercial até lá) |
+| P0-2 | Publicar na homologação as entregas de 22/12 (transcrição salva, legendas na Tela Dividida, edição em massa, memória) e repetir verificação v4 (66) + fluxos | 1 | Deploy | Pronto para publicar |
+| P0-3 | **Decisões comerciais** (ver `SPRINT_MONETIZACAO.md`): infraestrutura de armazenamento (planos prometem 10 GB–1 TB × 1 GB real), preços, cotas por plano (`ai_credits_month`, `video_processing_minutes_month`), tetos de armazenamento prometidos × infraestrutura, limite de transcrição (600 s) | 1 técnica | Decisão | Aberto (NO-GO comercial até lá) |
 | P0-4 | Plano de atualização da produção (13 → 51), com backup/restauração comprovados e rollback por migration | 4 | Técnica + autorização | Não iniciado |
 
 ## P1 — importantes
@@ -15,7 +15,6 @@ Atualizado em 22/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 |---|---|---|---|
 | P1-1 | Microfone real: executar o procedimento manual (`TEST_STATUS.md`) e cobrir permissão negada com teste automático | 2 | Procedimento pronto |
 | P1-2 | Publicação real via Zernio (Meta/TikTok/YouTube) e métricas reais no Analytics | 3 | Depende de terceiros |
-| P1-4 | Projeto split de exemplo com 2 fontes no ambiente local (o check de miniaturas fica bloqueado sem ele) | 1 | Aberto |
 | P1-5 | Testes de upload: usar `{ name, mimeType, buffer }` (Playwright por caminho descarta nomes não-ASCII) e criar E2E de nomes especiais | 1 | Aberto |
 
 Especificações técnicas de P2-1…P2-4 e do processamento em segundo plano: `ESPECIFICACOES_PROXIMAS.md` (não iniciadas).
@@ -23,10 +22,10 @@ Especificações técnicas de P2-1…P2-4 e do processamento em segundo plano: `
 ## P2 — competitivos
 | # | Item | Dif. | Estado |
 |---|---|---|---|
-| P2-1 | Edição em massa (aplicar legenda/preset/formato a vários vídeos). Hoje só há seleção em massa na Biblioteca (coleções) | 4 | Não implementado |
-| P2-2 | Legendas automáticas na Tela Dividida (o editor da Tela Dividida não tem legendas) | 3 | Não implementado |
-| P2-3 | Auto Clips: desabilitar "Usar transcrição salva" quando não houver transcrição (hoje responde só no clique, com mensagem clara) | 1 | Melhoria de UX |
-| P2-4 | Render no navegador: reduzir pico de memória (1,3–1,5 GB desktop) e medir em celular real | 4 | Medido no desktop |
+| P2-4 | Memória da exportação, fase 2: gravar em OPFS e limitar a fila do decodificador (fase 1 feita: −3,6% RSS, −11% heap); medir em celular real | 4 | Fase 1 feita |
+| P2-6 | Edição em massa, fase 2: fila de exportação sequencial e transcrição em lote com custo exibido antes | 3 | Fase 1 feita |
+| P2-7 | Botão do assistente encobre a borda direita de "Velocidade e transição" no painel do Studio (1440×900) | 1 | Achado 22/12 |
+| P2-8 | Tela Dividida: com 5 abas, "Fontes" sai da vista no painel estreito (a barra rola) — avaliar rótulos/ícones | 1 | Achado 22/12 |
 | P2-5 | E2E da qualidade automática no Auto Clips (o do Studio já existe) | 2 | Aberto |
 
 ## P3 — futuro
@@ -41,5 +40,4 @@ Proibido sem autorização explícita: produção, Stripe ao vivo, novas contas/
 Apify, migrations remotas, exclusão de dados.
 
 ## Próxima tarefa recomendada
-P0-2 (validação funcional na homologação; só depende da senha da conta demo) → P2-3 (botão de transcrição salva, baixo risco)
-→ P0-3/P0-4 (decisões comerciais e plano de produção).
+P0-2 (publicar e validar as entregas de 22/12 na homologação) → P0-3 (suas decisões comerciais) → M1–M4 de `SPRINT_MONETIZACAO.md`.

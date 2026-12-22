@@ -5,7 +5,6 @@ import {
   AudioSampleSink,
   AudioSampleSource,
   BlobSource,
-  BufferTarget,
   EncodedAudioPacketSource,
   EncodedPacketSink,
   Input,
@@ -18,6 +17,8 @@ import {
   canEncodeAudio,
   type InputAudioTrack,
 } from "mediabunny";
+import { canvasReader } from "@/lib/media/canvas-readback";
+import { blobTarget } from "@/lib/media/blob-target";
 import type { CaptionStyle, TimelineCue } from "@reelsflow/domain";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import {
@@ -185,7 +186,8 @@ export async function renderSplitVideo(
     bottom: coverCrop({ width: info.bottom.width, height: info.bottom.height }, rects.bottom, cfg.bottom),
   };
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const sink = blobTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: sink.target });
   const video = new VideoSampleSource({ codec: "avc", bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
 
@@ -264,6 +266,7 @@ export async function renderSplitVideo(
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const readFrame = canvasReader(canvas, ctx, W, H);
     const yuv = new Uint8Array(W * H * 1.5);
     const stamps = (slot: SplitSlot) =>
       (function* () {
@@ -308,7 +311,7 @@ export async function renderSplitVideo(
       // legendas gravadas no quadro: mesma função e mesmo tempo da prévia
       if (caps) drawCaptions(ctx, caps.cues, caps.style, i / fps, W, H);
       if (i === thumbAt) thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
-      const rgba = ctx.getImageData(0, 0, W, H).data;
+      const rgba = (await readFrame()).data;
       const frame = new VideoSample(rgbaToI420Limited(rgba, W, H, yuv), {
         format: "I420",
         codedWidth: W,
@@ -343,10 +346,11 @@ export async function renderSplitVideo(
     video.close();
     mixSource?.close();
     await output.finalize();
-    const buffer = (output.target as BufferTarget).buffer;
-    if (!buffer || buffer.byteLength === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
+    const outBlob = sink.toBlob();
+    sink.release();
+    if (outBlob.size === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
     return {
-      blob: new Blob([buffer], { type: "video/mp4" }),
+      blob: outBlob,
       thumbnail,
       durationS: frames / fps,
       hasAudio: plan.kind !== "none",

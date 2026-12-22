@@ -1,4 +1,5 @@
-import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample } from "mediabunny";
+import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample } from "mediabunny";
+import { blobTarget } from "@/lib/media/blob-target";
 import { BT709_LIMITED, CARD_FORMATS, rgbaToI420Limited, type CardContent, type CardStyle, type FocalPoint } from "@reelsflow/domain";
 import { drawCard, imageDrawable, layoutFor, type Drawable } from "./draw";
 import { ensureCardFonts } from "./fonts";
@@ -105,7 +106,8 @@ export async function renderCardVideo(
   const aTrack = await media.getPrimaryAudioTrack().catch(() => null);
   const durationS = await media.computeDuration();
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const sink = blobTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: sink.target });
   const watermark = watermarkFor(input);
   const conversion = await Conversion.init({
     input: media,
@@ -160,9 +162,10 @@ export async function renderCardVideo(
   } finally {
     opts.signal?.removeEventListener("abort", abort);
   }
-  const buffer = (output.target as BufferTarget).buffer;
-  if (!buffer || buffer.byteLength === 0) throw new CardRenderError("empty_output", "O vídeo gerado ficou vazio.");
-  return { blob: new Blob([buffer], { type: "video/mp4" }), width, height, durationS, hasAudio: Boolean(aTrack) };
+  const outBlob = sink.toBlob();
+  sink.release();
+  if (outBlob.size === 0) throw new CardRenderError("empty_output", "O vídeo gerado ficou vazio.");
+  return { blob: outBlob, width, height, durationS, hasAudio: Boolean(aTrack) };
 }
 
 /** Decodifica uma imagem (respeitando a orientação EXIF) para desenhar no canvas. */
