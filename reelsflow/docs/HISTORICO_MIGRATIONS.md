@@ -132,4 +132,15 @@ guardado no histórico remoto; foram reconciliadas pelo conteúdo nas atualizaç
 | Ordem da homologação (… 51 e **46 por último**) | 342/342 | 43/43 | 163 ok, 5 pulados |
 | Stack Supabase local: down da 46 → reaplicar após 51 → reaplicar de novo | ok | — | 2ª aplicação recusada sem efeito parcial |
 
-**Pendente (exige sua autorização):** aplicar a 46 na homologação. Produção continua sem nenhuma das 19–51.
+**22/12/2026 — 46 APLICADA na homologação** (autorizada; versão remota `20261222031834`, uma única vez).
+- Pré-condições conferidas: projeto `oejdfucnvrsusdbjkfmm` é o usado pela Vercel `criaflow-demo` (produção usa
+  `mxeazufhstmdvpvhfjhw`); 46 ausente; dependências presentes; nenhum objeto prévio.
+- Backup: a 46 é aditiva e não altera dados; cópia da única linha afetada (`ai_settings`, id 1) e contagens guardadas fora
+  do repositório. Dump completo não disponível (sem senha do banco). Rollback: `docs/rollback/20261223000046_down.sql`.
+- Depois: 47 registros; SQL aplicado idêntico ao arquivo (md5 sem comentários/espaços `8753f131…` nos dois);
+  `enforce_plan_quotas = false`, `app.plan_quotas_on() = false` (cotas comerciais desligadas); 2 gatilhos ativos; funções
+  sem EXECUTE para `authenticated`; dados preservados (15 usuários, 12 workspaces, 102 mídias, 78 pedidos de IA,
+  5 transcrições — iguais a antes); 70 políticas RLS e 0 tabelas públicas sem RLS (iguais a antes); advisor de segurança
+  sem achado novo.
+
+Homologação agora: **47** = 1–11, 15, 17, 19–51 + `media_imports_report_bytes_fix`. Produção: 13 (inalterada).
