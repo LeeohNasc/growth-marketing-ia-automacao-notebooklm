@@ -1,3 +1,4 @@
+// v3 (22/12/2026): 65 = v2 + 2 do botão "Usar transcrição salva" (disponibilidade antes do clique; reuso sem chamar a API).
 // v2 (22/12/2026): 63 verificações = as 61 de 2be6414 (uma atualizada para a 5.4 P3) + 2 novas (ordem do Início e
 // Zonas seguras na linha dos controles da prévia 9:16). Credencial FORA do código: DEMO_EMAIL e SENHA_FILE (arquivo local,
 // nunca versionado); BASE escolhe o ambiente (padrão no lib). Uso: S=<scratch> [BASE=…] [DEMO_EMAIL=…] [SENHA_FILE=…] node verificacao-editores.cjs
@@ -119,7 +120,21 @@ const focusedInfo = (p) => p.evaluate(() => { const a = document.activeElement; 
       ok("clips: só o vídeo escolhido aparece selecionado", (await sel.count()) === 1 && Boolean(selId), `media=${selId ? "sim" : "não"}`);
       const src = await p.locator("video").first().evaluate((v) => Boolean(v.currentSrc || v.getAttribute("src")));
       ok("clips: prévia do vídeo selecionado carregada", src);
-      ok("clips: Transcrever áudio disponível", await p.getByRole("button", { name: "Transcrever áudio" }).isEnabled());
+      ok("clips: Transcrever áudio disponível", await p.getByRole("button", { name: /^Transcrever (áudio|de novo)$/ }).isEnabled());
+      // Disponibilidade da transcrição salva aparece ANTES do clique e é coerente com o botão.
+      const info = p.getByTestId("clips-saved-info");
+      await p.waitForFunction(() => !/Procurando/.test(document.querySelector("[data-testid=clips-saved-info]")?.textContent || "x"), null, { timeout: 15000 }).catch(() => {});
+      const infoTxt = (await info.textContent().catch(() => "")) || ""; const savedOn = await p.getByTestId("clips-use-saved").isEnabled().catch(() => false);
+      ok("clips: disponibilidade da transcrição salva indicada antes do clique", savedOn ? /trechos/.test(infoTxt) : /ainda não tem transcrição salva/.test(infoTxt), `${savedOn ? "com" : "sem"}: ${infoTxt.slice(0, 60)}`);
+      // Reuso: num vídeo COM transcrição salva, "Usar transcrição salva" carrega sem chamar a API de transcrição (sem custo de IA).
+      let reused = null; const calls = []; p.on("request", (r) => { if (r.url().includes("/api/studio/transcribe")) calls.push(r.url()); });
+      const vids = p.getByRole("list", { name: "Vídeos da Biblioteca" }).locator("button:not([disabled])");
+      for (let i = 0, n = Math.min(await vids.count(), 12); i < n && reused === null; i++) {
+        await vids.nth(i).click(); await p.waitForTimeout(1500);
+        await p.waitForFunction(() => !/Procurando/.test(document.querySelector("[data-testid=clips-saved-info]")?.textContent || "x"), null, { timeout: 15000 }).catch(() => {});
+        if (await p.getByTestId("clips-use-saved").isEnabled().catch(() => false)) { await p.getByTestId("clips-use-saved").click(); await p.waitForTimeout(1500); reused = (await p.getByText(/transcrição salva/).count()) >= 1; }
+      }
+      ok("clips: transcrição salva reutilizada sem chamar a API", reused === true && calls.length === 0, `reuso=${reused} chamadas=${calls.length}`);
       ok("clips: Importar SRT/VTT disponível", (await p.getByText("Importar SRT/VTT").count()) >= 1);
       ok("clips: etapa Gerar cortes bloqueada sem momentos", await p.getByTestId("clips-step-generate").evaluate((f) => f.disabled === true));
     } else ok("clips: Biblioteca de exemplo tem vídeo", false);
