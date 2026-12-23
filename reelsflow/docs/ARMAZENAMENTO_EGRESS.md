@@ -31,7 +31,7 @@ grátis vale até 3× o armazenado: serve como alternativa ou backup frio. bunny
    (download/upload/remove/list/exists/signedUrl). A assinatura AWS SigV4 é própria, sem dependência nova, e foi validada com os
    **vetores oficiais da AWS** (URL pré-assinada e cabeçalho Authorization) em `apps/worker/test/s3.test.ts`. Funciona com
    R2, B2, AWS S3 e Supabase Storage via protocolo S3. O padrão continua `SupabaseStorage`.
-2. **Controle de tráfego** (`supabase/migrations/20261230000053_egress_controls.sql`, **só local; não aplicada**):
+2. **Controle de tráfego** (`supabase/migrations/20261230000053_egress_controls.sql`, **aplicada na homologação em 23/12/2026**; produção não):
    - métrica `egress_bytes_month` no livro-razão de cotas, com o tamanho lido do banco (o cliente não informa);
    - **reserva atômica e idempotente**: usa `quota_reserve`/`quota_commit`, que já existem (advisory lock), e a mesma URL
      para o mesmo usuário, vídeo, finalidade e hora conta uma vez;
@@ -47,13 +47,41 @@ grátis vale até 3× o armazenado: serve como alternativa ou backup frio. bunny
    clientes, anti-abuso, teto global, chave do servidor, catálogo por mercado e plano com 1 conta por rede. Mais 4 testes do
    adaptador S3.
 
+4. **Migration 54** (`20261231000054_egress_grants.sql`, **só local; aplicação na homologação depende de autorização**):
+   - **contorno fechado**: o navegador não assina mais vídeo/áudio direto no Storage. A leitura exige uma concessão de 15 min
+     criada por `egress_reserve` (só depois de contar o tráfego e passar pelo anti-abuso/cota). Miniaturas, imagens e
+     origens de Card Editorial continuam como antes. Autenticação e papéis não mudaram; o worker (service role) não é afetado;
+   - **estimado × medido**: `egress_measurements` guarda bytes efetivamente transferidos (logs do provedor/proxy, gravados só
+     pelo servidor). O limite usa a estimativa (1 download completo por URL). A tela de Plano mostra as duas separadas e
+     diz "Medição real do provedor ainda não disponível" enquanto não houver dado medido;
+   - **mensagem certa**: limite/capacidade/anti-abuso não aparecem mais como "Vídeo não encontrado" (Biblioteca, Studio Pro,
+     Tela Dividida, Auto Clips, Card Editorial, transcrição);
+   - pro v3 (rascunho): `egress_bytes_month` = 150 GiB;
+   - reversão: `docs/rollback/m54_homologacao.sql` (testada).
+   - **Ordem obrigatória de implantação:** publicar o app desta versão **antes** de aplicar a 54. O app publicado hoje
+     (dpl_H8Ved…) já reserva antes de assinar na Biblioteca, mas o Card Editorial, a exportação de dados e a transcrição só
+     pedem a concessão a partir desta versão.
+5. **Validação do adaptador S3 contra servidor S3 real** (Storage local do Supabase via protocolo S3, mesmo papel do R2;
+   `apps/worker/test/s3.integration.test.ts`, roda só com `S3_IT_*` definidos): upload/download íntegros; arquivo privado
+   (sem assinatura → recusado; assinatura adulterada → recusada; assinatura vale só para aquele objeto); leitura por
+   intervalo (206 + Content-Range); **upload retomável multipart** (partes por URL pré-assinada, interrupção, retomada via
+   ListParts, conclusão byte a byte idêntica); abort sem objeto residual; listagem por prefixo de workspace sem mistura.
+   **Worker com `STORAGE_DRIVER=s3`** processou um upload real (download pré-assinado, ffprobe, miniatura via PUT, status
+   `ready`). Padrão continua `supabase`; nenhum serviço pago foi ativado.
+   - Observação: o Storage do Supabase recusa chaves não-ASCII; o R2 aceita. As chaves do app são sempre
+     `uuid/uuid/original.ext`, então não há impacto.
+
 ## Limitações conhecidas
-- **Fase 1 (Supabase):** o navegador do membro ainda pode assinar URLs direto no Storage (política RLS atual). O controle cobre
-  as URLs emitidas pelo servidor e pelo worker. A estimativa conta um download completo por URL, o que superestima a prévia
-  parcial e é conservador.
+- **Fase 1 (Supabase):** até a 54 ser aplicada, o navegador do membro ainda pode assinar vídeos direto no Storage. Com a 54,
+  só com concessão. A estimativa conta um download completo por URL: superestima prévias parciais e **subestima** downloads
+  repetidos do mesmo vídeo pelo mesmo usuário na mesma hora (contados uma vez; a URL vale 10 min e a concessão 15 min).
+  Só a medição do provedor (`egress_measurements`) mostra o tráfego real.
 - **Fase 2 (R2):** toda assinatura passa pelo servidor, e o controle fica obrigatório.
-- O upload retomável via TUS é do Supabase. Com o R2, o upload passa a S3 multipart pré-assinado, que exige trocar o
-  `tus-js-client` por um uploader multipart (partes de 5–50 MB, retomável por parte).
+- O upload retomável via TUS é do Supabase. Com o R2, o upload passa a S3 multipart pré-assinado (servidor já pronto e
+  validado: `createMultipart`/`presignPart`/`listParts`/`completeMultipart`/`abortMultipart`). Falta o lado do navegador:
+  trocar o `tus-js-client` por um uploader multipart e expor as rotas do app que chamam esses métodos após `begin_media_upload`.
+- O app (Next) ainda assina leituras pelo Storage do Supabase. No R2, a assinatura passa a ser do servidor com `S3Signer`,
+  sempre depois de `egress_reserve` — o mesmo ponto já centralizado em `getPlaybackAction`/`reserveEgress`.
 
 ## Plano de migração (quando autorizado)
 1. Criar o bucket R2 privado e as chaves de API com escopo do bucket. Guardar os segredos só no cofre de ambiente

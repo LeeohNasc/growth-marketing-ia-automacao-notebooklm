@@ -95,7 +95,7 @@ export class S3Storage implements StorageAdapter {
     const body = await readFile(file);
     const r = this.s.headers("PUT", objectPath, {}, { "content-type": contentType }, sha256hex(body));
     const res = await this.fetchImpl(r.url, { method: "PUT", headers: r.headers, body });
-    if (!res.ok) throw new Error(`s3 upload ${res.status}`);
+    if (!res.ok) throw new Error(`s3 upload ${res.status} ${(await res.text().catch(() => "")).slice(0, 160)}`);
   }
   async remove(objectPaths: string[]) {
     for (const p of objectPaths) {
@@ -126,5 +126,51 @@ export class S3Storage implements StorageAdapter {
   async signedUrl(objectPath: string, expiresInSeconds: number) {
     return this.s.presign("GET", objectPath, expiresInSeconds);
   }
+
+  // ── Upload retomável (multipart S3). O servidor cria/conclui; o navegador envia cada parte por URL pré-assinada.
+  // Retomar = listParts(uploadId) e reenviar só as partes ausentes. Partes de 5 MiB a 5 GiB (exceto a última).
+  async createMultipart(objectPath: string, contentType: string): Promise<string> {
+    const r = this.s.headers("POST", objectPath, { uploads: "" }, { "content-type": contentType });
+    const res = await this.fetchImpl(r.url, { method: "POST", headers: r.headers });
+    const id = /<UploadId>([^<]+)<\/UploadId>/.exec(await res.text())?.[1];
+    if (!res.ok || !id) throw new Error(`s3 multipart create ${res.status}`);
+    return decodeXml(id);
+  }
+  presignPart(objectPath: string, uploadId: string, partNumber: number, expiresIn = 3600) {
+    if (!(Number.isInteger(partNumber) && partNumber >= 1 && partNumber <= 10000)) throw new Error("partNumber fora de 1..10000");
+    return this.s.presign("PUT", objectPath, expiresIn, new Date(), { partNumber: String(partNumber), uploadId });
+  }
+  async listParts(objectPath: string, uploadId: string): Promise<{ partNumber: number; etag: string; size: number }[]> {
+    const out: { partNumber: number; etag: string; size: number }[] = [];
+    let marker: string | undefined;
+    do {
+      const r = this.s.headers("GET", objectPath, { uploadId, ...(marker ? { "part-number-marker": marker } : {}) });
+      const res = await this.fetchImpl(r.url, { headers: r.headers });
+      if (!res.ok) throw new Error(`s3 multipart list ${res.status}`);
+      const xml = await res.text();
+      for (const m of xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)) {
+        const g = (tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(m[1]!)?.[1] ?? "";
+        out.push({ partNumber: Number(g("PartNumber")), etag: decodeXml(g("ETag")), size: Number(g("Size")) });
+      }
+      marker = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? /<NextPartNumberMarker>(\d+)</.exec(xml)?.[1] : undefined;
+    } while (marker);
+    return out;
+  }
+  async completeMultipart(objectPath: string, uploadId: string, parts: { partNumber: number; etag: string }[]) {
+    const body = Buffer.from(
+      `<CompleteMultipartUpload>${[...parts].sort((a, b) => a.partNumber - b.partNumber).map((p) => `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${escXml(p.etag)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`,
+    );
+    const r = this.s.headers("POST", objectPath, { uploadId }, { "content-type": "application/xml" }, sha256hex(body));
+    const res = await this.fetchImpl(r.url, { method: "POST", headers: r.headers, body });
+    const xml = await res.text();
+    // S3 pode responder 200 com <Error> no corpo.
+    if (!res.ok || /<Error>/.test(xml)) throw new Error(`s3 multipart complete ${res.status}`);
+  }
+  async abortMultipart(objectPath: string, uploadId: string) {
+    const r = this.s.headers("DELETE", objectPath, { uploadId });
+    const res = await this.fetchImpl(r.url, { method: "DELETE", headers: r.headers });
+    if (!res.ok && res.status !== 404) throw new Error(`s3 multipart abort ${res.status}`);
+  }
 }
+const escXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const decodeXml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");

@@ -12,6 +12,16 @@ const schema = z.object({
   FFPROBE_PATH: z.string().default("ffprobe"),
   FFMPEG_PATH: z.string().default("ffmpeg"),
   WORKER_TMP_DIR: z.string().default(os.tmpdir()),
+  // Armazenamento: "supabase" (padrão, atual) ou "s3" (R2/B2/S3 — preparado, não ligado em nenhum ambiente).
+  STORAGE_DRIVER: z.enum(["supabase", "s3"]).default("supabase"),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().default("auto"),
+  S3_BUCKET: z.string().default("media"),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+}).refine((c) => c.STORAGE_DRIVER !== "s3" || Boolean(c.S3_ENDPOINT && c.S3_ACCESS_KEY_ID && c.S3_SECRET_ACCESS_KEY), {
+  message: "STORAGE_DRIVER=s3 exige S3_ENDPOINT, S3_ACCESS_KEY_ID e S3_SECRET_ACCESS_KEY",
+  path: ["S3_ENDPOINT"],
 });
 
 export type WorkerConfig = z.infer<typeof schema>;
