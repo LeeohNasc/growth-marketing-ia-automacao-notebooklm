@@ -3,7 +3,8 @@ Parâmetros externos aqui, com origem. Nada é buscado na rede. Margem bruta = (
 imposto − custo direto com IOF e rateio do fixo) / receita líquida."""
 P = dict(
     price_month_brl=99.90, price_year_brl=899.10,
-    card_pct=0.0399, card_fixed_brl=0.39,   # Stripe BR cartão nacional (fonte de terceiros citando a Stripe): CONFIRMAR
+    card_pct=0.0399, card_fixed_brl=0.39,   # Stripe BR cartão nacional — CONFIRMADO em stripe.com/br/pricing (23/12/2026)
+    billing_pct=0.007,                      # Stripe Billing (assinaturas) 0,7% do volume — CONFIRMADO em stripe.com/br/pricing (23/12/2026)
     tax_base=0.06, tax_stress=0.155,        # ilustrativo (Simples Nacional): CONFIRMAR COM CONTADOR
     iof=0.035,                              # IOF sobre gasto no cartão em USD: CONFIRMAR
     stt_usd_per_hour=0.04,                  # Groq whisper-large-v3-turbo — MEDIDO no projeto
@@ -28,7 +29,7 @@ def zernio_total(accounts):
 PROFILES = {  # por cliente/mês (hipóteses até haver dado real da beta)
     "baixo":  dict(zernio_accounts=1, storage_gb=8,  stt_min=60,  credits=80,  egress_gb=6,   accounts=2, uploads=30,  views_mb=6_000),
     "médio":  dict(zernio_accounts=2, storage_gb=25, stt_min=180, credits=200, egress_gb=30,  accounts=3, uploads=80,  views_mb=30_000),
-    "máximo": dict(zernio_accounts=2, storage_gb=50, stt_min=300, credits=300, egress_gb=100, accounts=4, uploads=200, views_mb=100_000, worst=True),
+    "máximo": dict(zernio_accounts=2, storage_gb=50, stt_min=300, credits=300, egress_gb=150, accounts=4, uploads=200, views_mb=100_000, worst=True),
 }
 def cost_usd(provider, pr, n):
     s = STORAGE[provider]
@@ -45,7 +46,7 @@ def cost_usd(provider, pr, n):
 def net_brl(monthly, tax):
     gross = P["price_month_brl"] if monthly else P["price_year_brl"] / 12
     fee = (P["price_month_brl"] * P["card_pct"] + P["card_fixed_brl"]) if monthly else (P["price_year_brl"] * P["card_pct"] + P["card_fixed_brl"]) / 12
-    return gross - fee - gross * tax
+    return gross - fee - gross * P["billing_pct"] - gross * tax
 def margin(provider, prof, n, fx, monthly, tax):
     c, _ = cost_usd(provider, PROFILES[prof], n)
     net = net_brl(monthly, tax)
@@ -53,6 +54,25 @@ def margin(provider, prof, n, fx, monthly, tax):
 import os
 if os.environ.get("ZERNIO_ALL"):
     for _p in PROFILES.values(): _p["zernio_accounts"] = _p["accounts"]
+def scenarios():
+    """10/30/100/500/1000 clientes, perfil médio e máximo, armazenamento atual (Supabase) × candidato (R2)."""
+    print("## Cenários — margem bruta e resultado bruto mensal (R$), câmbio 5,5 · imposto base\n")
+    print("| Clientes | Armazenamento | Perfil | Margem mensal | Margem anual | Resultado/mês (todos mensais) | Resultado/mês (todos anuais) |\n|---|---|---|---|---|---|---|")
+    for n in (10, 30, 100, 500, 1000):
+        for prov in ("Supabase Storage", "Cloudflare R2"):
+            for prof in ("médio", "máximo"):
+                c, _ = cost_usd(prov, PROFILES[prof], n)
+                cost_brl = c * (1 + P["iof"]) * 5.5
+                res = [(net_brl(m, P["tax_base"]) - cost_brl) * n for m in (True, False)]
+                mg = [margin(prov, prof, n, 5.5, m, P["tax_base"]) for m in (True, False)]
+                print(f"| {n} | {prov} | {prof} | {mg[0]*100:.0f}% | {mg[1]*100:.0f}% | {res[0]:,.0f} | {res[1]:,.0f} |".replace(",", "."))
+    print("\n## Sensibilidade cambial (R2, perfil médio, mensal, imposto base)\n")
+    print("| Clientes | 5,0 | 5,5 | 6,5 | 7,5 |\n|---|---|---|---|---|")
+    for n in (10, 100, 1000):
+        print(f"| {n} | " + " | ".join(f"{margin('Cloudflare R2', 'médio', n, fx, True, P['tax_base'])*100:.0f}%" for fx in (5.0, 5.5, 6.5, 7.5)) + " |")
+import sys
+if __name__ == "__main__" and "cenarios" in sys.argv:
+    scenarios(); raise SystemExit
 if __name__ == "__main__":
     print("## Custo por cliente (US$/mês, 100 clientes no mesmo perfil)\n")
     print("| Fornecedor | Perfil | Total | Armaz. | Egress | Operações | Transcrição | IA | Zernio | Fixo |\n|---|---|---|---|---|---|---|---|---|---|")

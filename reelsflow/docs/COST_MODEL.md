@@ -188,3 +188,90 @@ Uma conta por rede social (plano único) ⇒ no máximo 4 contas por cliente.
    preço anual travado por mercado com revisão cambial — **decisão comercial sua**.
 3. Confirmar com fornecedores/contador: taxa Stripe BR, regime tributário, IOF, plano Vercel/worker, faixa do Zernio
    acima de 2.000 contas.
+
+# Revisão 23/12/2026 — custos confirmados, cenários 10–1.000 e caminho para 70%
+
+## O que mudou
+| Item | Valor | Status |
+|---|---|---|
+| Cartão nacional (Stripe BR) | 3,99% + R$ 0,39 | **Confirmado** em [stripe.com/br/pricing](https://stripe.com/br/pricing) (23/12) |
+| **Stripe Billing (assinaturas)** | **0,7% do volume** | **Confirmado** na mesma página. **Faltava no modelo**; agora incluído |
+| Boleto / Pix (Stripe BR) | R$ 3,45 por boleto · 1,19% por Pix | Confirmado; não entram no cálculo (checkout só com cartão; boleto desligado) |
+| Transcrição (Groq) e IA | US$ 0,04/h · US$ 0,0007–0,00353/crédito | Medidos no projeto |
+| Zernio | tabela graduada (22/12) | Página oficial; contrato não negociado |
+| Tráfego no perfil máximo | 150 GB/mês (cota provisória) | Antes era 100 GB |
+| Fixo (Supabase Pro + Vercel/worker) | US$ 45/mês | **Estimativa**; não confirmado |
+| Impostos 6% / 15,5% e IOF 3,5% | — | **Não confirmados** (contador) |
+
+## Cenários (câmbio 5,5 · imposto base · Instagram/Facebook diretos, Zernio para TikTok/YouTube)
+Gerado por `python3 -I scripts/finance/cost_model.py cenarios`. "Resultado" = receita líquida − custo direto, por mês, sem
+salários, marketing, suporte ou jurídico.
+
+| Clientes | Armazenamento | Perfil | Margem mensal | Margem anual | Resultado/mês (todos mensais) | Resultado/mês (todos anuais) |
+|---|---|---|---|---|---|---|
+| 10 | Supabase Storage | médio | 15% | -13% | 130 | -90 |
+| 10 | Supabase Storage | máximo | -64% | -118% | -572 | -792 |
+| 10 | Cloudflare R2 | médio | 17% | -10% | 152 | -67 |
+| 10 | Cloudflare R2 | máximo | 8% | -22% | 72 | -147 |
+| 30 | Supabase Storage | médio | 31% | 8% | 825 | 167 |
+| 30 | Supabase Storage | máximo | -48% | -97% | -1.280 | -1.939 |
+| 30 | Cloudflare R2 | médio | 44% | 26% | 1.172 | 513 |
+| 30 | Cloudflare R2 | máximo | 35% | 14% | 932 | 273 |
+| 100 | Supabase Storage | médio | 50% | 33% | 4.400 | 2.205 |
+| 100 | Supabase Storage | máximo | -29% | -72% | -2.620 | -4.815 |
+| 100 | Cloudflare R2 | médio | 66% | 55% | 5.879 | 3.684 |
+| 100 | Cloudflare R2 | máximo | 57% | 43% | 5.079 | 2.884 |
+| 500 | Supabase Storage | médio | 62% | 49% | 27.425 | 16.452 |
+| 500 | Supabase Storage | máximo | -17% | -56% | -7.673 | -18.647 |
+| 500 | Cloudflare R2 | médio | 80% | 73% | 35.378 | 24.404 |
+| 500 | Cloudflare R2 | máximo | 71% | 61% | 31.380 | 20.407 |
+| 1000 | Supabase Storage | médio | 63% | 51% | 56.208 | 34.260 |
+| 1000 | Supabase Storage | máximo | -16% | -54% | -13.989 | -35.937 |
+| 1000 | Cloudflare R2 | médio | 81% | 75% | 72.253 | 50.305 |
+| 1000 | Cloudflare R2 | máximo | 72% | 63% | 64.257 | 42.309 |
+
+## Sensibilidade cambial (R2, perfil médio, mensal, imposto base)
+
+| Clientes | 5,0 | 5,5 | 6,5 | 7,5 |
+|---|---|---|---|---|
+| 10 | 25% | 17% | 2% | -13% |
+| 100 | 69% | 66% | 60% | 54% |
+| 1000 | 83% | 81% | 78% | 75% |
+
+Com tudo via Zernio (Instagram/Facebook também): R2 médio cai para 60% (100 clientes) e 75% (1.000) no mensal.
+
+## Leitura (fato × inferência)
+- **Fato do modelo:** com o armazenamento atual (Supabase) e um cliente que use a cota de tráfego inteira (150 GB), a margem é
+  **negativa em todas as escalas** (−16% a −64%). O egress de US$ 0,09/GB é o que define isso. **A cota de 150 GB só é
+  sustentável com R2** (ou equivalente sem egress) ou com cotas ligadas e consumo real bem abaixo do teto.
+- **Fato do modelo:** o plano anual (R$ 899,10 = R$ 74,93/mês) reduz a margem em ~6–28 p.p. Com R2 e perfil máximo, o anual
+  **não chega a 70% em nenhuma escala** simulada (máx. 63% em 1.000).
+- **Inferência:** 70% é atingível com R2 no **mensal** a partir de ~130 clientes (perfil médio) ou ~420 (máximo); no anual,
+  ~310 clientes (médio). Depende do fixo, do câmbio e do consumo real.
+- **Câmbio:** com R2/médio, de 5,5 → 7,5 a margem cai 66% → 54% (100 clientes) e 81% → 75% (1.000). Com 10 clientes vira
+  negativa acima de ~6,6.
+
+## Investimento operacional da beta (10 usuários)
+- Beta **paga** (10 assinantes mensais, perfil médio): resultado bruto ≈ **+R$ 130 a +R$ 150/mês** — paga só a infraestrutura.
+  Com 10 usuários no perfil máximo e Supabase: **−R$ 570/mês**.
+- Beta **gratuita**: custo direto de **R$ 740 a R$ 1.460/mês** (R2 médio → Supabase máximo).
+- **Faixa recomendada para orçamento:** reservar **R$ 1.500/mês por 3 meses (~R$ 4.500)** de custo direto, mais o Supabase Pro e a
+  hospedagem já contados no fixo. Ficam fora: pessoas, jurídico (termos/privacidade), App Review Meta e contador.
+- **Atenção à capacidade:** 10 × 50 GB = 500 GB não cabem no Supabase Free (1 GB). A beta com a cota de 50 GB **exige**
+  contratação (Supabase Pro ou R2). Isso é decisão do titular; nada foi contratado.
+
+## Custos desconhecidos e riscos financeiros
+1. Fixo real (plano Vercel, hospedagem do worker, Supabase Pro + uso de computação) — estimado.
+2. Regime tributário e IOF — não confirmados; o cenário de estresse (15,5%) tira ~10 p.p.
+3. Consumo real de tráfego — hoje só há **estimativa** por emissão de URL; a medição do provedor ainda não existe.
+4. Taxas de cartão internacional/conversão (mercado futuro em USD) — não publicadas na página consultada.
+5. Zernio: preço por conta sem contrato; risco de mudança de tabela.
+6. Chargeback e inadimplência — sem dado; não modelados.
+7. Concentração: poucos clientes no perfil máximo derrubam a margem de toda a base enquanto o armazenamento for Supabase.
+
+## Caminho para 70% em escala (em ordem de impacto)
+1. Mover mídia para R2 (elimina o egress, o maior custo variável no perfil máximo).
+2. Ligar as cotas (`enforce_plan_quotas`) depois da beta, com a medição real de tráfego.
+3. Instagram/Facebook diretos (≈ +6 p.p. em 100 clientes vs tudo via Zernio).
+4. Reavaliar o desconto anual (25%) ou a cota de tráfego do anual, já que o anual não chega a 70% no perfil máximo.
+5. Diluir o fixo: ~130 clientes mensais (médio) é o ponto de 70%.

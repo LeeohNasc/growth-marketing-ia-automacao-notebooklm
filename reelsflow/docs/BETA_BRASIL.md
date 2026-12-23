@@ -64,17 +64,28 @@ Metas sugeridas para a beta (hipóteses, a calibrar): 7 de 10 ativados em 7 dias
 - E-mail de suporte: a variável `NEXT_PUBLIC_SUPPORT_EMAIL` ainda **não está definida** no ambiente, o que é uma decisão
   pendente. Proposta de SLA para a beta: resposta em até 1 dia útil.
 
+## 4b. Fluxos validados em 23/12/2026
+- **Homologação** (`docs/evidencias/homologacao/beta-fluxos.cjs`, conta demo, somente leitura): Biblioteca (prévia pelo
+  controle de tráfego), Auto Clips (transcrição salva + prévia), Tela Dividida, Studio Pro, Plano (tráfego "estimado", preços
+  novos não expostos), sem erros de JavaScript — **10/10**. Deploy `dpl_Fbc7Lwz8q4fGMvfYxFYmqLCqEP6Z`.
+- **Local com a migration 54** (`fluxos-completos.cjs` adaptado + `edicao-em-massa.cjs`): upload com nome acentuado
+  processado pelo worker, busca, Studio (dividir, 2×, quadro-chave, transição, 3ª trilha), edição em massa, exportação MP4
+  salva na Biblioteca, calendário, sem erros de JavaScript; **limite atingido mostra a mensagem de limite**, não "Vídeo não
+  encontrado".
+- Já validados em 22/12 (não repetidos): convite, onboarding em pt-BR, feedback e captura de erros.
+
 ## 5. Checklist de lançamento da beta
 | # | Item | Situação |
 |---|---|---|
 | 1 | Migration 52 na homologação (mercados, convite, feedback, métricas) | ✅ 22/12 |
-| 2 | Migration 53 (egress, catálogo por mercado, 1 conta por rede) na homologação | ⏳ aguarda autorização |
+| 2 | Migration 53 (egress, catálogo por mercado, 1 conta por rede) na homologação | ✅ 23/12 (backup `backup_m53`, reversão testada) |
+| 2b | Migration 54 (contorno do egress fechado, estimado × medido, 150 GB) | ⏳ pronta e testada localmente; aguarda autorização |
 | 3 | Onboarding em português | ✅ validado localmente |
 | 4 | Cadastro por convite pronto (desligado) | ✅ |
 | 5 | Feedback, captura de erros e e-mail de suporte | ✅ / e-mail ⏳ |
 | 6 | Métricas de ativação, retenção e custo por workspace | ✅ consultas acima |
-| 7 | Stripe em modo de teste na homologação (chaves e segredo do webhook) | ⛔ sem chaves no ambiente |
-| 8 | Cartão e boleto em teste | ⛔ depende do item 7; o boleto exige conta Stripe BR |
+| 7 | Stripe em modo de teste na homologação (chaves e segredo do webhook) | ⏳ webhook e segredo configurados; falta `STRIPE_SECRET_KEY` (titular) — ver `STRIPE_HOMOLOGACAO.md` |
+| 8 | Cartão e boleto em teste | ⏳ validados via API + webhooks reais (local); checkout hospedado precisa de 1 teste manual; boleto desligado no checkout |
 | 9 | Capacidade: 50 GB por assinante exige infraestrutura paga (homologação Free = 1 GB) | ⛔ decisão de contratação |
 | 10 | Armazenamento de vídeo sem egress pago (R2/B2) | ⏳ adaptador pronto, sem contratação |
 | 11 | Limite de tráfego (valor) e cotas ligadas (`enforce_plan_quotas`) | ⏳ decisão após medir na beta |
