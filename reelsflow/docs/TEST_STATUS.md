@@ -1,7 +1,25 @@
 # Zellon AI — estado dos testes
 
-Atualizado em 22/12/2026 (noite), branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
+Atualizado em 23/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
+
+## Rodada 23/12/2026 — mig 53 na homologação, Stripe teste, mig 54, S3 real (fonte atual)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Mig 53 aplicada 1× + contagens, RLS (81 políticas, 0 tabelas sem RLS), isolamento, grants, advisors | homologação | idênticos; isolamento 42501 onde esperado | real |
+| Deploys `dpl_H8Ved…` e `dpl_Fbc7…` + fumaça (5 rotas) | homologação | 200 | real |
+| Fluxos da beta (`beta-fluxos.cjs`): Biblioteca, Auto Clips, Tela Dividida, Studio, Plano | homologação | **10/10** | real (somente leitura) |
+| Stripe: páginas de checkout mensal/anual em BRL só cartão | local + Stripe teste | ok | real (teste) |
+| Stripe: envio do checkout hospedado | local | **não concluído** (proteção antirrobô da Stripe); exige teste manual | — |
+| Stripe: ativação, 10 reenvios duplicados, cancelamento/reativação, portal, cancelamento imediato, renovação (test clock), inadimplência, boleto | local + eventos reais da Stripe teste | ok (assinaturas criadas **via API**, não pelo checkout) | real (teste) |
+| Banco (1–54) | PG16 efêmero | **364/364** | automatizado |
+| Rotas · Worker · Conectores | local | 43/43 · 167 (+9 ignorados) · 79/79 | automatizado |
+| S3 contra servidor real (privado, assinatura adulterada, Range 206, multipart retomável, abort, isolamento) | Storage local via S3 | 4/4 | real (local) |
+| Worker com `STORAGE_DRIVER=s3` processando upload | local | ready + miniatura | real (local) |
+| Contorno pelo navegador (assinar vídeo sem reserva) | local com mig 54 | recusado; miniatura ok; após reserva ok | real (local) |
+| Mensagem com limite atingido (cotas ligadas, limite 1 KB) | local | "Limite mensal de tráfego…", sem vídeo | real (local) |
+| Fluxos completos + edição em massa + exportação MP4 | local com mig 54 | ok (Auto Clips só na homologação: sem transcrição local) | real (local) |
+| Reversão m54 (rollback → reaplicação idêntica, mídia intacta) | local, transação desfeita | ok | real (local) |
 
 ## Rodada 22/12/2026 (madrugada) — mig 52 na homologação, egress, S3, beta (fonte atual)
 | Conjunto | Onde | Resultado | Tipo |

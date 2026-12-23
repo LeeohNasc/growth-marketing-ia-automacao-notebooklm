@@ -1,7 +1,17 @@
 # Zellon AI — estado do projeto (ponto de retomada)
 
-Atualizado em 22/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
+Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
+
+## 23/12/2026 — ponto de retomada atual
+- Homologação: **mig 53 aplicada** (49 registros); app `dpl_Fbc7Lwz8q4fGMvfYxFYmqLCqEP6Z` publicado e promovido (rollback:
+  `dpl_H8VedGTyGzyzfc45ramqL6pK8wg5`). Cotas comerciais desligadas. Pro v3 em rascunho com os 4 preços de teste.
+- Stripe teste: produto, 4 preços (R$ 99,90/R$ 899,10/US$ 20/US$ 180), webhook com segredo no Vercel; ativação, duplicados,
+  cancelamento, reativação, portal, renovação (test clock), inadimplência e boleto validados com eventos reais em ambiente
+  local. Falta `STRIPE_SECRET_KEY` na homologação e 1 checkout hospedado manual.
+- Mig 54 (só local): fecha a assinatura direta de vídeo pelo navegador; estimado × medido; 150 GB. Mensagem de limite
+  correta em todo o app. Adaptador S3/R2 com upload retomável validado contra servidor S3 real; worker com driver s3 ok.
+- Meta direta auditada (`META_DIRETA.md`); custos revisados (`COST_MODEL.md`, revisão 23/12); RC em `release/RC_DEZ_2026.md`.
 
 ## Onde estamos
 - **Branch de trabalho / consolidação:** `claude/zellon-estabilizacao` (contém tudo abaixo, sem conflitos).

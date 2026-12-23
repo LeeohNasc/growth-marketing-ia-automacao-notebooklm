@@ -156,3 +156,11 @@ guardado no histórico remoto; foram reconciliadas pelo conteúdo nas atualizaç
   sem achado novo.
 
 Homologação agora: **47** = 1–11, 15, 17, 19–51 + `media_imports_report_bytes_fix`. Produção: 13 (inalterada).
+
+**23/12/2026 — 53 (`egress_controls`) APLICADA na homologação** (autorizada; uma única vez; 48 → 49 registros). Antes:
+esquema `backup_m53` (funções, grants, versões de plano, `infra_settings`, restrição do livro-razão), sem acesso para
+`public/anon/authenticated`. Reversão: `docs/rollback/m53_homologacao.sql` (testada em PG efêmero: 52 → 53 → reversão →
+reaplicação, definições idênticas). Deploy: `dpl_H8VedGTyGzyzfc45ramqL6pK8wg5`, depois `dpl_Fbc7Lwz8q4fGMvfYxFYmqLCqEP6Z`.
+
+**54 (`egress_grants`) — pronta, só local.** Aplicar **depois** do app `dpl_Fbc7…` (já publicado). Reversão:
+`docs/rollback/m54_homologacao.sql` (testada). Aguarda autorização.
