@@ -130,7 +130,8 @@ import { probeStudioSource, renderStudioVideo, supportedStudioResolutions } from
 import { createClient } from "@/lib/supabase/client";
 import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
-import { getPlaybackUrlAction } from "../../../library/actions";
+import { getPlaybackAction } from "../../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { WatermarkPanel, type LibraryImage } from "./watermark-panel";
 import { OverlayPanel } from "./overlay-panel";
 import { drawWatermark, loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
@@ -437,8 +438,8 @@ export function StudioEditor(props: Props) {
     setWmState({ id: wmId, status: "loading", img: null, error: null });
     void (async () => {
       try {
-        const url = await getPlaybackUrlAction(props.slug, wmId);
-        if (!url) throw new Error("Imagem não encontrada na Biblioteca.");
+        const { url, reason } = await getPlaybackAction(props.slug, wmId);
+        if (!url) throw new Error(playbackErrorMessage(reason, "image"));
         const res = await fetch(url);
         if (!res.ok) throw new Error("Não foi possível baixar a imagem.");
         const img = await loadWatermarkImage(await res.blob());
@@ -600,8 +601,8 @@ export function StudioEditor(props: Props) {
         return rest;
       });
       try {
-        const url = await getPlaybackUrlAction(props.slug, mediaId);
-        if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+        const { url, reason } = await getPlaybackAction(props.slug, mediaId);
+        if (!url) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
         const res = await fetch(url);
         if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
         const blob = await res.blob();
@@ -1137,8 +1138,8 @@ export function StudioEditor(props: Props) {
         getBlob: async () => {
           const src = sources[mediaId];
           if (src) return src.blob;
-          const url = await getPlaybackUrlAction(props.slug, mediaId);
-          if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+          const { url, reason } = await getPlaybackAction(props.slug, mediaId);
+          if (!url) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
           return (await fetch(url)).blob();
         },
         onStep: (st, p) =>

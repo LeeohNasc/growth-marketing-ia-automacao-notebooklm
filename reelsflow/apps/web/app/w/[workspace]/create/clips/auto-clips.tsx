@@ -42,7 +42,8 @@ import { cn } from "@/lib/utils";
 import type { StorageCapacity } from "@/lib/limits";
 import { MediaPicker, type PickerItem } from "@/components/media/media-picker";
 import { StorageMeter } from "@/components/media/storage-meter";
-import { getPlaybackUrlAction } from "../../library/actions";
+import { getPlaybackAction } from "../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { SmartImport } from "@/components/smart-import";
 import { Uploader } from "../../upload/uploader";
 
@@ -181,8 +182,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   useEffect(() => {
     if (!sourceReady || !mediaId) return;
     const e = epoch.current;
-    void getPlaybackUrlAction(slug, mediaId)
-      .then((url) => {
+    void getPlaybackAction(slug, mediaId)
+      .then(({ url }) => {
         const v = videoEl.current;
         if (url && v && e === epoch.current && !blobRef.current && !v.getAttribute("src")) v.src = url;
       })
@@ -244,8 +245,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!sourceReady || !mediaId) throw new SplitRenderError("fetch", "Selecione um arquivo de vídeo pronto para criar cortes.");
     if (blobRef.current?.id === mediaId) return blobRef.current;
     const e = epoch.current;
-    const signed = await getPlaybackUrlAction(slug, mediaId);
-    if (!signed) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+    const { url: signed, reason } = await getPlaybackAction(slug, mediaId);
+    if (!signed) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
     const res = await fetch(signed);
     if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
     const blob = await res.blob();

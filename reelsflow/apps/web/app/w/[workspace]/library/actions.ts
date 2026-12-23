@@ -5,6 +5,7 @@ import type { Json } from "@/lib/database.types";
 import type { ActionState } from "@/lib/action-state";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { reserveEgress, type PlaybackReason } from "@/lib/storage/egress";
 
 /**
  * Todas as ações revalidam o workspace pela URL (slug) e dependem da RLS /
@@ -56,19 +57,20 @@ export async function updateMediaAction(_prev: ActionState, formData: FormData):
   return { ok: true, message: "Alterações salvas.", values };
 }
 
-export async function getPlaybackUrlAction(slug: string, mediaId: string): Promise<string | null> {
+/** URL de leitura com o motivo da recusa (limite, anti-abuso, capacidade ou não encontrado). */
+export async function getPlaybackAction(slug: string, mediaId: string): Promise<{ url: string | null; reason: PlaybackReason }> {
   const { supabase, workspaceId } = await ctx(slug);
   const { data: m } = await supabase.from("media_assets").select("storage_path").eq("id", mediaId).eq("workspace_id", workspaceId).maybeSingle();
-  if (!m) return null;
-  // Tráfego de saída (migration 53): conta o arquivo; recusa só por anti-abuso, teto da infra ou cota (se ligada).
-  // Falha de infraestrutura (ex.: banco sem a migration 53) não derruba a prévia: só recusa explícita ou anti-abuso.
-  const { data: eg, error: egErr } = await (supabase.rpc as unknown as (fn: string, a: object) => Promise<{ data: { ok?: boolean } | null; error: { code?: string } | null }>)(
-    "egress_reserve",
-    { p_workspace: workspaceId, p_media: [mediaId], p_purpose: "preview" },
-  );
-  if (eg?.ok === false || egErr?.code === "54000") return null;
+  if (!m) return { url: null, reason: "missing" };
+  // Tráfego de saída (mig 53) + concessão de leitura do vídeo (mig 54). Sem concessão, o Storage recusa a assinatura.
+  const reason = await reserveEgress(supabase, workspaceId, [mediaId], "preview");
+  if (reason !== "ok") return { url: null, reason };
   const { data } = await supabase.storage.from("media").createSignedUrl(m.storage_path, 600);
-  return data?.signedUrl ?? null;
+  return data?.signedUrl ? { url: data.signedUrl, reason: "ok" } : { url: null, reason: "missing" };
+}
+
+export async function getPlaybackUrlAction(slug: string, mediaId: string): Promise<string | null> {
+  return (await getPlaybackAction(slug, mediaId)).url;
 }
 
 export async function createCollectionAction(slug: string, name: string) {

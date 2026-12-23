@@ -109,7 +109,7 @@ export default async function BillingPage({
   const { workspace, role, user } = await requireWorkspace(slug);
   const supabase = await createClient();
   const cfg = billingConfig();
-  const [{ data: sub }, { data: ent }, { data: catalog }, cap] = await Promise.all([
+  const [{ data: sub }, { data: ent }, { data: catalog }, cap, { data: egressRaw }] = await Promise.all([
     supabase
       .from("subscriptions")
       .select("plan, status, provider_status, current_period_end, cancel_at_period_end, billing_interval, trial_end")
@@ -118,7 +118,10 @@ export default async function BillingPage({
     supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
     supabase.rpc("billing_catalog", { p_livemode: cfg.livemode }), // padrão p_market = br (mig 53); chamada compatível com bancos sem a 53
     storageCapacity(workspace.id),
+    // Estimado × medido (migration 54); sem a função no banco, a tela segue só com a estimativa.
+    (supabase.rpc as unknown as (fn: string, a: object) => Promise<{ data: unknown }>)("workspace_egress", { p_workspace: workspace.id }),
   ]);
+  const egress = egressRaw as { estimated_bytes: number; measured_bytes: number | null; measured_sources: string[] } | null;
   const e = ent as Entitlements | null;
   const plans = ((catalog as CatalogPlan[] | null) ?? []).filter((p) => p.prices.month || p.prices.year);
   const canManage = role === "owner" || role === "admin";
@@ -221,6 +224,15 @@ export default async function BillingPage({
               if (k.endsWith("_month") && used === 0) return null;
               return <Unlimited key={k} label={label} used={used} format={format} />;
             })}
+            {egress && (egress.estimated_bytes > 0 || egress.measured_bytes !== null) && (
+              <p className="text-xs text-muted-foreground" data-testid="egress-note">
+                Tráfego <strong>estimado</strong> = um download completo por vídeo aberto, baixado ou publicado ({formatBytes(egress.estimated_bytes)} no mês); é o
+                valor usado no limite e tende a ficar acima do real.{" "}
+                {egress.measured_bytes !== null
+                  ? <>Tráfego <strong>medido</strong> pelo provedor: {formatBytes(egress.measured_bytes)}.</>
+                  : <>Medição real do provedor ainda não disponível.</>}
+              </p>
+            )}
             {perPlatform !== undefined &&
               Object.keys(PLATFORM).map((p) => (
                 <Meter key={p} label={`Contas ${PLATFORM[p]}`} used={e.usage.accounts_by_platform[p] ?? 0} limit={perPlatform} />

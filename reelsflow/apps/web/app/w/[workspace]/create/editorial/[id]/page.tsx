@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { reserveEgress } from "@/lib/storage/egress";
 import { notFound } from "next/navigation";
 import { StudioShell } from "@/components/studio-shell";
 import { can } from "@reelsflow/domain";
@@ -53,7 +54,7 @@ export default async function EditorialCardPage({
       .select("storage_path, status")
       .eq("id", card.rendered_media_id)
       .maybeSingle();
-    if (m?.status === "ready")
+    if (m?.status === "ready" && (await reserveEgress(supabase, workspace.id, [card.rendered_media_id], "preview")) === "ok")
       renderedUrl =
         (
           await supabase.storage

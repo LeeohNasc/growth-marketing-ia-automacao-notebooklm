@@ -42,7 +42,8 @@ import { SplitRenderError, probeSplitSource, renderSplitVideo, type SplitSourceI
 import { createClient } from "@/lib/supabase/client";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
-import { getPlaybackUrlAction } from "../../../library/actions";
+import { getPlaybackAction } from "../../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string };
 type Source = { mediaId: string; name: string; blob: Blob; url: string; info: SplitSourceInfo };
@@ -143,8 +144,8 @@ export function SplitEditor(props: Props) {
       }
       setLoading((l) => ({ ...l, [slot]: "Carregando vídeo…" }));
       try {
-        const url = await getPlaybackUrlAction(props.slug, mediaId);
-        if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+        const { url, reason } = await getPlaybackAction(props.slug, mediaId);
+        if (!url) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
         const res = await fetch(url);
         if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
         const blob = await res.blob();

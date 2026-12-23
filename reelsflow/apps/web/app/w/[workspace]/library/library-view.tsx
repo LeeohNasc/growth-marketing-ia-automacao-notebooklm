@@ -48,13 +48,14 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { initialActionState } from "@/lib/action-state";
 import type { LibraryItem } from "@/lib/media";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { cn } from "@/lib/utils";
 import {
   addToCollectionAction,
   createCollectionAction,
   deleteCollectionAction,
   deleteMediaAction,
-  getPlaybackUrlAction,
+  getPlaybackAction,
   moveInCollectionAction,
   removeFromCollectionAction,
   restoreMediaAction,
@@ -700,9 +701,13 @@ function MediaDetail({
   const compat = item.compatibility as Compatibility | null;
   const inCollections = useMemo(() => collections.filter((c) => item.collectionIds.includes(c.id)), [collections, item.collectionIds]);
 
+  const [playError, setPlayError] = useState<string | null>(null);
   const play = async () => {
     setLoadingVideo(true);
-    setVideoUrl(await getPlaybackUrlAction(slug, item.id));
+    setPlayError(null);
+    const { url, reason } = await getPlaybackAction(slug, item.id);
+    setVideoUrl(url);
+    if (!url) setPlayError(playbackErrorMessage(reason, item.kind === "image" ? "image" : "video"));
     setLoadingVideo(false);
   };
 
@@ -732,6 +737,12 @@ function MediaDetail({
             </button>
           )}
         </div>
+
+        {playError && (
+          <p role="alert" data-testid="playback-error" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            {playError}
+          </p>
+        )}
 
         {item.status === "failed" && (
           <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
