@@ -96,6 +96,9 @@ begin
   return jsonb_build_object('ok', true, 'bytes', total, 'limit', v_limit, 'enforced', false);
 end $$;
 
+-- Internas: só via egress_reserve/egress_record (o schema app é visível a authenticated por causa das políticas RLS).
+revoke all on function app.egress_take(uuid), app.egress_account(uuid, uuid[], text, text) from public, anon, authenticated;
+
 -- Chamado pelo servidor do app com a sessão do usuário (membro do workspace).
 create or replace function public.egress_reserve(p_workspace uuid, p_media uuid[], p_purpose text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
