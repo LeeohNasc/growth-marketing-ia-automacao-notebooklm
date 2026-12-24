@@ -19,6 +19,8 @@ import { DENIED, addMember, asUser, createUser, createWorkspaceAs, expectPgError
  * Stripe FALSA em memória. Não fala com a Stripe de verdade (isso é o teste em sandbox).
  */
 afterAll(async () => {
+  // Mig 55: o mercado 'br' contrata pelo Asaas; esta suíte testa a Stripe (assinantes antigos / expansão futura).
+  await pool.query("update public.billing_markets set payment_provider = 'asaas' where code = 'br'").catch(() => undefined);
   await pool.end();
 });
 
@@ -62,6 +64,7 @@ type Plan = "tbusiness" | "tpro" | "tpremium";
 const PRICE_OF: Record<Plan, string> = { tbusiness: "price_tbusinessM", tpro: "price_tproM", tpremium: "price_tpremiumM" };
 
 beforeAll(async () => {
+  await pool.query("update public.billing_markets set payment_provider = 'stripe' where code = 'br'");
   let tier = 21;
   for (const [plan, lim] of Object.entries(LIMITS)) {
     await pool.query("insert into public.billing_plans (code, name, tier, purchasable) values ($1, $1, $2, true) on conflict do nothing", [plan, tier++]);

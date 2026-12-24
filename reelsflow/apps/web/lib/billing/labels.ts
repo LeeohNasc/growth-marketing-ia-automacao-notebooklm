@@ -34,6 +34,8 @@ export const BILLING_ERRORS: Record<string, string> = {
   no_subscription: "Este workspace não tem assinatura para gerenciar.",
   portal: "Não foi possível abrir o gerenciamento da assinatura agora. Tente novamente.",
   not_found: "Workspace não encontrado.",
+  invalid_document: "CPF ou CNPJ inválido. Confira os números e tente de novo.",
+  busy: "Já existe um pagamento sendo aberto para este workspace. Aguarde alguns segundos e tente de novo.",
 };
 
 export const LIMIT_LABELS: Record<string, string> = {

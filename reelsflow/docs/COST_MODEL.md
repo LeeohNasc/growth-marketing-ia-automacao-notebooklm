@@ -275,3 +275,26 @@ Com tudo via Zernio (Instagram/Facebook também): R2 médio cai para 60% (100 cl
 3. Instagram/Facebook diretos (≈ +6 p.p. em 100 clientes vs tudo via Zernio).
 4. Reavaliar o desconto anual (25%) ou a cota de tráfego do anual, já que o anual não chega a 70% no perfil máximo.
 5. Diluir o fixo: ~130 clientes mensais (médio) é o ponto de 70%.
+
+
+## Revisão 24/12/2026 — Brasil primeiro com Asaas (substitui a taxa de pagamento onde divergir)
+Fase 1 vende só no Brasil pelo Asaas (detalhes e fontes em `ASAAS.md`). Taxas = padrão publicado em 24/12/2026; o contrato
+pode diferir. A taxa regular do cartão **não é publicada**: a linha "estresse" usa a **hipótese** 3,49% + R$ 0,49.
+
+| Por cobrança | Mensal R$ 99,90 | % | Anual R$ 899,10 | % |
+|---|---|---|---|---|
+| Stripe (cartão 3,99% + R$ 0,39 + Billing 0,7%) — referência anterior | R$ 5,08 | 5,1% | R$ 42,56 | 4,7% |
+| Asaas Pix ou boleto (regular R$ 1,99) | R$ 1,99 | 2,0% | R$ 1,99 | 0,2% |
+| Asaas Pix ou boleto (3 primeiros meses, R$ 0,99) | R$ 0,99 | 1,0% | R$ 0,99 | 0,1% |
+| Asaas cartão (promocional 1,99% + R$ 0,49) | R$ 2,48 | 2,5% | R$ 18,38 | 2,0% |
+| Asaas cartão (hipótese de estresse 3,49% + R$ 0,49) | R$ 3,98 | 4,0% | R$ 31,87 | 3,5% |
+| + NFS-e, quando ligada (R$ 0,49 por nota) | +R$ 0,49 | +0,5% | +R$ 0,49 | +0,05% |
+
+Leitura:
+- **Fato**: Pix/boleto custam valor fixo; no plano anual a taxa vira quase zero. Sem mensalidade.
+- **Inferência**: com mix 60% Pix/boleto + 40% cartão (hipótese, sem dado de clientes), a taxa média cai de ~5,1% para
+  ~2,2–3,0% da receita mensal: **+2 a +3 p.p. de margem bruta**. Não muda a conclusão anterior: o caminho para 70%
+  continua dependendo de egress/armazenamento e IA (seções acima), não da cobrança.
+- **Custo oculto**: cartão recebe em D+32 (capital de giro); antecipação custa "a partir de 1,25% ao mês". Pix/boleto
+  exigem pagamento manual a cada ciclo sem Pix Automático → risco de churn involuntário maior que no cartão
+  (não medido; acompanhar na beta). A carência de 7 dias reduz, não elimina, esse risco.

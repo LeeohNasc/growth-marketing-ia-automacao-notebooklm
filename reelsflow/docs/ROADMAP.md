@@ -65,3 +65,8 @@ decisões comerciais e plano de atualização da produção).
 | Lançamento | Produção atualizada, preços/cotas decididos, publicação real validada | Bloqueado por P0 |
 | 6.0 | Edição em massa; legendas na Tela Dividida | Não iniciado (P2) |
 | 7.0–10.0 | A definir com o proprietário a partir de uso real do beta | Sem escopo aprovado |
+
+
+## 24/12/2026 — ajuste de estratégia
+Fase 1: **só Brasil**, cobrança pelo Asaas. Expansão internacional (Stripe, USD) fica para depois da validação da beta
+brasileira; o código Stripe multimercado permanece testado e desligado para o Brasil.

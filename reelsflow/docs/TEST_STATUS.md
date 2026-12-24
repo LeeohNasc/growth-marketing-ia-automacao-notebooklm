@@ -156,3 +156,16 @@ Memória: pico de 1,26–1,48 GB no Chromium desktop. Celulares modestos continu
    cobrem a permissão concedida).
 6. Exportar 15–30 s com a narração: no MP4, a voz deve sair em sincronia com a contagem e com o volume ajustado.
 7. Registrar navegador, sistema, microfone e resultado neste arquivo.
+
+
+## Rodada 24/12/2026 — Asaas (local + Sandbox real)
+| Suíte | Resultado |
+|---|---|
+| Banco (vitest, PG real; inclui `billing-asaas` 9 novos) | 373/373 |
+| Rotas | 43/43 |
+| Worker | 167 + 9 ignorados |
+| Typecheck + lint (web) | limpos |
+| E2E local × Asaas Sandbox (`asaas-sandbox-e2e.cjs`) | 23/23 |
+| Reversão mig 55 (ida e volta, `pg_dump -s`) | esquema idêntico |
+Não validado ainda: entrega real do webhook pelo Asaas (precisa da homologação publicada); cartão digitado na página do
+Asaas (manual); atraso real no Sandbox (coberto com relógio controlado).

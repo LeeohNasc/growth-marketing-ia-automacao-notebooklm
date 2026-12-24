@@ -16,6 +16,9 @@ Atualizado em 23/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 | P0-3 | **Decisões comerciais** (ver `SPRINT_MONETIZACAO.md`; preços BR/USD já decididos): infraestrutura de armazenamento (planos prometem 10 GB–1 TB × 1 GB real), preços, cotas por plano (`ai_credits_month`, `video_processing_minutes_month`), tetos de armazenamento prometidos × infraestrutura, limite de transcrição (600 s) | 1 técnica | Decisão | Aberto (NO-GO comercial até lá) |
 | P0-4 | Atualização da produção (13 → 54) em lotes | 4 | Técnica + autorização | **Plano pronto** (`release/RC_DEZ_2026.md`); execução aguarda autorização; NO-GO hoje |
 
+- **P0-11 Asaas na homologação**: autorizar migs 54 e 55 + preços Sandbox; `ASAAS_API_KEY` (Sandbox) e
+  `ASAAS_WEBHOOK_TOKEN` no Vercel; criar webhook; repetir E2E com entrega real e 1 cartão digitado na página do Asaas.
+
 ## P1 — importantes
 | # | Item | Dif. | Estado |
 |---|---|---|---|
@@ -29,6 +32,10 @@ Atualizado em 23/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 | P1-5 | Testes de upload: usar `{ name, mimeType, buffer }` (Playwright por caminho descarta nomes não-ASCII) e criar E2E de nomes especiais | 1 | Aberto |
 
 Especificações técnicas de P2-1…P2-4 e do processamento em segundo plano: `ESPECIFICACOES_PROXIMAS.md` (não iniciadas).
+
+- **P1-11 NFS-e automática**: exige conta Asaas PJ (CNPJ), inscrição municipal e item de serviço definido pelo contador.
+- **P1-12 Pix Automático**: pedir liberação ao Asaas; até lá, cartão para renovação automática.
+- **P1-13 Taxa regular do cartão Asaas**: confirmar no contrato (só o valor promocional é publicado).
 
 ## P2 — competitivos
 | # | Item | Dif. | Estado |

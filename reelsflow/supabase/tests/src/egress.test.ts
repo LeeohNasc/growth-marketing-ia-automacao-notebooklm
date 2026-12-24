@@ -130,6 +130,8 @@ describe("egress", () => {
     expect(e.market).toBe("br");
     expect(e.quotas).toHaveProperty("egress_bytes_month");
     await tx(async (db) => {
+      // Mig 55: o Brasil contrata pelo Asaas. Aqui se testa a lógica multimercado da Stripe (expansão futura): só nesta transação.
+      await db.query("update public.billing_markets set payment_provider = 'stripe' where code = 'br'");
       const v = (await db.query("select id, limits from public.billing_plan_versions where plan='pro' and version=3")).rows[0];
       expect(v.limits).toMatchObject({ accounts_per_platform: 1, storage_bytes: 53687091200, video_processing_minutes_month: 300, ai_credits_month: 300 });
       expect(v.limits).not.toHaveProperty("social_accounts");

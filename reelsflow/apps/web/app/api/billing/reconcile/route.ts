@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { reconcileSubscriptions } from "@/lib/billing/core";
 import { billingConfig, reconcileTokenOk, stripeGateway, supabaseBillingDb } from "@/lib/billing/server";
+import { asaasConfig, reconcileAsaas } from "@/lib/billing/asaas";
+import { asaasDeps } from "@/lib/billing/asaas-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,8 +14,12 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   if (!reconcileTokenOk(request)) return new NextResponse("Não autorizado.", { status: 401 });
   const cfg = billingConfig();
-  if (!cfg.configured) return new NextResponse("Cobrança não configurada.", { status: 503 });
-  const out = await reconcileSubscriptions({ stripe: stripeGateway(), db: supabaseBillingDb(), livemode: cfg.livemode }, 50);
-  console.info("[billing] reconcile", { checked: out.checked, failed: out.failed });
-  return NextResponse.json({ checked: out.checked, failed: out.failed }, { status: out.failed ? 207 : 200 });
+  const asaas = asaasConfig();
+  if (!cfg.configured && !asaas.configured) return new NextResponse("Cobrança não configurada.", { status: 503 });
+  // Stripe: assinantes antigos (e futura expansão internacional). Asaas: mercado brasileiro, inclui rebaixar no fim do período.
+  const s = cfg.configured ? await reconcileSubscriptions({ stripe: stripeGateway(), db: supabaseBillingDb(), livemode: cfg.livemode }, 50) : { checked: 0, failed: 0 };
+  const a = asaas.configured ? await reconcileAsaas(asaasDeps(), 50) : { checked: 0, failed: 0 };
+  const out = { checked: s.checked + a.checked, failed: s.failed + a.failed, stripe: s, asaas: a };
+  console.info("[billing] reconcile", out);
+  return NextResponse.json(out, { status: out.failed ? 207 : 200 });
 }

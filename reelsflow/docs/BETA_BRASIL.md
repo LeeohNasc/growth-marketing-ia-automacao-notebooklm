@@ -74,6 +74,9 @@ Metas sugeridas para a beta (hipóteses, a calibrar): 7 de 10 ativados em 7 dias
   encontrado".
 - Já validados em 22/12 (não repetidos): convite, onboarding em pt-BR, feedback e captura de erros.
 
+## 4c. Pagamento (24/12/2026)
+Beta brasileira cobra pelo Asaas (Pix, boleto, cartão). Na homologação, só Sandbox: nenhuma cobrança real. Ver `ASAAS.md`.
+
 ## 5. Checklist de lançamento da beta
 | # | Item | Situação |
 |---|---|---|

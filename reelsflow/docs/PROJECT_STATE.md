@@ -3,6 +3,15 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 24/12/2026 — Brasil primeiro: Asaas como provedor principal (Sandbox)
+- Estratégia: fase 1 só Brasil, BRL, Asaas (Pix/boleto/cartão; mensal R$ 99,90 e anual R$ 899,10). Stripe preservada e
+  desligada para novas contratações brasileiras; assinaturas Stripe existentes intactas. Ver `ASAAS.md`.
+- Mig 55 (`billing_asaas`, **só local**, depende da 54) + app (checkout, webhook autenticado/idempotente, cancelamento,
+  reativação, reconciliação, histórico no painel). Testes: banco 373/373, rotas 43/43, worker 167 + 9; **E2E local ×
+  Asaas Sandbox 23/23**. Reversão da 55 testada (esquema idêntico).
+- Bloqueios: autorização das migs 54/55 na homologação; `ASAAS_API_KEY`/`ASAAS_WEBHOOK_TOKEN` no Vercel; Pix Automático
+  não liberado na conta; NFS-e exige CNPJ (conta Sandbox é pessoa física). Produção: nada alterado.
+
 ## 23/12/2026 — ponto de retomada atual
 - Homologação: **mig 53 aplicada** (49 registros); app `dpl_Fbc7Lwz8q4fGMvfYxFYmqLCqEP6Z` publicado e promovido (rollback:
   `dpl_H8VedGTyGzyzfc45ramqL6pK8wg5`). Cotas comerciais desligadas. Pro v3 em rascunho com os 4 preços de teste.

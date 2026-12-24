@@ -164,3 +164,9 @@ reaplicação, definições idênticas). Deploy: `dpl_H8VedGTyGzyzfc45ramqL6pK8w
 
 **54 (`egress_grants`) — pronta, só local.** Aplicar **depois** do app `dpl_Fbc7…` (já publicado). Reversão:
 `docs/rollback/m54_homologacao.sql` (testada). Aguarda autorização.
+
+
+**55 (`billing_asaas`) — pronta, só local (24/12/2026).** Asaas como provedor do mercado `br`; Stripe desligada para novas
+contratações brasileiras; histórico `billing_payments`; sem semear preços. Aplicar **depois da 54** e com o app novo.
+Reversão: `docs/rollback/m55_homologacao.sql` (testada: 54 → 55 → reversão, esquema idêntico). Preços Sandbox à parte:
+`scripts/billing/asaas_sandbox_prices.sql`. Aguarda autorização.

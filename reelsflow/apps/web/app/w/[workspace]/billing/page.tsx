@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { BILLING_ERRORS, FEATURE_LABELS, LIMIT_LABELS, PROVIDER_STATUS, formatMoney, type CatalogPlan } from "@/lib/billing/labels";
 import { listInvoices, type InvoiceLike } from "@/lib/billing/manage";
 import { billingConfig, stripeGateway, supabaseBillingDb } from "@/lib/billing/server";
+import { asaasConfig } from "@/lib/billing/asaas";
 import { requireWorkspace } from "@/lib/session";
 import { storageCapacity, type StorageCapacity } from "@/lib/limits";
 import { createClient } from "@/lib/supabase/server";
@@ -112,7 +113,7 @@ export default async function BillingPage({
   const [{ data: sub }, { data: ent }, { data: catalog }, cap, { data: egressRaw }] = await Promise.all([
     supabase
       .from("subscriptions")
-      .select("plan, status, provider_status, current_period_end, cancel_at_period_end, billing_interval, trial_end")
+      .select("plan, status, provider_status, current_period_end, cancel_at_period_end, billing_interval, trial_end, provider, asaas_billing_type")
       .eq("workspace_id", workspace.id)
       .maybeSingle(),
     supabase.rpc("workspace_entitlements", { p_workspace: workspace.id }),
@@ -121,6 +122,14 @@ export default async function BillingPage({
     // Estimado × medido (migration 54); sem a função no banco, a tela segue só com a estimativa.
     (supabase.rpc as unknown as (fn: string, a: object) => Promise<{ data: unknown }>)("workspace_egress", { p_workspace: workspace.id }),
   ]);
+  // Mercado brasileiro: Asaas é o provedor de novas contratações (mig 55); Stripe fica para assinantes antigos e expansão futura.
+  const catalogProvider = ((catalog as (CatalogPlan & { provider?: string })[] | null) ?? [])[0]?.provider ?? "stripe";
+  const asaasOn = catalogProvider === "asaas" && asaasConfig().configured;
+  const subRow = sub;
+  const isAsaasSub = subRow?.provider === "asaas";
+  const { data: payments } = isAsaasSub
+    ? await supabase.from("billing_payments").select("id, billing_type, status, value_cents, due_date, paid_at, invoice_url").eq("workspace_id", workspace.id).order("due_date", { ascending: false }).limit(12)
+    : { data: null };
   const egress = egressRaw as { estimated_bytes: number; measured_bytes: number | null; measured_sources: string[] } | null;
   const e = ent as Entitlements | null;
   const plans = ((catalog as CatalogPlan[] | null) ?? []).filter((p) => p.prices.month || p.prices.year);
@@ -139,7 +148,7 @@ export default async function BillingPage({
       })
     : [];
   let invoices: InvoiceLike[] | null = null;
-  if (canManage && cfg.configured && sub?.provider_status) {
+  if (canManage && cfg.configured && sub?.provider_status && !isAsaasSub) {
     invoices = await listInvoices({ stripe: stripeGateway(), db: supabaseBillingDb(), livemode: cfg.livemode }, { workspaceId: workspace.id, userId: user.id, limit: 6 }).catch(() => null);
   }
   const perPlatform = typeof e?.limits.accounts_per_platform === "number" ? e.limits.accounts_per_platform : undefined;
@@ -156,6 +165,7 @@ export default async function BillingPage({
       {sp.billing_notice === "canceled" && (
         <Alert>Cancelamento agendado. O plano continua valendo até o fim do período já pago; nada é apagado. Você pode reativar até lá.</Alert>
       )}
+      {sp.billing_notice === "choose_payment" && <Alert>Escolha a forma de pagamento abaixo. A nova assinatura começa no fim do período já pago; nada é cobrado antes.</Alert>}
       {sp.billing_notice === "reactivated" && <Alert variant="success">Assinatura reativada. A renovação automática voltou a valer.</Alert>}
       {sp.portal === "retorno" && <Alert>Alterações feitas no portal de pagamento aparecem aqui assim que forem confirmadas pela Stripe.</Alert>}
 
@@ -247,7 +257,10 @@ export default async function BillingPage({
         </Card>
       )}
 
-      {canManage && cfg.configured && hasPaid && (
+      {canManage && isAsaasSub && hasPaid && (
+        <AsaasManage workspaceId={workspace.id} sub={subRow} payments={payments ?? []} />
+      )}
+      {canManage && cfg.configured && hasPaid && !isAsaasSub && (
         <Card>
           <CardHeader>
             <CardTitle>Gerenciar assinatura</CardTitle>
@@ -324,7 +337,10 @@ export default async function BillingPage({
         </Card>
       )}
 
-      {canManage && cfg.configured && !hasPaid && (
+      {canManage && asaasOn && (!hasPaid || (isAsaasSub && sub?.cancel_at_period_end)) && (
+        <AsaasChoosePlan workspaceId={workspace.id} plans={plans} reactivation={Boolean(hasPaid && sub?.cancel_at_period_end)} periodEnd={sub?.current_period_end ?? null} />
+      )}
+      {canManage && cfg.configured && !asaasOn && !hasPaid && (
         <Card>
           <CardHeader>
             <CardTitle>Escolher um plano</CardTitle>
@@ -369,8 +385,153 @@ export default async function BillingPage({
           </CardContent>
         </Card>
       )}
-      {!cfg.configured && canManage && <p className="text-sm text-muted-foreground">A contratação de planos ainda não está disponível neste ambiente.</p>}
+      {!cfg.configured && !asaasOn && canManage && <p className="text-sm text-muted-foreground">A contratação de planos ainda não está disponível neste ambiente.</p>}
       {!canManage && <p className="text-sm text-muted-foreground">Somente o proprietário ou um administrador pode alterar o plano deste workspace.</p>}
     </div>
+  );
+}
+
+type AsaasPaymentRow = { id: string; billing_type: string | null; status: string; value_cents: number; due_date: string | null; paid_at: string | null; invoice_url: string | null };
+const PAY_METHOD: Record<string, string> = { PIX: "Pix", BOLETO: "Boleto", CREDIT_CARD: "Cartão de crédito", UNDEFINED: "A escolher" };
+const PAY_STATUS: Record<string, string> = {
+  PENDING: "Aguardando pagamento", RECEIVED: "Pago", CONFIRMED: "Pago (cartão)", RECEIVED_IN_CASH: "Pago", OVERDUE: "Vencido",
+  REFUNDED: "Estornado", REFUND_REQUESTED: "Estorno solicitado", REFUND_IN_PROGRESS: "Estorno em andamento", CHARGEBACK_REQUESTED: "Contestação",
+  CHARGEBACK_DISPUTE: "Contestação em disputa", AWAITING_CHARGEBACK_REVERSAL: "Contestação", DELETED: "Cancelado", AWAITING_RISK_ANALYSIS: "Em análise",
+};
+const brDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00-03:00`).toLocaleDateString("pt-BR");
+
+function AsaasManage({ workspaceId, sub, payments }: { workspaceId: string; sub: { current_period_end: string | null; cancel_at_period_end: boolean; asaas_billing_type?: string | null } | null; payments: AsaasPaymentRow[] }) {
+  const until = sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString("pt-BR") : "o fim do período pago";
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Gerenciar assinatura</CardTitle>
+        <CardDescription>
+          Cobrança pelo Asaas{sub?.asaas_billing_type ? ` · ${PAY_METHOD[sub.asaas_billing_type] ?? sub.asaas_billing_type}` : ""}. Cada renovação gera uma cobrança
+          nova; no cartão, a cobrança é automática.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {sub?.cancel_at_period_end ? (
+          <p className="text-sm text-muted-foreground" data-testid="asaas-cancel-scheduled">
+            Cancelamento agendado: o plano vale até {until}. Para continuar depois disso, escolha uma forma de pagamento abaixo.
+          </p>
+        ) : (
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Cancelar assinatura</summary>
+            <p className="mt-2 text-muted-foreground">
+              Não haverá novas cobranças. O plano continua valendo até {until} e depois volta ao Starter. Nada é apagado.
+            </p>
+            <form action="/api/billing/subscription" method="post" className="mt-3">
+              <input type="hidden" name="workspace" value={workspaceId} />
+              <input type="hidden" name="action" value="cancel" />
+              <Button type="submit" size="sm" variant="outline">
+                Confirmar cancelamento
+              </Button>
+            </form>
+          </details>
+        )}
+        {payments.length > 0 && (
+          <div className="grid gap-2">
+            <h2 className="text-sm font-medium">Histórico de pagamentos</h2>
+            <ul className="divide-y rounded-lg border text-sm" data-testid="asaas-payments">
+              {payments.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span>{p.due_date ? brDate(p.due_date) : "—"}</span>
+                  <span className="tabular-nums">{formatMoney(p.value_cents, "brl")}</span>
+                  <span>{PAY_METHOD[p.billing_type ?? ""] ?? p.billing_type ?? "—"}</span>
+                  <span className="text-muted-foreground">{PAY_STATUS[p.status] ?? p.status}</span>
+                  {p.invoice_url ? (
+                    <a className="underline" href={p.invoice_url} target="_blank" rel="noopener noreferrer">
+                      {p.status === "PENDING" || p.status === "OVERDUE" ? "Pagar" : "Ver comprovante"}
+                      <span className="sr-only"> de {p.due_date ? brDate(p.due_date) : ""}</span>
+                    </a>
+                  ) : (
+                    <span />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AsaasChoosePlan({ workspaceId, plans, reactivation, periodEnd }: { workspaceId: string; plans: CatalogPlan[]; reactivation: boolean; periodEnd: string | null }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{reactivation ? "Continuar assinando" : "Escolher um plano"}</CardTitle>
+        <CardDescription>
+          Pagamento em reais pelo Asaas: Pix, boleto ou cartão de crédito. O plano só é liberado depois que o pagamento é confirmado ao nosso servidor.
+          {reactivation && periodEnd ? ` A primeira cobrança vence em ${new Date(periodEnd).toLocaleDateString("pt-BR")}, quando o período atual termina.` : ""}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {plans.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Os planos pagos ainda não estão disponíveis para contratação.</p>
+        ) : (
+          <ul className="grid gap-4">
+            {plans.map((p) => (
+              <li key={p.plan} className="grid gap-3 rounded-lg border p-4">
+                <span className="font-medium">{p.name}</span>
+                <form action="/api/billing/asaas/checkout" method="post" className="grid gap-3" data-testid={`asaas-form-${p.plan}`}>
+                  <input type="hidden" name="workspace" value={workspaceId} />
+                  <input type="hidden" name="plan" value={p.plan} />
+                  <fieldset className="grid gap-2">
+                    <legend className="text-sm font-medium">Periodicidade</legend>
+                    {(["month", "year"] as const).map((iv, i) =>
+                      p.prices[iv] ? (
+                        <label key={iv} className="flex items-center gap-2 text-sm">
+                          <input type="radio" name="interval" value={iv} defaultChecked={i === 0} required />
+                          {formatMoney(p.prices[iv]!.amount, p.prices[iv]!.currency)}/{iv === "month" ? "mês" : "ano"}
+                          {iv === "year" && p.prices.month ? (
+                            <span className="text-muted-foreground"> · equivale a {formatMoney(Math.round(p.prices.year!.amount / 12), "brl")}/mês</span>
+                          ) : null}
+                        </label>
+                      ) : null,
+                    )}
+                  </fieldset>
+                  <fieldset className="grid gap-2">
+                    <legend className="text-sm font-medium">Forma de pagamento</legend>
+                    {(
+                      [
+                        ["PIX", "Pix — confirmação em instantes"],
+                        ["CREDIT_CARD", "Cartão de crédito — renovação automática"],
+                        ["BOLETO", "Boleto — compensação em até 3 dias úteis"],
+                      ] as const
+                    ).map(([v, label], i) => (
+                      <label key={v} className="flex items-center gap-2 text-sm">
+                        <input type="radio" name="billing_type" value={v} defaultChecked={i === 0} required />
+                        {label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="grid gap-1 text-sm">
+                      Nome ou razão social
+                      <input name="name" autoComplete="name" maxLength={120} className="rounded-md border bg-background px-3 py-2" />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      CPF ou CNPJ
+                      <input name="cpf_cnpj" inputMode="numeric" autoComplete="off" maxLength={18} className="rounded-md border bg-background px-3 py-2" />
+                    </label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Nome e CPF/CNPJ são exigidos pelo Asaas para emitir a cobrança na primeira contratação. Eles são enviados só ao Asaas e não ficam
+                    gravados no Zellon.
+                  </p>
+                  <Button type="submit" size="sm">
+                    {reactivation ? "Agendar nova assinatura" : "Ir para o pagamento"}
+                  </Button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }

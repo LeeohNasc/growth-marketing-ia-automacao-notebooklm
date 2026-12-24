@@ -40,6 +40,8 @@ describe("mercados e preços", () => {
 
   it("mesma versão de plano com BRL e USD ao mesmo tempo; moeda tem que bater com o mercado; preço imutável", async () => {
     await tx(async (db) => {
+      // Mig 55: o Brasil contrata pelo Asaas. Aqui se testa a lógica multimercado da Stripe (expansão futura): só nesta transação.
+      await db.query("update public.billing_markets set payment_provider = 'stripe' where code = 'br'");
       const v = (await db.query("select id from public.billing_plan_versions where plan = 'pro' and version = 3")).rows[0].id;
       await insertPrice(db, v, "month", "brl", 9990, "price_t52brM", "br");
       await insertPrice(db, v, "year", "brl", 89910, "price_t52brY", "br");
@@ -66,6 +68,7 @@ describe("mercados e preços", () => {
       // ativa a versão SÓ dentro desta transação de teste (rollback no fim)
       await db.query("update public.billing_plan_versions set status = 'retired', retired_at = now() where plan = 'pro' and status = 'active'");
       await db.query("update public.billing_plan_versions set status = 'active', activated_at = now() where id = $1", [v]);
+      await db.query("update public.billing_markets set payment_provider = 'stripe' where code = 'br'"); // mig 55: só nesta transação
       await insertPrice(db, v, "month", "brl", 9990, "price_t52brM2", "br");
       await insertPrice(db, v, "month", "usd", 2000, "price_t52usM2", "intl");
       const br = (await db.query("select public.billing_begin_checkout($1, $2, 'pro', 'month', false) r", [ws, o])).rows[0].r;
