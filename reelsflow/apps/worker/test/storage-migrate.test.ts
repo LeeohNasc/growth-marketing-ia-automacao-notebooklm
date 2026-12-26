@@ -61,12 +61,12 @@ describe(`migração de armazenamento por workspace (${realS3 ? "S3 real local" 
     const ws = await workspace();
     const a = await media(ws, Buffer.alloc(300_000, 3));
     const b = await media(ws, Buffer.alloc(120_000, 9));
-    const dry = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp, dryRun: true });
+    const dry = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp, dryRun: true, settleMs: 0 });
     expect(dry.planned).toHaveLength(4);
     expect(await state(ws)).toBe("supabase");
     expect(await s3.exists(a.path)).toBe(false);
 
-    const r = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp });
+    const r = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp, settleMs: 0 });
     expect({ verified: r.verified, failed: r.failed, state: r.state }).toEqual({ verified: 4, failed: 0, state: "s3" });
     expect(sha(await read(s3, b.path))).toBe(sha(Buffer.alloc(120_000, 9)));
     expect(await supa.exists(a.path)).toBe(true); // origem preservada
@@ -94,7 +94,7 @@ describe(`migração de armazenamento por workspace (${realS3 ? "S3 real local" 
   it("original corrompido na origem: falha registrada, workspace NÃO passa a 's3'", async () => {
     const ws = await workspace();
     await media(ws, Buffer.alloc(10_000, 5), { registeredSha: "b".repeat(64) });
-    const r = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp });
+    const r = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp, settleMs: 0 });
     expect(r.failed).toBe(1);
     expect(r.failures[0]!.detail).toBe("source_sha_mismatch");
     expect(r.state).toBe("migrating");
@@ -115,15 +115,47 @@ describe(`migração de armazenamento por workspace (${realS3 ? "S3 real local" 
   it("reversão: traz de volta o que só existe no S3 e volta a 'supabase'", async () => {
     const ws = await workspace();
     const a = await media(ws, Buffer.alloc(20_000, 2));
-    await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp });
+    await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp, settleMs: 0 });
     const routed = new RoutedStorage(supa, s3, db, 0);
     const f = path.join(tmp, "pos.bin");
     writeFileSync(f, Buffer.from("enviado depois da migração"));
     await routed.upload(`${ws}/${a.id}/late.mp4`, f, "video/mp4"); // só no S3
-    const r = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "revert", tmpDir: tmp });
+    const r = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws, direction: "to_s3", mode: "revert", tmpDir: tmp, settleMs: 0 });
     expect({ failed: r.failed, state: r.state }).toEqual({ failed: 0, state: "supabase" });
     expect((await read(supa, `${ws}/${a.id}/late.mp4`)).toString()).toBe("enviado depois da migração");
     const audit = await db.query("select count(*)::int c from audit_logs where workspace_id = $1 and action = 'storage.backend_changed'", [ws]);
     expect(audit.rows[0].c).toBe(4); // supabase→migrating→s3→reverting→supabase
+  });
+
+  it("corrida: escrita atrasada na origem depois da listagem entra na 2ª passada; envio pendente adia o estado final", async () => {
+    const ws = await workspace();
+    const a = await media(ws, Buffer.alloc(30_000, 4));
+    const late = `${ws}/${a.id}/tardio.mp4`;
+    let lists = 0;
+    // origem que recebe uma escrita logo depois da 1ª listagem (instância com estado antigo em cache)
+    const racy: StorageAdapter = Object.assign(Object.create(Object.getPrototypeOf(supa)), supa, {
+      list: async (prefix: string) => {
+        const out = await supa.list(prefix);
+        if (++lists === 1) { const f = path.join(tmp, "tardio.bin"); writeFileSync(f, Buffer.from("tardio")); await supa.upload(late, f, "video/mp4"); }
+        return out;
+      },
+    });
+    const slept: number[] = [];
+    const r = await migrateWorkspace({ db, supabase: racy, s3, from: racy, to: s3, workspaceId: ws, direction: "to_s3", mode: "migrate", tmpDir: tmp, settleMs: 30_000, sleep: async (ms) => void slept.push(ms) });
+    expect(slept).toEqual([30_000]); // espera o cache de 15 s expirar antes de copiar
+    expect(r.passes).toBeGreaterThanOrEqual(2);
+    expect({ state: r.state, blocked: r.blocked }).toEqual({ state: "s3", blocked: null });
+    expect((await read(s3, late)).toString()).toBe("tardio");
+
+    // envio em andamento no workspace: tudo copiado, mas o estado final espera
+    const ws2 = await workspace();
+    await media(ws2, Buffer.alloc(5_000, 6));
+    await db.query(
+      `insert into public.media_assets (workspace_id, uploaded_by, name, original_filename, storage_path, mime_type, size_bytes, sha256, status)
+       values ($1::uuid, $2, 'u', 'u.mp4', $1::text || '/' || gen_random_uuid() || '/original.mp4', 'video/mp4', 10, $3, 'uploading')`,
+      [ws2, userId, "c".repeat(64)],
+    );
+    const r2 = await migrateWorkspace({ db, supabase: supa, s3, from: supa, to: s3, workspaceId: ws2, direction: "to_s3", mode: "migrate", tmpDir: tmp, settleMs: 0 });
+    expect({ state: r2.state, blocked: r2.blocked, failed: r2.failed }).toEqual({ state: "migrating", blocked: "envios em andamento no workspace", failed: 0 });
   });
 });

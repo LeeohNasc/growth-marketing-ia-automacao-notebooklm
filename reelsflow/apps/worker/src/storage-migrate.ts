@@ -104,23 +104,43 @@ export async function copyWorkspace(opts: {
 /**
  * Orquestra a migração de um workspace: supabase → migrating → (cópia) → s3 (só sem falhas).
  * Reversão: s3|migrating → reverting → (cópia de volta) → supabase.
+ *
+ * Corrida tratada: logo após a mudança de estado, instâncias com o estado antigo em cache (worker: 15 s) ou
+ * envios já em andamento ainda podem gravar na ORIGEM. Por isso: espera `settleMs` antes da 1ª passada,
+ * repete passadas até uma não encontrar nada novo e só troca o estado final sem envios pendentes no workspace.
  */
-export async function migrateWorkspace(opts: Parameters<typeof copyWorkspace>[0] & { supabase: StorageAdapter; s3: StorageAdapter; mode: "migrate" | "revert" }) {
+export async function migrateWorkspace(opts: Parameters<typeof copyWorkspace>[0] & {
+  supabase: StorageAdapter; s3: StorageAdapter; mode: "migrate" | "revert"; settleMs?: number; maxPasses?: number; sleep?: (ms: number) => Promise<void>;
+}) {
   const { db, workspaceId } = opts;
-  if (opts.dryRun) {
-    const r = await copyWorkspace({ ...opts, from: opts.mode === "migrate" ? opts.supabase : opts.s3, to: opts.mode === "migrate" ? opts.s3 : opts.supabase, direction: opts.mode === "migrate" ? "to_s3" : "to_supabase" });
-    return { ...r, state: (await db.query<{ b: string }>("select storage_backend b from public.workspaces where id = $1", [workspaceId])).rows[0]?.b };
-  }
+  const forward = opts.mode === "migrate";
+  const copyOpts = { ...opts, from: forward ? opts.supabase : opts.s3, to: forward ? opts.s3 : opts.supabase, direction: (forward ? "to_s3" : "to_supabase") as "to_s3" | "to_supabase" };
   const state = async () => (await db.query<{ b: string }>("select storage_backend b from public.workspaces where id = $1", [workspaceId])).rows[0]?.b;
-  if (opts.mode === "migrate") {
-    if ((await state()) === "supabase") await db.query("select public.storage_set_backend($1, 'migrating', 'cópia iniciada')", [workspaceId]);
-    const r = await copyWorkspace({ ...opts, from: opts.supabase, to: opts.s3, direction: "to_s3" });
-    if (r.failed === 0) await db.query("select public.storage_set_backend($1, 's3', 'cópia verificada')", [workspaceId]);
-    return { ...r, state: await state() };
-  }
+  if (opts.dryRun) return { ...(await copyWorkspace(copyOpts)), state: await state(), passes: 1, blocked: null as string | null };
+
   const cur = await state();
-  if (cur === "s3" || cur === "migrating") await db.query("select public.storage_set_backend($1, 'reverting', 'reversão iniciada')", [workspaceId]);
-  const r = await copyWorkspace({ ...opts, from: opts.s3, to: opts.supabase, direction: "to_supabase" });
-  if (r.failed === 0) await db.query("select public.storage_set_backend($1, 'supabase', 'reversão verificada')", [workspaceId]);
-  return { ...r, state: await state() };
+  if (forward && cur === "supabase") await db.query("select public.storage_set_backend($1, 'migrating', 'cópia iniciada')", [workspaceId]);
+  if (!forward && (cur === "s3" || cur === "migrating")) await db.query("select public.storage_set_backend($1, 'reverting', 'reversão iniciada')", [workspaceId]);
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  await sleep(opts.settleMs ?? 30_000);
+
+  const total = { verified: 0, skipped: 0, bytes: 0 };
+  let passes = 0;
+  let last: Awaited<ReturnType<typeof copyWorkspace>>;
+  do {
+    last = await copyWorkspace(copyOpts);
+    passes++;
+    total.verified += last.verified; total.skipped += last.skipped; total.bytes += last.bytes;
+  } while (last.failed === 0 && last.verified > 0 && passes < (opts.maxPasses ?? 5));
+
+  let blocked: string | null = null;
+  if (last.failed > 0) blocked = "falhas na cópia";
+  else if (last.verified > 0) blocked = "ainda chegando objetos novos na origem";
+  else {
+    const { rows } = await db.query<{ n: string }>("select count(*) n from public.media_assets where workspace_id = $1 and status = 'uploading'", [workspaceId]);
+    if (Number(rows[0]?.n ?? 0) > 0) blocked = "envios em andamento no workspace";
+  }
+  if (!blocked) await db.query("select public.storage_set_backend($1, $2, $3)", [workspaceId, forward ? "s3" : "supabase", forward ? "cópia verificada" : "reversão verificada"]);
+  else opts.log?.(`estado final adiado (${blocked}); rode de novo depois`);
+  return { ...total, failed: last.failed, failures: last.failures, planned: last.planned, state: await state(), passes, blocked };
 }

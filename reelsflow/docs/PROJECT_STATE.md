@@ -3,6 +3,11 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 (rodada 4) — mig 56 aplicada na homologação; worker v9
+- Banco da homologação com 52 migrations (até a 56); backup `backup_m56`; rollback ensaiado.
+- `worker-tick` v9 (commit fixado, armazenamento roteado; S3 sem segredos = só Supabase). Rollback: v8 em docs/rollback.
+- R2 continua desligado e sem conta. Plano de validação: `docs/R2_VALIDACAO_REAL.md`.
+
 ## 26/12/2026 (rodada 3) — R2 completo no código; Pro V3 30 GB em teste controlado
 - R2: envio multipart retomável, leituras/transcrição/exportação/worker por estado do workspace, migração com
   sha256 e reversão (mig 56 só local — aplicar na homologação exige autorização). Nada ligado, nada migrado.

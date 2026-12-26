@@ -182,3 +182,11 @@ de 197 funções e 81 políticas, contagem de 67 tabelas), sem acesso para publi
 **26/12/2026 — 56 (`storage_r2`) escrita e testada SÓ no banco local** (ida e volta com `pg_dump -s` idêntico;
 reversão `docs/rollback/m56_homologacao.sql`). **Não aplicada** na homologação nem em produção (sem autorização).
 Homologação: roteiro de dados do Pro V3 30 GB aplicado (cria `app.pro_v3_test_backup`; sem migration).
+
+**26/12/2026 — 56 (`storage_r2`) APLICADA na homologação `criaflow-demo`** (autorização do usuário; 52 migrations).
+Backup específico no esquema `backup_m56` (workspaces, media_assets, infra_settings, 211 funções, 83 políticas, contagem
+de 70 tabelas, lista de migrations). Validação: 0 tabelas com contagem alterada, 0 linhas de workspaces/mídias
+alteradas, políticas idênticas (83, 0 diferenças), todas as tabelas públicas com RLS, funções novas fechadas para
+anon/authenticated (exceto `storage_put_target`, que devolve nulo para quem não é editor). Rollback ensaiado NA
+homologação dentro de transação abortada: remove tudo da 56 e as três funções voltam idênticas ao backup.
+Produção: intocada.

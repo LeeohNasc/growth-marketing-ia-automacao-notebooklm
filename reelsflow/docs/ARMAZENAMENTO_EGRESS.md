@@ -115,6 +115,21 @@ some depois do estado `s3`). Servidor S3 = Storage local do Supabase via protoco
 abortar multipart incompleto por regra de ciclo de vida); worker da Edge Function (`worker-tick`) precisa de novo
 bundle para ler `S3_*`; a página da Biblioteca durante `migrating` fica ~0,3 s mais lenta.
 
+## 26/12/2026 (rodada 4) — revisão de segurança, desempenho e escalabilidade
+**Corrigido nesta rodada:** corrida na migração (cache de 15 s do worker e envios em andamento gravando na origem
+depois da listagem) — a ferramenta agora espera 30 s, repete passadas e não troca o estado final com envio pendente.
+
+| Pendência | Risco | Tratamento proposto | Bloqueia ligar o R2? |
+|---|---|---|---|
+| Limite de requisições da rota de envio é em memória, por instância | um usuário pode passar de 600/min distribuindo entre instâncias | contador no banco (como `auth_rate_check`) | não para piloto; sim para abrir a todos |
+| HEAD por item na Biblioteca durante `migrating` | latência maior no R2 real (rede) | consultar `storage_migration_log`/recibos em vez de HEAD | não (estado transitório) |
+| Navegador pode tentar envio S3 em workspace `supabase`? | não: o servidor responde `mode: supabase` e o cliente usa TUS | — | — |
+| Objetos órfãos de multipart abortado | custo de armazenamento | regra de ciclo de vida no bucket (R2_VALIDACAO_REAL) | sim |
+| Assinatura de `content-length` no R2 | se o R2 ignorar, tamanho só é conferido na conclusão (recibo compara com o registrado) | teste 2 da validação | sim, até medir |
+| Origem no Supabase nunca é apagada | custo duplicado de armazenamento durante a transição | exclusão exige autorização separada e período de observação | não |
+| Advisors pré-existentes (proteção de senha vazada desligada; funções `security definer` executáveis) | já conhecidos, sem relação com a 56 | proteção de senha: mudança de configuração remota, pedir autorização | não |
+| Índices e FKs sem índice (advisor de desempenho) | baixo no volume atual | revisar quando houver carga real | não |
+
 ## Limitações conhecidas
 - **Fase 1 (Supabase):** até a 54 ser aplicada, o navegador do membro ainda pode assinar vídeos direto no Storage. Com a 54,
   só com concessão. A estimativa conta um download completo por URL: superestima prévias parciais e **subestima** downloads

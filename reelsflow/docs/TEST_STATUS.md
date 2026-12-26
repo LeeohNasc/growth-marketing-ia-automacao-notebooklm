@@ -206,3 +206,16 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Homologação: rota S3 desligada | 404 (driver Supabase) |
 | Pro V3 30 GB no workspace de teste | limite efetivo 30 GB; versões pro 1 ativa / 2 e 3 rascunho |
 | Asaas com webhook real | **não executado** — chaves ausentes no Vercel |
+
+
+## Rodada 26/12/2026 (4) — mig 56 na homologação + worker v9
+| Verificação | Resultado |
+|---|---|
+| Integridade pós-56 (homologação) | 0 tabelas alteradas · 83/83 políticas iguais · RLS em todas as tabelas públicas |
+| Rollback da 56 ensaiado na homologação (transação abortada) | objetos removidos; complete/cancel/teto global idênticos ao backup |
+| Banco na homologação (transação desfeita): 19 checagens | isolamento entre workspaces, `..`, recibo só pelo servidor, estado só pelo servidor, coluna sem update pelo cliente, conclusão sem objeto (P0002), com recibo (uploaded), tamanho errado (failed + limpeza), cancelamento (limpeza), outro usuário negado, `s3` recusado com cópia falha, transições inválidas recusadas |
+| Worker `worker-tick` v9 (homologação) | tick a cada minuto sem erro; envio real → `probe` concluído → mídia pronta com miniatura |
+| Pacote do worker no Deno (local) | carrega e roda com e sem S3; remove objeto no S3 local por requisição assinada |
+| Corrida na migração (novo teste) | escrita atrasada pega na 2ª passada; envio pendente adia o estado final |
+| Local: banco · rotas · worker | 384 · 56 · 178 + 5 pulados; typecheck e lint limpos |
+| Homologação: beta-fluxos · fluxos completos · Landing V5 | 10/10 · 11/11 · 200 sem erro JS |
