@@ -20,7 +20,8 @@ const cfg = storageConfig(S3_ENV as NodeJS.ProcessEnv);
 const uuid = () => crypto.randomUUID();
 type Target = { workspace_id: string; backend: "supabase" | "s3"; kind: string; size_bytes: number | null; mime: string | null } | null;
 
-function fake(opts: { backends?: Record<string, string>; targets?: Record<string, Target>; missingInSupabase?: string[] } = {}) {
+type Rate = { data?: unknown; error?: { code: string } | null };
+function fake(opts: { backends?: Record<string, string>; targets?: Record<string, Target>; missingInSupabase?: string[]; rate?: () => Rate } = {}) {
   const missing = new Set(opts.missingInSupabase ?? []);
   const createSignedUrls = vi.fn(async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://sb/${p}`, error: missing.has(p) ? "Object not found" : null })) }));
   const download = vi.fn(async (p: string) => (missing.has(p) ? { data: null, error: { message: "nf" } } : { data: new Blob([`sb:${p}`]), error: null }));
@@ -29,7 +30,8 @@ function fake(opts: { backends?: Record<string, string>; targets?: Record<string
     client: {
       storage: { from: () => ({ createSignedUrls, download }) },
       from: () => ({ select: () => ({ in: async (_c: string, ids: string[]) => ({ data: ids.filter((i) => opts.backends?.[i]).map((id) => ({ id, storage_backend: opts.backends![id] })) }) }) }),
-      rpc: async (_fn: string, a: { p_path: string }) => ({ data: opts.targets?.[a.p_path] ?? null, error: null }),
+      rpc: async (fn: string, a: { p_path: string }) =>
+        fn === "storage_rate_check" ? { data: null, error: null, ...(opts.rate?.() ?? { data: { allowed: true, retry_after: 0 } }) } : { data: opts.targets?.[a.p_path] ?? null, error: null },
     },
   };
 }
@@ -115,10 +117,14 @@ describe("envio (rota /api/storage/upload)", () => {
     expect(new URL(String(ok.body.url)).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
   });
 
-  it("limite de requisições por usuário", async () => {
-    const f = fake();
+  it("limite global: o banco decide (429 com espera); banco fora do ar recusa; sem a mig 57 usa a reserva local", async () => {
+    const put = (f: ReturnType<typeof fake>, u = "u-rate") => handleStorageUpload(f.client, u, { action: "put", path: `${uuid()}/x` }, cfg);
+    const blocked = await put(fake({ rate: () => ({ data: { allowed: false, retry_after: 42 } }) }));
+    expect(blocked).toEqual({ status: 429, body: { error: "rate_limited", retryAfter: 42 } });
+    expect((await put(fake({ rate: () => ({ error: { code: "57014" } }) }))).status).toBe(503);
+    const legacy = fake({ rate: () => ({ error: { code: "PGRST202" } }) });
     let last = 0;
-    for (let i = 0; i < 605; i++) last = (await handleStorageUpload(f.client, "u-rate", { action: "put", path: `${uuid()}/x` }, cfg)).status;
+    for (let i = 0; i < 605; i++) last = (await put(legacy)).status;
     expect(last).toBe(429);
   });
 

@@ -16,5 +16,6 @@ export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   const r = await handleStorageUpload(supabase, auth.user?.id ?? null, body);
-  return NextResponse.json(r.body, { status: r.status });
+  const headers = r.status === 429 && r.body.retryAfter ? { "Retry-After": String(r.body.retryAfter) } : undefined;
+  return NextResponse.json(r.body, { status: r.status, headers });
 }

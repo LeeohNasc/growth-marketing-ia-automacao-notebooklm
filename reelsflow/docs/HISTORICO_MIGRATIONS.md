@@ -190,3 +190,8 @@ alteradas, políticas idênticas (83, 0 diferenças), todas as tabelas públicas
 anon/authenticated (exceto `storage_put_target`, que devolve nulo para quem não é editor). Rollback ensaiado NA
 homologação dentro de transação abortada: remove tudo da 56 e as três funções voltam idênticas ao backup.
 Produção: intocada.
+
+**26/12/2026 — 57 (`rate_limit_privileges`) escrita e testada SÓ localmente**: limite global e persistente da rota
+de envio (`storage_rate_check`, por `auth.uid()`) e privilégios padrão de funções novas fechados. Ida e volta no
+Supabase local com `pg_dump -s` idêntico; reversão `docs/rollback/m57_homologacao.sql`. **Não aplicada** na
+homologação (aguarda autorização) nem em produção.

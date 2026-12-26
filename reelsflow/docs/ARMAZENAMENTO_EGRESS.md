@@ -121,7 +121,7 @@ depois da listagem) — a ferramenta agora espera 30 s, repete passadas e não t
 
 | Pendência | Risco | Tratamento proposto | Bloqueia ligar o R2? |
 |---|---|---|---|
-| Limite de requisições da rota de envio é em memória, por instância | um usuário pode passar de 600/min distribuindo entre instâncias | contador no banco (como `auth_rate_check`) | não para piloto; sim para abrir a todos |
+| ~~Limite de requisições em memória, por instância~~ | — | **feito (mig 57, local)**: 600/min e 6.000/h por usuário no banco, pela sessão (`auth.uid()`), todas as instâncias | aplicar a 57 antes de ligar |
 | HEAD por item na Biblioteca durante `migrating` | latência maior no R2 real (rede) | consultar `storage_migration_log`/recibos em vez de HEAD | não (estado transitório) |
 | Navegador pode tentar envio S3 em workspace `supabase`? | não: o servidor responde `mode: supabase` e o cliente usa TUS | — | — |
 | Objetos órfãos de multipart abortado | custo de armazenamento | regra de ciclo de vida no bucket (R2_VALIDACAO_REAL) | sim |

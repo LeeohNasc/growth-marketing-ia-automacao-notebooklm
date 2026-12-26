@@ -6,13 +6,29 @@ import { S3Objects } from "@reelsflow/s3";
 export const PART_SIZE = 8 * 1024 * 1024;
 const MAX_PARTS_PER_SIGN = 100;
 const hits = new Map<string, number[]>();
-function rateLimited(userId: string): boolean {
+/** Reserva local (por instância): só se a função do banco ainda não existir (mig 57 não aplicada). */
+function localRateLimited(userId: string): boolean {
   const now = Date.now();
   const recent = (hits.get(userId) ?? []).filter((t) => now - t < 60_000);
   recent.push(now);
   hits.set(userId, recent);
   if (hits.size > 5000) hits.clear();
   return recent.length > 600; // ~10/s: lotes de partes de vários envios em paralelo
+}
+/**
+ * Limite global e persistente (mig 57): 600/min e 6.000/h por usuário, contados no banco com auth.uid() da sessão,
+ * valendo para todas as instâncias. Função ausente → reserva local. Outro erro do banco → recusa (503): sem o banco
+ * a rota não autoriza envio de qualquer forma.
+ */
+async function rateLimited(supabase: UserClient, userId: string): Promise<Res | null> {
+  const { data, error } = await supabase.rpc("storage_rate_check");
+  if (error) {
+    const missing = error.code === "PGRST202" || error.code === "42883";
+    if (missing) return localRateLimited(userId) ? err(429, "rate_limited") : null;
+    return err(503, "rate_check_unavailable");
+  }
+  const r = data as { allowed?: boolean; retry_after?: number } | null;
+  return r?.allowed === false ? { status: 429, body: { error: "rate_limited", retryAfter: Math.max(1, Number(r.retry_after ?? 1)) } } : null;
 }
 export const __resetUploadRateLimit = () => hits.clear();
 
@@ -30,7 +46,8 @@ const str = (v: unknown, max = 600) => (typeof v === "string" && v.length > 0 &&
 export async function handleStorageUpload(supabase: UserClient, userId: string | null, body: unknown, cfg: StorageConfig = storageConfig(), fetchImpl?: typeof fetch): Promise<Res> {
   if (cfg.driver !== "s3") return err(404, "disabled");
   if (!userId) return err(401, "unauthenticated");
-  if (rateLimited(userId)) return err(429, "rate_limited");
+  const limited = await rateLimited(supabase, userId);
+  if (limited) return limited;
   const b = (body ?? {}) as Record<string, unknown>;
   const action = str(b.action, 20);
   const path = str(b.path);

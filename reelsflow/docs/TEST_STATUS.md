@@ -219,3 +219,14 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Corrida na migração (novo teste) | escrita atrasada pega na 2ª passada; envio pendente adia o estado final |
 | Local: banco · rotas · worker | 384 · 56 · 178 + 5 pulados; typecheck e lint limpos |
 | Homologação: beta-fluxos · fluxos completos · Landing V5 | 10/10 · 11/11 · 200 sem erro JS |
+
+
+## Rodada 26/12/2026 (5) — mig 57 (local)
+| Verificação | Resultado |
+|---|---|
+| Limite global (banco): 600/min por usuário, espera informada, outro usuário livre, anônimo negado, só hashes | aprovado |
+| Contagem simultânea (20 em paralelo = 20) | aprovado |
+| Função nova em `public` sem execução para anon/authenticated | aprovado (banco de teste e Supabase local) |
+| Rota: 429 com `Retry-After`, banco indisponível → 503, sem a mig 57 → contador local | aprovado |
+| Mig 57 ida e volta no Supabase local | esquema idêntico |
+| Regressão local: banco · rotas · worker; typecheck; lint | 387 · 56 · 178 + 5 pulados; limpos |

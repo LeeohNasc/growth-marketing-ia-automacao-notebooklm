@@ -14,6 +14,58 @@ Nada aqui foi executado: não há conta, bucket nem chave R2. Produção fica fo
    `S3_SECRET_ACCESS_KEY` e `SUPABASE_SERVICE_ROLE_KEY`; Edge Function `worker-tick` → os mesmos `S3_*`.
    **Ainda sem** `NEXT_PUBLIC_STORAGE_DRIVER`/`STORAGE_DRIVER` (o app segue no Supabase).
 
+## 1.1 Configuração exata (copiar no painel; nenhum valor secreto aqui)
+**Bucket** — nome `zellon-hmlg-media`, localização automática, acesso público **desligado**, sem domínio público
+(`r2.dev` desligado). Classe de armazenamento: Standard.
+
+**CORS** (Bucket → Settings → CORS policy):
+```json
+[
+  {
+    "AllowedOrigins": ["https://criaflow-demo.vercel.app"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["content-type", "content-length"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+Sem `*` em origem ou cabeçalhos. `DELETE` e `POST` não são necessários no navegador (criar/concluir/abortar
+multipart e apagar são feitos pelo servidor com a chave).
+
+**Credencial** (R2 → Manage API tokens → Create API token):
+| Campo | Valor |
+|---|---|
+| Permissão | Object Read & Write |
+| Escopo | **somente** o bucket `zellon-hmlg-media` |
+| Validade (TTL) | 90 dias (renovar antes; anotar data) |
+| Filtro de IP | nenhum (Vercel e Edge Functions não têm IP fixo) |
+Guardar Access Key ID e Secret só nos segredos do Vercel (homologação) e da Edge Function `worker-tick`.
+Nunca reutilizar o token de outro bucket nem um token de conta inteira.
+
+**Limpeza automática** (Bucket → Settings → Object lifecycle rules):
+| Regra | Prefixo | Ação |
+|---|---|---|
+| `abort-multipart-2d` | (todos) | abortar envios multipart incompletos após **2 dias** |
+Não criar regra de expiração de objetos: arquivos da Biblioteca são apagados pelo worker (`purge`, 30 dias após
+excluir), nunca pelo bucket — uma expiração automática apagaria mídia válida.
+
+**Variáveis** (nomes; valores só no painel):
+| Onde | Variáveis |
+|---|---|
+| Vercel `criaflow-demo` | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION=auto`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `SUPABASE_SERVICE_ROLE_KEY`; depois, para ligar: `NEXT_PUBLIC_STORAGE_DRIVER=s3` |
+| Edge Function `worker-tick` | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`; para ligar: `STORAGE_DRIVER=s3` |
+| Banco | mig 56 (aplicada) e mig 57 (limite global de envio — aplicar antes de ligar) |
+
+**Checklist de aceite** (todos obrigatórios antes do piloto):
+- [ ] bucket privado (GET sem assinatura → 403)
+- [ ] CORS com `ETag` exposto (preflight do navegador responde 200 e `Access-Control-Expose-Headers: ETag`)
+- [ ] token restrito ao bucket (acesso a outro bucket → 403)
+- [ ] regra de abortar multipart ativa
+- [ ] testes 1–6 abaixo aprovados
+- [ ] mig 57 aplicada (limite global ativo; sem ela a rota usa o contador por instância)
+- [ ] custo estimado registrado (armazenamento + operações classe A/B) e aprovado
+
 ## 2. Testes contra o R2 (sem ligar nada no app)
 | # | Teste | Como | Aprovação |
 |---|---|---|---|
