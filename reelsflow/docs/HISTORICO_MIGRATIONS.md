@@ -177,3 +177,8 @@ Antes: esquema `backup_m5455` (cópias de billing_prices/markets/subscriptions/c
 de 197 funções e 81 políticas, contagem de 67 tabelas), sem acesso para public/anon/authenticated. Reversão encadeada
 55 → 54 → reaplicação testada no banco local (`pg_dump -s` idêntico, 13.791 linhas). Depois: preços Sandbox do Asaas
 (`scripts/billing/asaas_sandbox_prices.sql`). Produção: inalterada.
+
+
+**26/12/2026 — 56 (`storage_r2`) escrita e testada SÓ no banco local** (ida e volta com `pg_dump -s` idêntico;
+reversão `docs/rollback/m56_homologacao.sql`). **Não aplicada** na homologação nem em produção (sem autorização).
+Homologação: roteiro de dados do Pro V3 30 GB aplicado (cria `app.pro_v3_test_backup`; sem migration).

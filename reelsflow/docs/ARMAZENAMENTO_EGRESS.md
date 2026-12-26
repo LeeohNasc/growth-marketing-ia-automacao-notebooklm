@@ -86,6 +86,35 @@ grátis vale até 3× o armazenado: serve como alternativa ou backup frio. bunny
   `editorial/*`, `import/*`, miniaturas), transcrição (`download`) e exportação de dados passarem pelo driver; leitura
   com fallback por objeto durante a cópia. Nenhum arquivo foi migrado; nenhum serviço contratado.
 
+## 26/12/2026 (rodada 3) — integração R2 concluída no código (não ligada, nada migrado)
+**Como liga (quando autorizado):** mig 56 aplicada → bucket R2 privado + CORS do domínio do app expondo `ETag` →
+`NEXT_PUBLIC_STORAGE_DRIVER=s3` + `S3_*` + `SUPABASE_SERVICE_ROLE_KEY` no app e `STORAGE_DRIVER=s3` + `S3_*` no worker →
+migrar workspace por workspace (`apps/worker/scripts/storage-migrate.ts`, simulação por padrão) → depois de validado,
+`app.storage_settings.driver = 's3'` para workspaces novos.
+
+| Parte | Como ficou |
+|---|---|
+| Estado por workspace (mig 56) | `supabase → migrating → s3`; reversão `s3/migrating → reverting → supabase`; transições só pelo service_role, auditadas; `s3` recusado com cópia não verificada |
+| Upload multipart retomável | `/api/storage/upload` (mp_create/sign/list/complete/abort) + `lib/storage/client-upload.ts` no envio da Biblioteca: partes de 8 MiB, 3 em paralelo, repetição com espera, retomada pelo uploadId salvo (partes aceitas pelo provedor são puladas) |
+| Vídeos e miniaturas | PUT direto com **tamanho e tipo assinados** (o provedor recusa outro tamanho — testado); miniaturas, origens de cards, Tela Dividida, arquivo final do Card Editorial e importação por link (motor de vídeos longos em multipart pelo servidor) |
+| Autorização | `storage_put_target` espelha as políticas de INSERT do storage.objects (editor, caminho pré-registrado em envio, miniatura sem miniatura, card existente); leitura só de workspaces visíveis pela RLS; `..` recusado; URLs de até 1 h |
+| Conclusão | o servidor relê as partes no provedor, confere com o tamanho de `begin_media_upload` e grava o recibo; `complete_media_upload` aceita objeto do Supabase **ou** recibo |
+| Transcrição e processamento | transcrição lê pelo driver; worker com `RoutedStorage` (lê do destino atual e cai no outro nas transições; escreve no destino atual; apaga nos dois) |
+| Exportação | exportação de dados pessoais assina pelo driver (com a concessão de tráfego de antes) |
+| Arquivos existentes | continuam no Supabase; o app lê por estado do workspace; durante a migração, HEAD no S3 decide |
+| Migração | cópia por workspace com sha256 (baixa da origem, envia, **baixa do destino e compara**), idempotente, nunca sobrescreve conflito, nunca apaga a origem; registro em `app.storage_migration_log` |
+| Rollback | por workspace (reversão copia de volta o que só existe no S3) e da mig 56 inteira (`docs/rollback/m56_homologacao.sql`, recusa com workspace fora do Supabase) |
+
+**Testes:** banco 9 (mig 56) + 2 (Pro V3); rotas 10 contra S3 real local (tamanho assinado recusado pelo provedor,
+multipart de ponta a ponta, retomada após queda, leitura em migração); worker 5 (migração, leitura roteada,
+corrupção na origem, conflito no destino, reversão); carga: 5.000 assinaturas em 164 ms; 12 envios multipart
+simultâneos de 12 MiB a 71,6 MiB/s (p95 2,0 s); página da Biblioteca durante a migração p95 364 ms (HEAD por item —
+some depois do estado `s3`). Servidor S3 = Storage local do Supabase via protocolo S3 (mesmo papel do R2; **não é o R2**).
+
+**Pendências antes de ligar:** validar no R2 real (CORS, `ETag` exposto, assinatura de `content-length` no R2,
+abortar multipart incompleto por regra de ciclo de vida); worker da Edge Function (`worker-tick`) precisa de novo
+bundle para ler `S3_*`; a página da Biblioteca durante `migrating` fica ~0,3 s mais lenta.
+
 ## Limitações conhecidas
 - **Fase 1 (Supabase):** até a 54 ser aplicada, o navegador do membro ainda pode assinar vídeos direto no Storage. Com a 54,
   só com concessão. A estimativa conta um download completo por URL: superestima prévias parciais e **subestima** downloads

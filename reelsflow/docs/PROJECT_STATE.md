@@ -3,6 +3,13 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 (rodada 3) — R2 completo no código; Pro V3 30 GB em teste controlado
+- R2: envio multipart retomável, leituras/transcrição/exportação/worker por estado do workspace, migração com
+  sha256 e reversão (mig 56 só local — aplicar na homologação exige autorização). Nada ligado, nada migrado.
+- Pro V3 com 30 GB fixado no workspace de teste da homologação; 150 GB preparado e travado por portões.
+- App `dpl_Fev45Haa7qvszkVsxDDLttPGA6Pn` (rollback `dpl_DficjuLCBnrkTCoEyrjzN2CauXTk`).
+- Asaas: chaves ainda ausentes no Vercel.
+
 ## 26/12/2026 (rodada 2) — R2 preparado no app; Pro V3 analisado
 - `@reelsflow/s3` compartilhado (worker + app); driver de armazenamento do app (padrão Supabase, inalterado).
 - Pro V3: 150 GB/mês de tráfego só é sustentável com R2 (ver COST_MODEL). Ativação depende de autorização separada.

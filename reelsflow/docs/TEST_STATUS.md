@@ -193,3 +193,16 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Landing V5 | 200, 10 seções, sem erro JS |
 | Webhook Asaas sem token / token errado | 401 / 401 |
 | Asaas com webhook real (Pix, boleto, cartão, renovação, inadimplência, cancelamento, estorno, conciliação) | **não executado**: `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` ausentes no Vercel |
+
+
+## Rodada 26/12/2026 (3) — R2 + Pro V3 (`dpl_Fev45Haa7qvszkVsxDDLttPGA6Pn`)
+| Verificação | Resultado |
+|---|---|
+| Banco (inclui mig 56 e Pro V3) · rotas · worker | 384/384 · 56/56 · 177 + 5 pulados |
+| S3 real local: tamanho assinado, multipart, retomada, migração/reversão | aprovados (ver ARMAZENAMENTO_EGRESS) |
+| Carga S3 local | 5.000 assinaturas 164 ms · 12×12 MiB multipart 71,6 MiB/s · Biblioteca em migração p95 364 ms |
+| Typecheck · lint · build · testes de pacotes | limpos · 413 + 79 |
+| Homologação: beta-fluxos · fluxos completos · Landing V5 | 10/10 · 11/11 · 200, sem erro JS |
+| Homologação: rota S3 desligada | 404 (driver Supabase) |
+| Pro V3 30 GB no workspace de teste | limite efetivo 30 GB; versões pro 1 ativa / 2 e 3 rascunho |
+| Asaas com webhook real | **não executado** — chaves ausentes no Vercel |

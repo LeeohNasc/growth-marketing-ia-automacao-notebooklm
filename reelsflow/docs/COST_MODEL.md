@@ -352,3 +352,15 @@ suportar o pior caso. Opções antes da ativação (decisão sua, autorização 
    quem passa vê o aviso de limite já existente) e subir para 150 GB quando o R2 for contratado.
 2. Ativar como está e aceitar o risco, monitorando `egress_measurements` semanalmente.
 3. Contratar R2 antes da beta paga (custo de armazenamento pequeno; exige conta Cloudflare com meio de pagamento).
+
+
+## Pro V3 — 30 GB na homologação e 150 GB condicionado (26/12/2026)
+- **Homologação**: Pro V3 (rascunho) com `egress_bytes_month` = 30 GB, fixado só no workspace de teste
+  `cliente-teste-01-c0f086` (`scripts/billing/pro_v3_homolog_30gb.sql`; backup em `app.pro_v3_test_backup`;
+  reversão `..._rollback.sql`). Pro V1 continua ativo; nada foi aposentado; nenhum outro workspace mudou.
+- **Atenção**: ativar uma versão é irreversível para a anterior (o catálogo não deixa voltar versão aposentada).
+  Por isso o teste usa versão fixada, não ativação.
+- **150 GB/mês**: `scripts/billing/pro_v3_egress_150gb.sql` só roda com os portões `r2_validated` e
+  `margin_validated` registrados em `app.release_gates` e com o driver S3 ligado; se o V3 já estiver ativo, cria a
+  próxima versão em rascunho (ativação = decisão separada). Critério sugerido para `margin_validated`: margem de
+  contribuição ≥ 50% medida com `egress_measurements` reais de pelo menos 30 dias.

@@ -105,3 +105,4 @@ municipal, certificado/credenciais da prefeitura e escolha do item de serviço (
 - 26/12 (rodada 2): chaves ainda **ausentes** no Vercel (`ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) — teste com webhook
   real não executado. Nada foi simulado no lugar dele.
 - App atual da homologação: `dpl_DficjuLCBnrkTCoEyrjzN2CauXTk` (rollback `dpl_2Ek9YgzdjNz1T4vbN1bSsNiioLHY`).
+- 26/12 (rodada 3): app `dpl_Fev45Haa7qvszkVsxDDLttPGA6Pn`; chaves continuam ausentes; testes reais não executados.
