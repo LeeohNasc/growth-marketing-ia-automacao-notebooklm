@@ -101,3 +101,6 @@ municipal, certificado/credenciais da prefeitura e escolha do item de serviço (
   Asaas — grava via service role). Sem elas não há webhook real, Pix/boleto/cartão, renovação, estorno ou conciliação
   na homologação. O webhook do Sandbox **não foi criado** (falharia e a fila do Asaas é interrompida após 15 falhas).
 - Pro v3 continua **rascunho** na homologação: ativá-lo muda o plano vigente dos assinantes Pro — decisão à parte.
+
+- 26/12 (rodada 2): chaves ainda **ausentes** no Vercel (`ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) — teste com webhook
+  real não executado. Nada foi simulado no lugar dele.

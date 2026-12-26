@@ -18,6 +18,7 @@
     "@mediabunny/aac-encoder": "1.65.2",
     "@reelsflow/connectors": "workspace:*",
     "@reelsflow/domain": "workspace:*",
+    "@reelsflow/s3": "workspace:*",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.0",
     "ai": "7.0.184",

@@ -3,6 +3,11 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 (rodada 2) — R2 preparado no app; Pro V3 analisado
+- `@reelsflow/s3` compartilhado (worker + app); driver de armazenamento do app (padrão Supabase, inalterado).
+- Pro V3: 150 GB/mês de tráfego só é sustentável com R2 (ver COST_MODEL). Ativação depende de autorização separada.
+- Asaas na homologação: ainda bloqueado pelas 2 chaves ausentes no Vercel.
+
 ## 26/12/2026 — migs 54/55 na homologação; app publicado
 - Homologação: **51 registros** (54 `egress_grants`, 55 `billing_asaas`) + preços Asaas Sandbox. Backup `backup_m5455`.
   App `dpl_2Ek9YgzdjNz1T4vbN1bSsNiioLHY` (rollback `dpl_Fbc7…`). Regressão publicada: beta-fluxos 10/10, fluxos completos

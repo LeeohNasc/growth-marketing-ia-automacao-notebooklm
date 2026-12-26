@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { signReadUrls } from "@/lib/storage/object-store";
 import { BULK_MAX, buildBulkStudio, can, collectionNameSchema, extraHashtags, fieldErrors, normalizeBulkPreset, normalizeHashtags, updateMediaSchema, type TranscriptSegment } from "@reelsflow/domain";
 import type { Json } from "@/lib/database.types";
 import type { ActionState } from "@/lib/action-state";
@@ -65,8 +66,8 @@ export async function getPlaybackAction(slug: string, mediaId: string): Promise<
   // Tráfego de saída (mig 53) + concessão de leitura do vídeo (mig 54). Sem concessão, o Storage recusa a assinatura.
   const reason = await reserveEgress(supabase, workspaceId, [mediaId], "preview");
   if (reason !== "ok") return { url: null, reason };
-  const { data } = await supabase.storage.from("media").createSignedUrl(m.storage_path, 600);
-  return data?.signedUrl ? { url: data.signedUrl, reason: "ok" } : { url: null, reason: "missing" };
+  const url = (await signReadUrls(supabase as unknown as Parameters<typeof signReadUrls>[0], [m.storage_path], 600)).get(m.storage_path);
+  return url ? { url, reason: "ok" } : { url: null, reason: "missing" };
 }
 
 export async function getPlaybackUrlAction(slug: string, mediaId: string): Promise<string | null> {

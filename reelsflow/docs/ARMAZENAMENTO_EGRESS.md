@@ -71,6 +71,21 @@ grátis vale até 3× o armazenado: serve como alternativa ou backup frio. bunny
    - Observação: o Storage do Supabase recusa chaves não-ASCII; o R2 aceita. As chaves do app são sempre
      `uuid/uuid/original.ext`, então não há impacto.
 
+## 26/12/2026 — integração R2 preparada no app (não ligada)
+- Pacote compartilhado `packages/s3` (`@reelsflow/s3`): assinatura SigV4 + operações S3 (`S3Objects`: put, HEAD/tamanho,
+  lista, apagar, URL pré-assinada, multipart). O worker usa o mesmo pacote (`S3Storage extends S3Objects`). Sem dependência nova.
+- App: `apps/web/lib/storage/object-store.ts`. `STORAGE_DRIVER` ausente/`supabase` = comportamento atual. `s3` só liga
+  com `S3_ENDPOINT` (http/https), `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`; configuração incompleta continua no Supabase.
+  Opcionais: `S3_BUCKET` (media), `S3_REGION` (auto), `S3_PATH_STYLE`.
+- Leituras centralizadas (`signPaths`/miniaturas e `getPlaybackAction`) passam pelo driver. No S3 o servidor só
+  pré-assina caminhos de workspaces do usuário (prefixo UUID + `workspace_members` sob RLS), recusa `..` e limita a 1 h;
+  o vídeo continua depois de `egress_reserve`.
+- Testes: unidade do driver (3, sem rede) e integração do pacote contra servidor S3 real local (5/5, inclui put/HEAD/
+  leitura pré-assinada). Dockerfile do worker copia `packages/s3` (e `connectors`/`_shared`, que já faltavam).
+- **Falta para ligar** (fase 2): uploads do navegador (TUS → multipart), uploads diretos do app (`split/library`,
+  `editorial/*`, `import/*`, miniaturas), transcrição (`download`) e exportação de dados passarem pelo driver; leitura
+  com fallback por objeto durante a cópia. Nenhum arquivo foi migrado; nenhum serviço contratado.
+
 ## Limitações conhecidas
 - **Fase 1 (Supabase):** até a 54 ser aplicada, o navegador do membro ainda pode assinar vídeos direto no Storage. Com a 54,
   só com concessão. A estimativa conta um download completo por URL: superestima prévias parciais e **subestima** downloads

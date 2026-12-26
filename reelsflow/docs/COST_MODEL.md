@@ -327,3 +327,28 @@ Leitura:
   autorizado); o código S3 está pronto. Plano anual a R$ 899,10 tem margem menor que o mensal (−25% de preço, mesmo custo).
 - **Beta com 10 usuários**: margem baixa ou negativa (custo fixo ~US$ 45 rateado por 10) — é investimento, como já previsto.
 - **Riscos não modelados**: inadimplência no Pix/boleto sem Pix Automático; antecipação do cartão (D+32); câmbio > 6,5.
+
+
+## Pro V3 — limites × sustentabilidade (26/12/2026)
+Limites do Pro V3 (rascunho na homologação): 50 GB armazenamento, **150 GB/mês de tráfego de vídeo**, 300 créditos de IA,
+300 min de processamento, 3 usuários, 1 conta por rede. São exatamente o perfil "máximo" do modelo. Custo por cliente
+**no limite** (US$/mês, Asaas, câmbio 5,5, imposto 6%):
+
+| Armazenamento | Clientes | Custo | dos quais egress | Margem mensal | Margem anual |
+|---|---|---|---|---|---|
+| Supabase | 100 | 20,21 | 13,28 | −27% | −66% |
+| Supabase | 1000 | 18,06 | 13,48 | −13% | −49% |
+| R2 | 100 | 6,68 | 0 | 58% | 45% |
+| R2 | 1000 | 4,32 | 0 | 73% | 65% |
+
+Tráfego máximo que mantém **margem ≥ 50%** no Supabase (50 GB armazenados): 100 clientes → 10 GB (mensal), 0 GB (anual);
+1000 clientes → 35 GB (mensal), 15 GB (anual).
+
+Conclusão (**opinião**, sobre hipóteses declaradas): IA e transcrição são baratas (US$ 1,26 no limite); o **limite de 150 GB
+de tráfego só é sustentável com R2**. Enquanto o armazenamento for o Supabase, ativar o Pro V3 como está deixa o cliente
+intenso dar prejuízo. A média real é desconhecida (sem dado de beta): a maioria fica abaixo do limite, mas o plano tem que
+suportar o pior caso. Opções antes da ativação (decisão sua, autorização separada):
+1. **Recomendada**: ativar com tráfego de **30 GB/mês** enquanto estiver no Supabase (prévia e exportação continuam;
+   quem passa vê o aviso de limite já existente) e subir para 150 GB quando o R2 for contratado.
+2. Ativar como está e aceitar o risco, monitorando `egress_measurements` semanalmente.
+3. Contratar R2 antes da beta paga (custo de armazenamento pequeno; exige conta Cloudflare com meio de pagamento).

@@ -1,4 +1,5 @@
 import "server-only";
+import { signReadUrls } from "@/lib/storage/object-store";
 import { ilikePattern } from "@reelsflow/domain";
 import type { MediaAssetRow } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
@@ -105,10 +106,8 @@ export async function listMedia(workspaceId: string, query: LibraryQuery) {
 export async function signPaths(paths: string[], expiresIn: number): Promise<Map<string, string>> {
   if (!paths.length) return new Map();
   const supabase = await createClient();
-  const { data } = await supabase.storage.from("media").createSignedUrls(paths, expiresIn);
-  const out = new Map<string, string>();
-  for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) out.set(d.path, d.signedUrl);
-  return out;
+  // Supabase (padrão): assinatura pelo usuário + RLS. S3/R2 (preparado): pré-assinatura do servidor, só workspaces do usuário.
+  return signReadUrls(supabase as unknown as Parameters<typeof signReadUrls>[0], paths, expiresIn);
 }
 
 /**

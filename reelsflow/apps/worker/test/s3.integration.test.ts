@@ -83,4 +83,15 @@ describe.skipIf(!on)("S3Storage contra servidor real", () => {
     expect(a).toEqual([`${WS_A}/${run}/thumb.jpg`]);
     await s3!.remove([`${WS_A}/${run}/thumb.jpg`, `${other}/${run}/thumb.jpg`]);
   });
+  it("pacote compartilhado (usado pelo app): putObject, size e URL de leitura pré-assinada", async () => {
+    const key = `${WS_A}/${run}/thumb.jpg`;
+    const body = new Uint8Array(Buffer.from("jpeg-de-teste"));
+    await s3!.putObject(key, body, "image/jpeg");
+    expect(await s3!.size(key)).toBe(body.length);
+    expect(await s3!.size(`${WS_A}/${run}/nao-existe.jpg`)).toBeNull();
+    const res = await fetch(s3!.presignGet(key, 60));
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).toString()).toBe("jpeg-de-teste");
+    await s3!.remove([key]);
+  });
 });
