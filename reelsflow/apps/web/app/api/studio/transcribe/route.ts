@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { readObjectBytes } from "@/lib/storage/object-store";
+import { reserveEgress } from "@/lib/storage/egress";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { TRANSCRIBE_LANGUAGES, parseWhisperVerbose, type TranscribeLanguage } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
@@ -65,12 +68,16 @@ const MESSAGES: Record<string, string> = {
   no_audio: "Este vídeo não tem áudio.",
   invalid_output: "A transcrição voltou incompleta.",
   plan_limit: "Seu plano atingiu o limite mensal de minutos de transcrição.",
+  egress_limit: playbackErrorMessage("limit"),
+  egress_capacity: playbackErrorMessage("capacity"),
+  egress_rate: playbackErrorMessage("rate"),
 };
 const STATUS: Record<string, number> = {
   disabled: 503, not_configured: 503, invalid_input: 400, forbidden: 403, media_unavailable: 409, too_long: 413,
   rate_limited: 429, busy: 429, user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429,
   global_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
   duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402,
+  egress_limit: 402, egress_capacity: 503, egress_rate: 429,
 };
 const fail = (code: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ ok: false, code, message: MESSAGES[code] ?? MESSAGES.invalid_input, ...extra }, {
@@ -167,12 +174,19 @@ export async function POST(request: NextRequest) {
     });
 
   // Bytes do Storage com a sessão do usuário (RLS do bucket) + conferência da versão. Nada chegou ao provedor ainda.
-  const { data: file, error: dlErr } = await supabase.storage.from("media").download(media.storage_path);
-  if (dlErr || !file || file.size > MAX_FILE) {
-    await finish("error", { code: dlErr ? "storage_read" : "file_too_large" });
-    return fail(dlErr ? "media_unavailable" : "file_too_large");
+  // Leitura do vídeo pelo servidor também passa pelo controle de tráfego (concessão, migration 54).
+  const egress = await reserveEgress(supabase, workspace, [media.id], "process");
+  if (egress === "limit" || egress === "capacity" || egress === "rate") {
+    await finish("error", { code: "egress_" + egress });
+    return fail("egress_" + egress);
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Supabase (padrão) ou S3/R2 conforme o workspace (mig 56); sempre com a autorização do usuário.
+  const stored = await readObjectBytes(supabase, media.storage_path);
+  if (!stored || stored.byteLength > MAX_FILE) {
+    await finish("error", { code: !stored ? "storage_read" : "file_too_large" });
+    return fail(!stored ? "media_unavailable" : "file_too_large");
+  }
+  const bytes = new Uint8Array(stored);
   if (createHash("sha256").update(bytes).digest("hex") !== media.sha256) {
     await finish("error", { code: "content_mismatch" });
     return fail("content_mismatch");

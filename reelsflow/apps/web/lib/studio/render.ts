@@ -8,7 +8,6 @@ import {
   AudioSample,
   AudioSampleSource,
   BlobSource,
-  BufferTarget,
   Input,
   Mp4OutputFormat,
   Output,
@@ -21,6 +20,8 @@ import {
   type InputAudioTrack,
   type InputVideoTrack,
 } from "mediabunny";
+import { canvasReader } from "@/lib/media/canvas-readback";
+import { blobTarget } from "@/lib/media/blob-target";
 import {
   BT709_LIMITED,
   STUDIO_OUTPUT,
@@ -156,7 +157,8 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     throw new SplitRenderError("no_aac_encoder", "Este navegador não gera áudio AAC. Use Chrome ou Edge no computador, ou o Safari.");
   }
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const sink = blobTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: sink.target });
   const video = new VideoSampleSource({ codec: "avc", bitrate: opts.quality === "medium" ? QUALITY_MEDIUM : QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
   const audio = withAudio ? new AudioSampleSource({ codec: "aac", bitrate: 160_000 }) : null;
@@ -259,6 +261,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const readFrame = canvasReader(canvas, ctx, W, H);
     const yuv = new Uint8Array(W * H * 1.5);
     let thumbnail: Blob | null = null;
     const thumbAt = Math.min(frames - 1, fps);
@@ -364,7 +367,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       };
       let withText = false;
       if (hasText && !lut) withText = overlays();
-      let img = ctx.getImageData(0, 0, W, H);
+      let img = await readFrame();
       let rgba = img.data;
       if (lut) {
         applyColorLut(rgba, W, lut);
@@ -372,7 +375,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
           ctx.putImageData(img, 0, 0);
           withText = overlays();
           if (withText) {
-            img = ctx.getImageData(0, 0, W, H);
+            img = await readFrame();
             rgba = img.data;
           }
         }
@@ -403,9 +406,10 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     video.close();
     audio?.close();
     await output.finalize();
-    const buffer = (output.target as BufferTarget).buffer;
-    if (!buffer || buffer.byteLength === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
-    return { blob: new Blob([buffer], { type: "video/mp4" }), thumbnail, durationS: frames / fps, hasAudio: withAudio, width: W, height: H };
+    const outBlob = sink.toBlob();
+    sink.release();
+    if (outBlob.size === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
+    return { blob: outBlob, thumbnail, durationS: frames / fps, hasAudio: withAudio, width: W, height: H };
   } catch (e) {
     if (e instanceof SplitRenderError) throw e;
     if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Exportação cancelada.");

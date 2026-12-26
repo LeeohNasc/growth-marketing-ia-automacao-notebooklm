@@ -173,3 +173,21 @@ test("RC3 — gravação de microfone local com revisão e descarte",async ({pag
   await page.getByRole("button",{name:"Descartar",exact:true}).click();
   await expect(page.getByRole("button",{name:"Gravar microfone"})).toBeVisible();
 });
+
+test("exportação acima de 50 MB: bloqueia, sugere a configuração que cabe e aplica com um clique", async ({ page }) => {
+  await page.goto("/studio-workspace.html?long");
+  await page.locator("header").getByRole("button", { name: "Exportar", exact: true }).click();
+  const issues = page.getByRole("list", { name: "Pendências" });
+  await expect(issues).toContainText("o limite de envio é 50 MB");
+  const fit = page.getByTestId("studio-fit-size");
+  await expect(fit).toHaveText(/qualidade média \(cabe em 50 MB\)/);
+  await expect(page.getByLabel("Resolução")).toHaveValue("1920");
+  await expect(page.getByLabel("Qualidade")).toHaveValue("high");
+  await fit.click();
+  await expect(page.getByLabel("Resolução")).toHaveValue("1920");
+  await expect(page.getByLabel("Qualidade")).toHaveValue("medium");
+  await expect(fit).toBeHidden();
+  await expect(page.getByText("o limite de envio é 50 MB")).toHaveCount(0);
+  const est = Number((await page.getByText(/Tamanho estimado: ~\d+ MB/).innerText()).match(/~(\d+) MB/)![1]);
+  expect(est).toBeLessThanOrEqual(50);
+});

@@ -12,14 +12,16 @@ const captions = setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "manu
 const root = createRoot(document.getElementById("root")!);
 const params = new URLSearchParams(location.search);
 const multitrack = params.has("audio-layers");
+// ?long: um único clipe de 150 s (só a estimativa de tamanho importa; a prévia usa a mesma origem curta).
+const long = params.has("long");
 const layers = multitrack ? { ...addOverlay(initial, { id: "overlay", mediaId: ids.a, sourceDurationS: 4, atS: 0 }) ?? initial, music: makeMusic("music.mp3", "Trilha de teste", 6) } : initial;
 root.render(<ConfirmProvider><StudioEditor
   slug="teste" workspaceId="workspace-sintetico" canEdit={!params.has("viewer")}
-  project={{ id: "studio-sintetico", title: "Projeto de teste", config: params.has("empty") ? EMPTY_STUDIO : layers,
+  project={{ id: "studio-sintetico", title: "Projeto de teste", config: params.has("empty") ? EMPTY_STUDIO : long ? addClip(EMPTY_STUDIO, makeClip("long", ids.a, 150)) : layers,
     renderStatus: "draft", renderError: null, renderedMediaId: null, renderStartedAt: null, captions }}
   captionsAvailable
   library={[
-    { id: ids.a, name: "Vídeo horizontal", durationS: 4, size: "1920×1080", hasAudio: true, status: "ready", kind: "video" },
+    { id: ids.a, name: "Vídeo horizontal", durationS: long ? 150 : 4, size: "1920×1080", hasAudio: true, status: "ready", kind: "video" },
     { id: ids.b, name: "Vídeo vertical", durationS: 3, size: "1080×1920", hasAudio: false, status: "ready", kind: "video" },
     ...(multitrack ? [{ id: "music.mp3", name: "Trilha de teste", durationS: 6, size: null, hasAudio: true, status: "ready", kind: "audio" as const }] : []),
   ]}

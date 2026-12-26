@@ -83,3 +83,21 @@ select sp.id, sp.workspace_id, d::date, (sp.views * f)::bigint, (sp.reach * f)::
  cross join lateral (select (extract(epoch from (d - sp.published_at::date::timestamp)) / 86400 + 1) / (current_date - sp.published_at::date + 1)::numeric as f) k;
 insert into public.metrics_sync_state (social_account_id, workspace_id, status, last_run_at, last_success_at, next_run_at, posts_seen)
 select a.id, a.workspace_id, 'ok', now() - interval '2 hours', now() - interval '2 hours', now() + interval '4 hours', 0 from public.social_accounts a;
+
+-- Tela Dividida de exemplo com as DUAS fontes definidas (dados sintéticos; permite validar as miniaturas reais).
+insert into public.split_projects (workspace_id, created_by, title, top_media_id, bottom_media_id)
+select w.id, w.created_by, 'Tela dividida de exemplo',
+       (select id from public.media_assets where workspace_id = w.id and name = 'Bastidores do ensaio'),
+       (select id from public.media_assets where workspace_id = w.id and name = 'Tutorial de iluminação')
+  from public.workspaces w
+ where w.slug = 'estudio-aurora'
+   and not exists (select 1 from public.split_projects s where s.workspace_id = w.id and s.title = 'Tela dividida de exemplo');
+
+-- Transcrição salva sintética de UM vídeo (o outro fica sem): valida o botão "Usar transcrição salva" nos dois estados.
+insert into public.studio_transcripts (workspace_id, media_id, media_sha256, language, model, engine_version, duration_ms, segments, created_by)
+select m.workspace_id, m.id, m.sha256, 'pt', 'seed-ux', 1, m.duration_ms,
+       '[{"s":0,"e":2.5,"t":"Bem-vindos aos bastidores do ensaio."},{"s":2.6,"e":5.5,"t":"Hoje mostramos a luz principal."},{"s":5.6,"e":10,"t":"E o resultado final no fim."}]'::jsonb,
+       m.uploaded_by
+  from public.media_assets m join public.workspaces w on w.id = m.workspace_id
+ where w.slug = 'estudio-aurora' and m.name = 'Bastidores do ensaio'
+on conflict do nothing;

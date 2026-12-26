@@ -1,4 +1,5 @@
 "use server";
+import { signReadUrls } from "@/lib/storage/object-store";
 import { revalidatePath } from "next/cache";
 import { COMPAT_KEY, localToInstant, type Compatibility, type SocialPlatform } from "@reelsflow/domain";
 import { requireWorkspace } from "@/lib/session";
@@ -171,7 +172,7 @@ export async function getJobDetailsAction(slug: string, id: string): Promise<Job
     supabase.from("publication_attempts").select("*").eq("job_id", id).order("id"),
   ]);
   let thumbUrl: string | null = null;
-  if (m?.thumbnail_path) thumbUrl = (await supabase.storage.from("media").createSignedUrl(m.thumbnail_path, 600)).data?.signedUrl ?? null;
+  if (m?.thumbnail_path) thumbUrl = (await signReadUrls(supabase, [m.thumbnail_path], 600)).get(m.thumbnail_path) ?? null;
   return {
     id: j.id,
     status: j.status,

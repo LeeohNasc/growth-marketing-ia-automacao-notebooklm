@@ -197,8 +197,16 @@ export type Database = {
           current_period_end: string | null;
           cancel_at_period_end: boolean;
           trial_end: string | null;
+          provider: "stripe" | "asaas" | null;
+          asaas_billing_type: "PIX" | "BOLETO" | "CREDIT_CARD" | "UNDEFINED" | null;
           updated_at: string;
         } & Timestamps;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      billing_payments: {
+        Row: { id: string; workspace_id: string | null; billing_type: string | null; status: string; value_cents: number; due_date: string | null; paid_at: string | null; invoice_url: string | null; created_at: string };
         Insert: never;
         Update: never;
         Relationships: [];

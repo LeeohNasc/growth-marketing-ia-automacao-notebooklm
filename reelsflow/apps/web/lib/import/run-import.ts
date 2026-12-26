@@ -1,4 +1,5 @@
 import "server-only";
+import { listNames, putObjectServer } from "@/lib/storage/object-store";
 import { createHash } from "node:crypto";
 import { importFileName, mp4DurationS, sniffVideoMime } from "@reelsflow/domain";
 import { ImportError, readHead, readLimited, safeGet, type Resolver } from "./safe-fetch";
@@ -90,15 +91,14 @@ export async function runImport(
     if (bErr || !begun?.[0]) throw new ImportError(/size/.test(bErr?.message ?? "") ? "too_large" : /plan limit: (storage_bytes|infra_storage_\w+|videos)/.test(bErr?.message ?? "") ? "storage_full" : "save_failed");
     mediaId = begun[0].media_id as string;
     const path = begun[0].storage_path as string;
-    const { error: upErr } = await sb.storage.from("media").upload(path, buf, { contentType: mime, upsert: false });
+    const { error: upErr } = await putObjectServer(sb, path, new Uint8Array(buf), mime);
     if (upErr) throw new ImportError("save_failed");
 
     // a tela aberta gera a miniatura a partir do arquivo salvo; espera curta e segue sem ela se não vier
     if ((await report(sb, job.id, "saving", { p_media: mediaId })) === "cancelled") throw new ImportError("cancelled");
     const until = Date.now() + (opts.thumbWaitMs ?? 15_000);
     while (Date.now() < until) {
-      const { data: files } = await sb.storage.from("media").list(`${job.workspaceId}/${mediaId}`);
-      if ((files ?? []).some((f: { name: string }) => f.name === "thumb.jpg")) break;
+      if ((await listNames(sb, `${job.workspaceId}/${mediaId}`)).includes("thumb.jpg")) break;
       await new Promise((r) => setTimeout(r, 1000));
     }
     const { data: st, error: cErr } = await sb.rpc("complete_media_upload", { p_media: mediaId });

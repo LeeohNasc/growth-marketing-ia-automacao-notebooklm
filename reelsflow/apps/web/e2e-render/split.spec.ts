@@ -73,6 +73,19 @@ test.describe("Tela Dividida — arquivo final", () => {
     expect(band(f, 880)).toBeLessThan(-45); // tom do inferior ausente
   });
 
+  test("legendas automáticas: gravadas só no intervalo da fala, na posição escolhida, deslocadas pelo trecho inicial", async ({ page }) => {
+    // fala de 3 a 5 s na ORIGEM do superior; trecho começa em 2 s → no vídeo final aparece de 1 a 3 s
+    const cfg = { top: { startS: 2 }, captions: { on: true, source: "top", language: "pt", style: { preset: "box", y: 0.25 } } };
+    const cues = [{ id: "a", s: 3, e: 5, t: "LEGENDA DE TESTE" }];
+    const r = await page.evaluate(([c, t, b, q]) => (window as unknown as RFWin).rf.split(c, t, b, q), [cfg, `${FX}/split-top.mp4`, `${FX}/split-bottom.mp4`, cues] as const) as { data?: string; error?: string; message?: string };
+    expect(r.error, r.message).toBeUndefined();
+    const f = save("split-captions.mp4", r.data!);
+    expect(near(pixel(f, 2, 540, 480), RED)).toBe(false); // tarja da legenda sobre o vídeo superior
+    expect(near(pixel(f, 0.5, 540, 480), RED)).toBe(true); // antes da fala: sem legenda
+    expect(near(pixel(f, 3.6, 540, 480), RED)).toBe(true); // depois da fala: sem legenda
+    expect(near(pixel(f, 2, 540, 1440), BLUE)).toBe(true); // inferior intacto
+  });
+
   test("60/40 e troca de posição: divisão em 1152 px; inferior fica em cima após a troca; áudio acompanha", async ({ page }) => {
     const r = await render(page, { ratio: "60/40", audio: { mode: "bottom", topVolume: 1, bottomVolume: 1 } }, "split-bottom.mp4", "split-top.mp4");
     expect(r.error, r.message).toBeUndefined();

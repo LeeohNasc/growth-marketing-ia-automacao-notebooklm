@@ -1,4 +1,5 @@
 "use client";
+import { copyMediaObject, putMediaObject } from "@/lib/storage/client-upload";
 import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CardRenderError, loadImageDrawable } from "./export";
@@ -64,7 +65,7 @@ const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "
 /** Envia a origem para {workspace}/cards/{card}/{tipo}-{aleatório}.{ext} (nome novo a cada envio). */
 export async function uploadSource(supabase: SupabaseClient, workspaceId: string, cardId: string, src: LoadedSource): Promise<string> {
   const path = `${workspaceId}/cards/${cardId}/${src.kind}-${crypto.randomUUID().slice(0, 12)}.${EXT[src.type]}`;
-  const { error } = await supabase.storage.from("media").upload(path, src.blob, { contentType: src.type, upsert: false });
+  const { error } = await putMediaObject(supabase, path, src.blob, src.type);
   if (error) throw new CardRenderError("upload", "Não foi possível enviar o arquivo. Verifique a conexão e tente novamente.");
   return path;
 }
@@ -76,7 +77,7 @@ export async function uploadSource(supabase: SupabaseClient, workspaceId: string
 export async function copySource(supabase: SupabaseClient, workspaceId: string, cardId: string, src: LoadedSource, fromPath: string): Promise<string> {
   const path = `${workspaceId}/cards/${cardId}/${src.kind}-${crypto.randomUUID().slice(0, 12)}.${EXT[src.type]}`;
   if (fromPath.startsWith(`${workspaceId}/`)) {
-    const { error } = await supabase.storage.from("media").copy(fromPath, path);
+    const { error } = await copyMediaObject(supabase, fromPath, path);
     if (!error) return path;
   }
   return uploadSource(supabase, workspaceId, cardId, src);

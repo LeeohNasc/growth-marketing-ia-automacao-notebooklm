@@ -6,6 +6,7 @@
  * O driver de banco (postgres.js) é injetado pelo chamador para que o bundle
  * não dependa de como o runtime resolve pacotes npm.
  */
+import { mediaUrlWithEgress } from "./egress";
 import { ConnectorRegistry, MockConnector } from "@reelsflow/connectors";
 import { FacebookConnector, GraphClient, InstagramConnector, TokenCipher, ZernioClient, ZernioConnector } from "@reelsflow/connectors/server";
 import { POSTGRES_JS_OPTIONS, postgresJsDb } from "./db";
@@ -13,6 +14,8 @@ import { createLogger } from "./log";
 import { PgCredentialProvider } from "./publishing/credentials";
 import { PgMockStore } from "./publishing/store";
 import { SupabaseStorage } from "./storage";
+import { S3Storage } from "./s3";
+import { RoutedStorage } from "./routed-storage";
 import { ResendSender } from "./notify/email";
 import { tick, type WorkerOptions } from "./worker";
 
@@ -30,6 +33,8 @@ export type EdgeEnv = {
   resendApiKey?: string;
   emailFrom?: string;
   appUrl?: string;
+  /** S3/R2 (preparado): com os quatro valores, o armazenamento passa a ser roteado por workspace (mig 56). */
+  s3?: { endpoint: string; region?: string; bucket?: string; accessKeyId: string; secretAccessKey: string };
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,7 +43,10 @@ type PostgresFactory = (url: string, opts: any) => any;
 export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invocationId: string) {
   const log = createLogger({ service: "reelsflow-worker-edge", invocation: invocationId }, (l) => console.log(l));
   const db = postgresJsDb(postgres(env.databaseUrl, { ...POSTGRES_JS_OPTIONS, max: 4 }));
-  const storage = new SupabaseStorage(env.supabaseUrl, env.serviceRoleKey);
+  const supabaseStorage = new SupabaseStorage(env.supabaseUrl, env.serviceRoleKey);
+  const storage = env.s3?.endpoint && env.s3.accessKeyId && env.s3.secretAccessKey
+    ? new RoutedStorage(supabaseStorage, new S3Storage({ endpoint: env.s3.endpoint, region: env.s3.region ?? "auto", bucket: env.s3.bucket ?? "media", accessKeyId: env.s3.accessKeyId, secretAccessKey: env.s3.secretAccessKey }), db)
+    : supabaseStorage;
   const graph = new GraphClient({ version: env.graphVersion });
   // Edge Function tem limite de tempo por execução: espera curta pelo processamento do vídeo;
   // se a Meta ainda estiver processando, o próximo tick (1 min) retoma o mesmo container.
@@ -77,7 +85,7 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
         credentials: new PgCredentialProvider(db, cipher),
         instagramTokens: { cipher, graph },
         zernio,
-        mediaUrl: (p, ttl) => storage.signedUrl(p, ttl ?? 2 * 3600),
+        mediaUrl: mediaUrlWithEgress(db, storage, log),
         ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
         tmpDir: "/tmp",
         probeMode: "remote",

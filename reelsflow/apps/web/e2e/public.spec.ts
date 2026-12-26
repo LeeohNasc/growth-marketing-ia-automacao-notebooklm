@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.describe("páginas públicas", () => {
   test("landing apresenta proposta e chamadas", async ({ page }) => {
+    test.skip(process.env.ZELLON_LANDING_V5 === "1", "home anterior: substituída pela Landing V5 neste build; coberta no build sem a flag (equivalente V5 em landing-v5.spec)");
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Da ideia à publicação. Tudo sob seu controle.");
     for (const cta of await page.getByRole("link", { name: "Começar agora" }).all()) await expect(cta).toHaveAttribute("href", "/signup");
@@ -20,6 +21,7 @@ test.describe("páginas públicas", () => {
   });
 
   test("tema claro é o padrão; escuro e sistema ficam como escolha e persistem", async ({ page }) => {
+    test.skip(process.env.ZELLON_LANDING_V5 === "1", "home anterior: substituída pela Landing V5 neste build; coberta no build sem a flag (equivalente V5 em landing-v5.spec)");
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/");
     await expect(page.locator("html")).not.toHaveClass(/dark/);

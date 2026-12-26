@@ -48,13 +48,14 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { initialActionState } from "@/lib/action-state";
 import type { LibraryItem } from "@/lib/media";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { cn } from "@/lib/utils";
 import {
   addToCollectionAction,
   createCollectionAction,
   deleteCollectionAction,
   deleteMediaAction,
-  getPlaybackUrlAction,
+  getPlaybackAction,
   moveInCollectionAction,
   removeFromCollectionAction,
   restoreMediaAction,
@@ -62,6 +63,7 @@ import {
   updateMediaAction,
 } from "./actions";
 import { useConfirm } from "@/components/ui/confirm";
+import { BulkEdit } from "./bulk-edit";
 import { formatDate } from "@/lib/format";
 
 type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean };
@@ -425,6 +427,9 @@ export function LibraryView(props: Props) {
                     Remover da coleção
                   </Button>
                 )}
+                {sel.length > 0 && items.some((i) => selected.has(i.id) && i.kind === "video") && (
+                  <BulkEdit slug={slug} className={darkBtn} mediaIds={items.filter((i) => selected.has(i.id) && i.kind === "video").map((i) => i.id)} onDone={() => (setSelected(new Set()), router.refresh())} />
+                )}
                 {selFailed > 0 && (
                   <Button size="sm" variant="outline" className={darkBtn} disabled={pending} onClick={() => run(() => retryProcessingAction(slug, sel), "{n} arquivo(s) enviado(s) para nova análise.")}>
                     <RotateCcw /> Reprocessar
@@ -696,9 +701,13 @@ function MediaDetail({
   const compat = item.compatibility as Compatibility | null;
   const inCollections = useMemo(() => collections.filter((c) => item.collectionIds.includes(c.id)), [collections, item.collectionIds]);
 
+  const [playError, setPlayError] = useState<string | null>(null);
   const play = async () => {
     setLoadingVideo(true);
-    setVideoUrl(await getPlaybackUrlAction(slug, item.id));
+    setPlayError(null);
+    const { url, reason } = await getPlaybackAction(slug, item.id);
+    setVideoUrl(url);
+    if (!url) setPlayError(playbackErrorMessage(reason, item.kind === "image" ? "image" : "video"));
     setLoadingVideo(false);
   };
 
@@ -728,6 +737,12 @@ function MediaDetail({
             </button>
           )}
         </div>
+
+        {playError && (
+          <p role="alert" data-testid="playback-error" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            {playError}
+          </p>
+        )}
 
         {item.status === "failed" && (
           <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

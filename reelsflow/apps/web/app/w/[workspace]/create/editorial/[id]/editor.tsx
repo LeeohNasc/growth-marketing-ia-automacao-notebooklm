@@ -1,4 +1,6 @@
 "use client";
+import { getPlaybackAction } from "../../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
@@ -322,9 +324,10 @@ export function EditorialEditor(props: {
     setNotice(null);
     setBusy("Carregando o vídeo da Biblioteca…");
     try {
-      const { data } = await supabase.storage.from("media").createSignedUrl(v.storage_path, 600);
-      if (!data?.signedUrl) throw new CardRenderError("fetch", "Não foi possível abrir este vídeo da Biblioteca.");
-      const src = await fetchSource("video", data.signedUrl);
+      // Passa pelo controle de tráfego (concessão de leitura do vídeo, migration 54) em vez de assinar direto no navegador.
+      const { url, reason } = await getPlaybackAction(props.slug, v.id);
+      if (!url) throw new CardRenderError("fetch", reason === "missing" ? "Não foi possível abrir este vídeo da Biblioteca." : playbackErrorMessage(reason));
+      const src = await fetchSource("video", url);
       setMedia((m) => [{ src, path: null, dirty: true, copyFrom: v.storage_path }, m[1]]);
       touch();
     } catch (e) {

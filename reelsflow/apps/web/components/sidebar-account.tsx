@@ -2,7 +2,8 @@
 import { useRef } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Check, ChevronRight, CreditCard, LogOut, Monitor, Moon, Plus, Settings, Sun, UserRound } from "lucide-react";
+import { Check, ChevronRight, CreditCard, LifeBuoy, LogOut, Monitor, Moon, Plus, Settings, Sun, UserRound } from "lucide-react";
+import { OPEN_FEEDBACK_EVENT } from "@/components/beta-feedback";
 import type { WorkspaceRole } from "@reelsflow/domain";
 import { useI18n } from "@/components/i18n-provider";
 import {
@@ -115,6 +116,9 @@ export function SidebarAccount({
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent(OPEN_FEEDBACK_EVENT))} data-testid="open-feedback">
+            <LifeBuoy aria-hidden /> {t.feedback.menu}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => signOut.current?.requestSubmit()}>
             <LogOut aria-hidden /> {t.shell.signOut}
           </DropdownMenuItem>

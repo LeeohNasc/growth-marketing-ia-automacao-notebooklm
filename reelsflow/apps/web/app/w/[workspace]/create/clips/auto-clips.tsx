@@ -42,7 +42,8 @@ import { cn } from "@/lib/utils";
 import type { StorageCapacity } from "@/lib/limits";
 import { MediaPicker, type PickerItem } from "@/components/media/media-picker";
 import { StorageMeter } from "@/components/media/storage-meter";
-import { getPlaybackUrlAction } from "../../library/actions";
+import { getPlaybackAction } from "../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { SmartImport } from "@/components/smart-import";
 import { Uploader } from "../../upload/uploader";
 
@@ -104,6 +105,10 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
   const [segSource, setSegSource] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Transcrição salva do vídeo escolhido, consultada ao escolher (sem custo de IA): o botão já mostra se existe.
+  type Saved = { segments: TranscriptSegment[]; language: string | null; createdAt: string | null };
+  const [saved, setSaved] = useState<{ media: string; value: Saved | null } | null>(null);
+  const savedNow = saved && saved.media === mediaId ? saved.value : undefined; // undefined = consultando
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<ClipTarget>(30);
   const [useAi, setUseAi] = useState(aiAvailable);
@@ -177,13 +182,32 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   useEffect(() => {
     if (!sourceReady || !mediaId) return;
     const e = epoch.current;
-    void getPlaybackUrlAction(slug, mediaId)
-      .then((url) => {
+    void getPlaybackAction(slug, mediaId)
+      .then(({ url }) => {
         const v = videoEl.current;
         if (url && v && e === epoch.current && !blobRef.current && !v.getAttribute("src")) v.src = url;
       })
       .catch(() => undefined);
   }, [mediaId, sourceReady, slug]);
+
+  useEffect(() => {
+    if (!sourceReady || !mediaId) return;
+    let stop = false;
+    const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
+    void Promise.resolve(
+      supabase.from("studio_transcripts").select("segments, language, created_at").in("media_id", ids).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    )
+      .then(({ data }) => {
+        if (stop) return;
+        const row = data as { segments?: unknown; language?: string | null; created_at?: string | null } | null;
+        const segs = Array.isArray(row?.segments) && row.segments.length ? (row.segments as TranscriptSegment[]) : null;
+        setSaved({ media: mediaId, value: segs ? { segments: segs, language: row?.language ?? null, createdAt: row?.created_at ?? null } : null });
+      })
+      .catch(() => !stop && setSaved({ media: mediaId, value: null }));
+    return () => {
+      stop = true;
+    };
+  }, [mediaId, sourceReady, supabase]);
 
   // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
   useEffect(() => {
@@ -221,8 +245,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!sourceReady || !mediaId) throw new SplitRenderError("fetch", "Selecione um arquivo de vídeo pronto para criar cortes.");
     if (blobRef.current?.id === mediaId) return blobRef.current;
     const e = epoch.current;
-    const signed = await getPlaybackUrlAction(slug, mediaId);
-    if (!signed) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+    const { url: signed, reason } = await getPlaybackAction(slug, mediaId);
+    if (!signed) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
     const res = await fetch(signed);
     if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
     const blob = await res.blob();
@@ -233,19 +257,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     return blobRef.current;
   }
 
-  async function loadSaved() {
-    if (!sourceReady) return;
+  function loadSaved() {
+    // Usa o que já foi consultado ao escolher o vídeo: nenhuma chamada extra, nenhum consumo de IA.
+    if (!sourceReady || !savedNow) return;
     setError(null);
-    setBusy("Procurando transcrição salva…");
-    const e = epoch.current;
-    // a transcrição pode estar no vídeo ou no áudio extraído dele (MOV ou acima de 24 MB)
-    const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
-    const { data } = await supabase.from("studio_transcripts").select("segments, language").in("media_id", ids).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (e !== epoch.current) return;
-    setBusy(null);
-    const segs = (data as { segments: unknown } | null)?.segments;
-    if (!Array.isArray(segs) || !segs.length) return setError("Este vídeo ainda não tem transcrição salva. Use “Transcrever” ou importe um SRT.");
-    setSegments(segs as TranscriptSegment[]);
+    setSegments(savedNow.segments);
     setSegSource("transcrição salva");
   }
 
@@ -275,6 +291,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!r.segments.length) return setError("Nenhuma fala encontrada no vídeo.");
     setSegments(r.segments);
     setSegSource(r.cached ? "transcrição salva" : "transcrição");
+    setSaved({ media: mediaId, value: { segments: r.segments, language: lang, createdAt: new Date().toISOString() } });
   }
 
   async function importSrt(file: File) {
@@ -745,15 +762,37 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   ))}
                 </NativeSelect>
               </label>
-              <Button type="button" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
-                <AudioLines aria-hidden /> Transcrever áudio
-              </Button>
-              <Button type="button" variant="outline" onClick={() => void loadSaved()} disabled={!sourceReady || Boolean(busy) || running}>
-                <FileText aria-hidden /> Usar transcrição salva
-              </Button>
+              {sourceReady && savedNow ? (
+                <>
+                  <Button type="button" onClick={loadSaved} disabled={Boolean(busy) || running} data-testid="clips-use-saved">
+                    <FileText aria-hidden /> Usar transcrição salva
+                  </Button>
+                  <p className="-mt-1 text-[11px] text-muted-foreground" data-testid="clips-saved-info">
+                    {[savedNow.language && LANG_LABEL[savedNow.language as TranscribeLanguage], `${savedNow.segments.length} trechos`, savedNow.createdAt && new Date(savedNow.createdAt).toLocaleDateString("pt-BR")].filter(Boolean).join(" · ")}
+                    {" "}— sem consumo de cota.
+                  </p>
+                  <Button type="button" variant="outline" onClick={() => void transcribe()} disabled={!canEdit || Boolean(busy) || running}>
+                    <AudioLines aria-hidden /> Transcrever de novo
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button type="button" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
+                    <AudioLines aria-hidden /> Transcrever áudio
+                  </Button>
+                  <Button type="button" variant="outline" disabled aria-describedby="clips-saved-info" data-testid="clips-use-saved">
+                    <FileText aria-hidden /> Usar transcrição salva
+                  </Button>
+                  <p id="clips-saved-info" className="-mt-1 text-[11px] text-muted-foreground" data-testid="clips-saved-info" aria-live="polite">
+                    {!sourceReady ? "Escolha um vídeo pronto." : savedNow === undefined ? "Procurando transcrição salva…" : "Este vídeo ainda não tem transcrição salva."}
+                  </p>
+                </>
+              )}
               {video?.durationS ? (
                 <p className="text-[11px] text-muted-foreground" data-testid="clips-transcribe-cost">
-                  Consumo previsto: {formatDuration(video.durationS * 1000)} da cota de transcrição (nada é consumido se já houver transcrição salva).
+                  {savedNow && savedNow.language === lang
+                    ? "Já existe transcrição salva neste idioma: use a salva (sem consumo). Transcrever de novo só consome cota se o motor de transcrição tiver mudado."
+                    : `Consumo previsto: ${formatDuration(video.durationS * 1000)} da cota de transcrição.`}
                 </p>
               ) : null}
               <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>

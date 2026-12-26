@@ -1,0 +1,260 @@
+# Zellon AI — estado dos testes
+
+Atualizado em 23/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
+"Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
+
+## Rodada 23/12/2026 — mig 53 na homologação, Stripe teste, mig 54, S3 real (fonte atual)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Mig 53 aplicada 1× + contagens, RLS (81 políticas, 0 tabelas sem RLS), isolamento, grants, advisors | homologação | idênticos; isolamento 42501 onde esperado | real |
+| Deploys `dpl_H8Ved…` e `dpl_Fbc7…` + fumaça (5 rotas) | homologação | 200 | real |
+| Fluxos da beta (`beta-fluxos.cjs`): Biblioteca, Auto Clips, Tela Dividida, Studio, Plano | homologação | **10/10** | real (somente leitura) |
+| Stripe: páginas de checkout mensal/anual em BRL só cartão | local + Stripe teste | ok | real (teste) |
+| Stripe: envio do checkout hospedado | local | **não concluído** (proteção antirrobô da Stripe); exige teste manual | — |
+| Stripe: ativação, 10 reenvios duplicados, cancelamento/reativação, portal, cancelamento imediato, renovação (test clock), inadimplência, boleto | local + eventos reais da Stripe teste | ok (assinaturas criadas **via API**, não pelo checkout) | real (teste) |
+| Banco (1–54) | PG16 efêmero | **364/364** | automatizado |
+| Rotas · Worker · Conectores | local | 43/43 · 167 (+9 ignorados) · 79/79 | automatizado |
+| S3 contra servidor real (privado, assinatura adulterada, Range 206, multipart retomável, abort, isolamento) | Storage local via S3 | 4/4 | real (local) |
+| Worker com `STORAGE_DRIVER=s3` processando upload | local | ready + miniatura | real (local) |
+| Contorno pelo navegador (assinar vídeo sem reserva) | local com mig 54 | recusado; miniatura ok; após reserva ok | real (local) |
+| Mensagem com limite atingido (cotas ligadas, limite 1 KB) | local | "Limite mensal de tráfego…", sem vídeo | real (local) |
+| Fluxos completos + edição em massa + exportação MP4 | local com mig 54 | ok (Auto Clips só na homologação: sem transcrição local) | real (local) |
+| Reversão m54 (rollback → reaplicação idêntica, mídia intacta) | local, transação desfeita | ok | real (local) |
+
+## Rodada 22/12/2026 (madrugada) — mig 52 na homologação, egress, S3, beta (fonte atual)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Mig 52 aplicada + conferência de dados/RLS/advisor | homologação | contagens idênticas; 48 registros; só INFO esperado | real |
+| Deploy da versão atual (`dpl_5iKMwyiNSy93WuPPohpTJzwt7HVK`) + fumaça (/, /login, /signup, /privacy, /?lang=en) | homologação | 5 × 200 | real |
+| Feedback pelo menu + captura de erro (conta demo) | homologação | ambos gravados | real |
+| Checkout no banco: mensal R$ 99,90 e anual R$ 899,10 (BRL, mercado br), moeda errada recusada, flag experimental, métricas | homologação, transação revertida | ok; nada persistido (preços 0, pro v3 rascunho) | real (revertido) |
+| Suíte do banco + `egress.test.ts` (7) | Postgres efêmero local | **360/360**; rotas 43/43; worker 163 ok / 5 pulados | real (banco) |
+| Adaptador S3 (vetores oficiais AWS SigV4 + servidor simulado) | local | 4/4 | real (cripto) / simulado (rede) |
+| Convite ligado: sem convite recusado; com convite → onboarding pt-BR → workspace; prévia contabiliza egress; consumo mostra tráfego | local (mig 53) | todos ok, 0 erros de página | real (local) |
+| Consultas operacionais da beta (`BETA_BRASIL.md`) | local, transação revertida | sem erro | real |
+| Checkout Stripe real em teste, webhooks reais, portal, cartão/boleto | — | **bloqueado**: homologação sem chaves Stripe | não executado |
+
+## Rodada 22/12/2026 (noite) — Brazil first + beta fechada
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Suíte do banco completa (inclui `markets-beta.test.ts`, 11 testes da mig 52) | Postgres efêmero local (= CI) | **353/353**; rotas 43/43; worker 163 ok / 5 pulados | real (banco) |
+| Beta no app: feedback pelo menu, captura de erro, cadastro sem convite recusado com mensagem | local (`invite_only` ligado só durante o teste) | os 3 ok; nenhum usuário criado; erro salvo só com o caminho | real (app local) |
+| E2E app, build com flag V5 | local | **130 ok, 12 pulados, 0 falhas** | simulado (Auth falso) |
+| Modelo de custos | `scripts/finance/cost_model.py` | reproduzível; parâmetros externos não confirmados | simulação |
+| Mig 52 na homologação | — | **não aplicada** (aguarda autorização) | não executado |
+
+## Rodada 22/12/2026 — sprint turbo
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Senha da conta demo | homologação | redefinida (conta `.test`, só homologação); arquivo local 600, nunca exibida | — |
+| Verificação dos editores v2 (63) | homologação `dpl_6koxBLV…` | **63/63** | real |
+| Verificação dos editores **v4 (66)** = 63 + disponibilidade da transcrição salva + reutilização sem chamar a API + aba Legendas da Tela Dividida | homologação `dpl_E8Xge…` | **66/66** | real |
+| Verificação v3 (65) com dados sintéticos de Tela Dividida | local | **65/65** (miniaturas da Tela Dividida agora cobertas) | real (app local) |
+| Fluxos completos (`evidencias/homologacao/fluxos-completos.cjs`): upload com nome especial → worker; Biblioteca/busca; Studio dividir, 2×, quadro-chave, transição, 3ª trilha; exportação 720p aprovada pelo worker ("Pronto para agendar"); Auto Clips com transcrição salva; calendário | homologação `dpl_E8Xge…` | **10/10 + busca 1/1** (exportação MP4 5,013 s = 2 s a 2× + 4 s, correto); sem erro de JS | real |
+| Edição em massa (`evidencias/homologacao/edicao-em-massa.cjs`) | local (3 vídeos) e homologação (2 vídeos) | rascunhos criados; legendas só onde havia transcrição salva; formato 1:1 e 1,5× conferidos no Studio; sem erro de JS | real |
+| Domínio (vitest) | local | **413/413** (inclui legendas da Tela Dividida 5 e edição em massa 3) | unitário |
+| Editorial (render no navegador) | local, build de produção | **88 ok, 6 pulados, 0 falhas** (inclui legendas gravadas na Tela Dividida, nível de pixel) | simulado (mídia sintética) |
+| Exportação longa (`STUDIO_LONG=1`, 6 casos) | local | **6/6**: sincronia ≤ 16 ms, SSIM ≥ 0,9895, duração e cortes exatos, todos ≤ 50 MB exceto 3 min 1080 alta (86 MB, já conhecido) | simulado |
+| RSS pico isolado (nenhum outro Chromium aberto) após a otimização | local | 3 min 1080 alta **1365 MB** · 3 min 1080 média **1335 MB** · 3 min 720 média **1253 MB** (base histórica 1256–1481 MB). Uma rodada com Chromium de outros scripts em paralelo marcou 2,1–2,4 GB: **descartada**, a métrica soma todos os processos Chromium da máquina | medição |
+| Memória da exportação, 3 min 1080 alta, isolado | local | antes: RSS pico 1434 MB, heap 319 MB · depois: **1383 MB (−3,6%), heap 284 MB (−11%)**, qualidade/sincronia iguais | medição |
+| E2E app, build com flag V5 (após todas as entregas) | local | **130 ok, 12 pulados, 0 falhas** (sem a flag não repetido: nenhuma entrega depende dela) | simulado (Auth falso) |
+| tsc + eslint dos arquivos alterados | local | limpos | estático |
+
+**Dados de teste criados na homologação (workspace de exemplo, mantidos):** 1 upload "QA ação…", 1 cópia de projeto do Studio,
+~8 exportações "Cópia de Vídeo sem título (n)" (~1,3 MB cada), 2 rascunhos "(em massa)". Workspace perto do teto de 200 MB.
+
+## Rodada 22/12/2026 (homologação + organização dos testes) — anterior
+Legenda: **real** = executado contra o sistema verdadeiro · **simulado** = dependência substituída de propósito ·
+**bloqueado** = não executado por falta de acesso/dado · **não executado** = fora do escopo desta rodada.
+
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Migration 46 | Supabase homologação | aplicada 1×; schema, RLS (70 políticas, 0 tabelas sem RLS) e contagens iguais a antes; cotas comerciais desligadas | real |
+| Smoke pós-deploy (`/`, `/login`, `/signup`, `/privacy`, landing `en`, `/w` → login) | homologação `dpl_6koxBLV…` | 200/200/200/200/200/307 | real |
+| E2E `landing-v5` + `public` + `i18n` | homologação | 102 ok, 8 pulados (home anterior), **2 falhas esperadas**: "login com Auth indisponível" só vale no build local com Auth apontando para `127.0.0.1:9` | real (as 2: simulação não aplicável) |
+| E2E app, build **com** flag V5 | local | **130 ok, 12 pulados, 0 falhas** (antes: 128 ok + 8 falhas esperadas) | simulado (Auth falso) |
+| E2E app, build **sem** flag | local | **112 ok, 30 pulados, 0 falhas** | simulado (Auth falso) |
+| Verificação dos editores v2 (63 itens) | local | **62/63**; a falha (miniaturas da Tela Dividida) é falta de dado local: nenhum projeto split com 2 fontes | real (app local) / 1 bloqueado por dado |
+| Verificação dos editores v2 | homologação | **bloqueado**: senha da conta demo indisponível neste container | bloqueado |
+| Validação funcional ETAPA 3 (Studio, Auto Clips, legendas, exportação etc.) na homologação | — | **bloqueado** pelo mesmo motivo | bloqueado |
+| Microfone real | — | sem dispositivo | não executado |
+
+**Organização Landing V5 × home anterior (sem perder cobertura):** os 4 testes da home anterior (`public.spec`: proposta/CTAs e
+tema; `i18n.spec`: português padrão e troca de idioma) agora pulam **só** no build com `ZELLON_LANDING_V5=1` e rodam no build
+sem a flag. O único caso sem equivalente na V5 ("português padrão sem detecção pelo navegador") foi **adicionado** ao
+`landing-v5.spec`. Total de testes idêntico nas duas configurações (142).
+
+**Reconciliação 63 × 61 (verificação dos editores):**
+- A cópia versionada (61, commit `2be6414`) tinha 1 item **desatualizado**: "clips: exatamente um vídeo selecionado na prévia"
+  exige pré-seleção, removida de propósito na 5.4 P3. → substituído por "clips: nenhum vídeo pré-selecionado ao abrir"; a
+  exigência de `data-media-id` foi mantida no item "só o vídeo escolhido aparece selecionado" (cobertura preservada).
+- A versão de 63 usada na homologação em 19/12 (`ux/eds/check.cjs`) **se perdeu** com aquele container. Do histórico só é
+  recuperável que o item "prévia ampla" tinha a variante "ou largura ≥ 700 se 16:9"; **os outros 2 itens extras não são
+  identificáveis** — não foram reconstituídos por suposição.
+- **v2 versionada (63)** = 61 (1 atualizado) + 2 novos para mudanças posteriores: "início: métricas e Desempenho antes dos
+  alertas e dos próximos 7 dias" e "studio: Zonas seguras na linha dos controles da prévia". Credencial agora vem de
+  `SENHA_FILE`/`DEMO_EMAIL` (nada no código); seleção de vídeo ignora itens ainda "Analisando…" (desabilitados).
+
+## Rodada 21/12/2026 (container novo, ambiente local descartável)
+
+| Suíte | Comando | Resultado | Observação |
+|---|---|---|---|
+| Typecheck (web) | `pnpm exec tsc --noEmit` (apps/web) | OK | |
+| Lint (5 pacotes) | `pnpm lint` | OK | connectors, domain, worker, supabase/tests, web |
+| Build | `next build` com e sem `ZELLON_LANDING_V5=1` | OK / OK | Supabase fictício (`127.0.0.1:9`) |
+| Domínio | `vitest run` (packages/domain) | **405/405** | |
+| Banco: RLS, isolamento entre clientes, regras | `pnpm test:db` | **342/342** | Postgres efêmero; migrations 1→51 em ordem |
+| Banco na ordem da homologação (46 por último) | `test-db.sh` com a 46 depois da 51 | **342/342** | Ver `HISTORICO_MIGRATIONS.md` |
+| Rotas (provedores simulados) | idem | **43/43** | |
+| Worker (integração) | idem | **163 ok, 5 pulados** | |
+| E2E app, build **sem** a flag V5 | `playwright test` | **112 ok, 28 pulados** | Pulados = testes da Landing V5 (exigem a flag) |
+| E2E app, build **com** a flag V5 | `ZELLON_LANDING_V5=1 playwright test` | **128 ok, 4 pulados, 8 falhas esperadas** | As 8 são `public.spec`/`i18n.spec` da home antiga (fallback), substituída pela V5 quando a flag está ligada. Landing V5 sem falhas |
+| Editores (render real no Chromium) | `playwright test -c playwright.editorial.config.ts` | **86 ok, 6 pulados** | Inclui RC3 (velocidade, quadro-chave, transições, 3 trilhas, MP4 real) e microfone **simulado** |
+| Botão "cabe em 50 MB" (novo) | `studio-workspace.spec.ts` | **ok** | Bloqueia, sugere 1080 média, aplica com um clique, estimativa ≤ 50 MB |
+| Exportações longas + memória | `STUDIO_LONG=1 … studio-long` | **6/6** | Tabela abaixo |
+| Verificação dos editores (script de navegação) | `docs/evidencias/editores-ux/verificacao-editores.cjs` contra o app local | **59/61** | 2 falhas não são regressão: Tela Dividida de exemplo sem vídeos escolhidos (ambiente) e check antigo que exige Auto Clips com vídeo pré-escolhido (comportamento removido de propósito na 5.4 P3) |
+| Upload com espaços, acentos e especiais | Biblioteca, app local | **ok** | `Vídeo de ação — teste.mp4`, `a&b #1 (çã) [x] 50% ü.mp4`: nome preservado, caminho seguro `…/original.mp4` |
+| Reuso de transcrição salva (Auto Clips) | app local, transcrição semeada no banco local | **ok** | "Pronto: transcrição salva, 2 trechos."; sem transcrição → mensagem clara |
+
+### Exportação longa (Chromium headless, desktop; mídia sintética com quadro branco + bipe a cada 10 s)
+| Caso | Tamanho | Cabe em 50 MB | Pico RSS Chromium | Heap JS | Sincronia A/V máx. | SSIM | Cortes |
+|---|---|---|---|---|---|---|---|
+| 30 s 1080 alta | 14,4 MB | sim | 1339 MB | 244 MB | 11 ms | 0,99 | exatos |
+| 1 min 1080 alta | 28,8 MB | sim | 1383 MB | 315 MB | 16 ms | 0,99 | exatos |
+| 3 min 1080 alta | 86,8 MB | **não** (bloqueado antes) | 1445 MB | 332 MB | 16 ms | 0,99 | exatos |
+| 3 min 1080 média | 55,6 MB | **não** | 1481 MB | 322 MB | 16 ms | 0,99 | exatos |
+| 3 min 720 média | 27,4 MB | sim | 1299 MB | 208 MB | 16 ms | 0,99 | exatos |
+| 1 min 720 alta | 14,0 MB | sim | 1256 MB | 163 MB | 16 ms | 0,99 | exatos |
+
+Memória: pico de 1,26–1,48 GB no Chromium desktop. Celulares modestos continuam sendo risco (não medido em aparelho real).
+
+## Achados desta rodada
+- **Falso alarme corrigido no diagnóstico:** o "upload com nome acentuado não entra na fila" visto na homologação em 19/12
+  era do Playwright (`setInputFiles` por caminho descarta nomes não-ASCII neste ambiente), não do app. Testes de upload
+  devem passar o arquivo como `{ name, mimeType, buffer }`.
+- A suíte editorial lê o CSS de `.next/static`: **rodar `next build` antes**, senão ~20 testes de layout falham por falta
+  de CSS (não é regressão).
+- O login local tem limite de tentativas; scripts que fazem muitos logins seguidos recebem "Muitas tentativas" (correto).
+
+## Não executado (e por quê)
+| Item | Motivo | Como validar |
+|---|---|---|
+| Verificação dos editores **na homologação** (63 itens) | Senha da conta demo ficou no container anterior; redefinir não está autorizado | Senha num arquivo do scratchpad, ou validação manual |
+| Microfone **real** | Sem dispositivo no container | Procedimento manual abaixo |
+| Publicação real (Meta/TikTok/YouTube via Zernio) | Contas e permissões de terceiros | Depende de aprovação dos provedores |
+| Stripe ao vivo | Proibido (só modo teste) | — |
+| Dropbox real | Falta arquivo autorizado | — |
+| Memória em celular real | Sem aparelho | Manual |
+
+## Gravação de áudio — procedimento manual (microfone real)
+1. Chrome ou Edge atualizado, com microfone físico; abrir um projeto no Studio → aba **Áudio** → **Gravar microfone**.
+2. Na 1ª vez, o navegador pede permissão: **Permitir**. Falar 5–10 s com uma contagem ("um, dois, três…").
+3. **Parar gravação** → deve aparecer o player "Ouvir narração gravada"; ouvir e conferir que a voz está nítida e completa.
+4. **Descartar** → o botão "Gravar microfone" volta. Gravar de novo e manter a narração.
+5. Negar a permissão (cadeado da barra de endereço → Microfone → Bloquear) e tentar gravar: deve aparecer mensagem de
+   permissão negada, sem travar o editor (comportamento esperado, **ainda não verificado**: os testes automáticos só
+   cobrem a permissão concedida).
+6. Exportar 15–30 s com a narração: no MP4, a voz deve sair em sincronia com a contagem e com o volume ajustado.
+7. Registrar navegador, sistema, microfone e resultado neste arquivo.
+
+
+## Rodada 24/12/2026 — Asaas (local + Sandbox real)
+| Suíte | Resultado |
+|---|---|
+| Banco (vitest, PG real; inclui `billing-asaas` 9 novos) | 373/373 |
+| Rotas | 43/43 |
+| Worker | 167 + 9 ignorados |
+| Typecheck + lint (web) | limpos |
+| E2E local × Asaas Sandbox (`asaas-sandbox-e2e.cjs`) | 23/23 |
+| Reversão mig 55 (ida e volta, `pg_dump -s`) | esquema idêntico |
+Não validado ainda: entrega real do webhook pelo Asaas (precisa da homologação publicada); cartão digitado na página do
+Asaas (manual); atraso real no Sandbox (coberto com relógio controlado).
+
+
+## Rodada 26/12/2026 — homologação publicada (`dpl_2Ek9…`)
+| Verificação | Resultado |
+|---|---|
+| beta-fluxos (biblioteca/reprodução com mig 54, Auto Clips, Tela Dividida, Studio Pro, plano) | 10/10 |
+| fluxos-completos (upload, busca, Studio Pro: dividir/2×/quadro-chave/transição/3ª trilha, exportação MP4 + verificação, Auto Clips, calendário) | aprovados (em 3 rodadas; 2 falhas eram do roteiro, corrigidas — ver abaixo) |
+| Landing V5 na rota `/` | servida, sem erro JS |
+| Webhook Asaas: sem token / token errado / token correto | 401 / 401 / 503 (sem chaves no Vercel) |
+| Banco/rotas/worker (local, commit 934862a) + CI | 373/373 · 43/43 · 167+9 · verde |
+Falhas do roteiro (não do app): (1) duplicava o projeto mais recente, que estava vazio desde 22/12 → rodado sobre a cópia
+QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista pagina em 12) → passou a usar a busca.
+
+## Rodada 26/12/2026 (2) — homologação `dpl_DficjuLCBnrkTCoEyrjzN2CauXTk` (R2 preparado, não ligado)
+| Verificação | Resultado |
+|---|---|
+| Banco · rotas · worker (local) | 373/373 · 46/46 (+3 do driver de armazenamento) · 167 + 10 pulados |
+| Pacote `@reelsflow/s3` contra servidor S3 real local | 5/5 |
+| Typecheck/lint de todos os pacotes | limpos |
+| beta-fluxos (homologação) | 10/10 (roteiro corrigido: Auto Clips usa a busca da lista paginada) |
+| fluxos-completos (homologação: Studio Pro, exportação MP4, Auto Clips, calendário) | 11/11 |
+| Landing V5 | 200, 10 seções, sem erro JS |
+| Webhook Asaas sem token / token errado | 401 / 401 |
+| Asaas com webhook real (Pix, boleto, cartão, renovação, inadimplência, cancelamento, estorno, conciliação) | **não executado**: `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` ausentes no Vercel |
+
+
+## Rodada 26/12/2026 (3) — R2 + Pro V3 (`dpl_Fev45Haa7qvszkVsxDDLttPGA6Pn`)
+| Verificação | Resultado |
+|---|---|
+| Banco (inclui mig 56 e Pro V3) · rotas · worker | 384/384 · 56/56 · 177 + 5 pulados |
+| S3 real local: tamanho assinado, multipart, retomada, migração/reversão | aprovados (ver ARMAZENAMENTO_EGRESS) |
+| Carga S3 local | 5.000 assinaturas 164 ms · 12×12 MiB multipart 71,6 MiB/s · Biblioteca em migração p95 364 ms |
+| Typecheck · lint · build · testes de pacotes | limpos · 413 + 79 |
+| Homologação: beta-fluxos · fluxos completos · Landing V5 | 10/10 · 11/11 · 200, sem erro JS |
+| Homologação: rota S3 desligada | 404 (driver Supabase) |
+| Pro V3 30 GB no workspace de teste | limite efetivo 30 GB; versões pro 1 ativa / 2 e 3 rascunho |
+| Asaas com webhook real | **não executado** — chaves ausentes no Vercel |
+
+
+## Rodada 26/12/2026 (4) — mig 56 na homologação + worker v9
+| Verificação | Resultado |
+|---|---|
+| Integridade pós-56 (homologação) | 0 tabelas alteradas · 83/83 políticas iguais · RLS em todas as tabelas públicas |
+| Rollback da 56 ensaiado na homologação (transação abortada) | objetos removidos; complete/cancel/teto global idênticos ao backup |
+| Banco na homologação (transação desfeita): 19 checagens | isolamento entre workspaces, `..`, recibo só pelo servidor, estado só pelo servidor, coluna sem update pelo cliente, conclusão sem objeto (P0002), com recibo (uploaded), tamanho errado (failed + limpeza), cancelamento (limpeza), outro usuário negado, `s3` recusado com cópia falha, transições inválidas recusadas |
+| Worker `worker-tick` v9 (homologação) | tick a cada minuto sem erro; envio real → `probe` concluído → mídia pronta com miniatura |
+| Pacote do worker no Deno (local) | carrega e roda com e sem S3; remove objeto no S3 local por requisição assinada |
+| Corrida na migração (novo teste) | escrita atrasada pega na 2ª passada; envio pendente adia o estado final |
+| Local: banco · rotas · worker | 384 · 56 · 178 + 5 pulados; typecheck e lint limpos |
+| Homologação: beta-fluxos · fluxos completos · Landing V5 | 10/10 · 11/11 · 200 sem erro JS |
+
+
+## Rodada 26/12/2026 (5) — mig 57 (local)
+| Verificação | Resultado |
+|---|---|
+| Limite global (banco): 600/min por usuário, espera informada, outro usuário livre, anônimo negado, só hashes | aprovado |
+| Contagem simultânea (20 em paralelo = 20) | aprovado |
+| Função nova em `public` sem execução para anon/authenticated | aprovado (banco de teste e Supabase local) |
+| Rota: 429 com `Retry-After`, banco indisponível → 503, sem a mig 57 → contador local | aprovado |
+| Mig 57 ida e volta no Supabase local | esquema idêntico |
+| Regressão local: banco · rotas · worker; typecheck; lint | 387 · 56 · 178 + 5 pulados; limpos |
+
+
+## Rodada 26/12/2026 (6) — mig 57 na homologação (`dpl_BZX6Lg82FXVhX2ucWCUpmoor4Q44`)
+| Verificação | Resultado |
+|---|---|
+| Limite (homologação, transação desfeita): 601ª chamada no minuto recusada com espera; outro usuário livre; tabela ilegível pelo cliente; anônimo negado; sem id em claro | aprovado |
+| Concorrência (homologação): 8 conexões × 25 chamadas | 200 contadas nas duas janelas (exato); linhas de teste removidas |
+| Custo por verificação | 0,22 ms |
+| Permissões: funções existentes · função nova em `public` | 0 alteradas · fechada para anon/authenticated |
+| Rota de envio na homologação | 404 (driver Supabase, R2 desligado) · 403 de outra origem; 429/503 cobertos nos testes de rota |
+| beta-fluxos · Landing V5 | 10/10 · 200 sem erro JS |
+| fluxos completos | 9/10 — **exportação recusada pelo teto de armazenamento beta do workspace `estudio-aurora` (199,4 de 200 MB)**, acumulado pelas regressões; proteção funcionando, não relacionado à 57 |
+
+
+## Rodada 26/12/2026 (7) — RC Brasil (`dpl_CXAcjCLspsWyrkeQtk2kDKsWhg1w`, 54 migrations)
+| Verificação | Resultado |
+|---|---|
+| Banco local completo · rotas · worker | 389/389 · 56/56 · 178/178 (+5 pulados: S3/R2 real) |
+| Mig 58 na homologação: 121ª chamada no minuto recusada; janela de 1 h (teste local); permissões preservadas | aprovado |
+| URL assinada de envio: PUT 300 s, partes 900 s | testes de rota |
+| Exportação MP4 (workspace exclusivo `zellon-regressao-b95fd1`) | 720×1280, 3 s, 9 s de render; verificação automática aprovada |
+| fluxos completos · beta-fluxos · Landing V5 | 11/11 · 10/10 · 200 sem erro JS |
+| Comercial (`comercial.cjs`): login, seletor de workspaces, plano/limites, conta (senha, exclusão), suporte no menu, termos, privacidade, área logada protegida, página de recuperação | 12/12 |
+| Cadastro na homologação | **bug corrigido**: falha de SMTP mostrava erro genérico; agora "envio de e-mails indisponível". Nenhum usuário criado. Entrega de e-mail **bloqueada** (sem SMTP próprio) |
+| Asaas com webhook real | **não executado** — `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` ausentes no Vercel (local × Sandbox real: 23/23 em 24/12) |
+| Limpeza `estudio-aurora` | 12 exportações de regressão na lixeira (restauráveis 30 dias; backup `backup_limpeza_testes`); 2 ainda usadas por projetos mantidas; 199,4 → 180,9 MB |
+| Cotas individuais (homologação, transação desfeita, `enforce_plan_quotas` ligado só no teste) | Pro V3: 301º crédito de IA e 301º minuto recusados; Starter sem chave segue só com os tetos globais |
+| CI do commit 4114ef5 | verde |

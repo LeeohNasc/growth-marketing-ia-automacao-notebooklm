@@ -130,7 +130,8 @@ import { probeStudioSource, renderStudioVideo, supportedStudioResolutions } from
 import { createClient } from "@/lib/supabase/client";
 import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { cn } from "@/lib/utils";
-import { getPlaybackUrlAction } from "../../../library/actions";
+import { getPlaybackAction } from "../../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { WatermarkPanel, type LibraryImage } from "./watermark-panel";
 import { OverlayPanel } from "./overlay-panel";
 import { drawWatermark, loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
@@ -178,6 +179,9 @@ const TL_MAX = 360;
 const TL_DEFAULT = 230;
 /** A linha do tempo nunca toma mais que esta fração da altura do editor: a prévia continua sendo a área principal. */
 const TL_MAX_FRACTION = 0.42;
+/** Sem preferência salva, a linha do tempo começa com esta fração da altura do editor (até TL_DEFAULT): em telas
+ *  baixas (ex.: 1440×900) a prévia 9:16 continua com pelo menos metade da altura da janela. */
+const TL_DEFAULT_FRACTION = 0.25;
 const store = (k: string, v: string) => {
   try {
     localStorage.setItem(k, v);
@@ -321,7 +325,7 @@ export function StudioEditor(props: Props) {
     } catch { setMarkers([]); }
   }, [markerKey]);
   const tlRef = useRef<HTMLElement>(null);
-  const [tlH, setTlH] = useState(TL_DEFAULT);
+  const [tlH, setTlH] = useState<number | null>(null);
   // Layout do workspace: painéis recolhíveis (lembrados neste navegador) e modo foco.
   const [libOpen, setLibOpen] = useState(true);
   const [propsOpen, setPropsOpen] = useState(true);
@@ -434,8 +438,8 @@ export function StudioEditor(props: Props) {
     setWmState({ id: wmId, status: "loading", img: null, error: null });
     void (async () => {
       try {
-        const url = await getPlaybackUrlAction(props.slug, wmId);
-        if (!url) throw new Error("Imagem não encontrada na Biblioteca.");
+        const { url, reason } = await getPlaybackAction(props.slug, wmId);
+        if (!url) throw new Error(playbackErrorMessage(reason, "image"));
         const res = await fetch(url);
         if (!res.ok) throw new Error("Não foi possível baixar a imagem.");
         const img = await loadWatermarkImage(await res.blob());
@@ -597,8 +601,8 @@ export function StudioEditor(props: Props) {
         return rest;
       });
       try {
-        const url = await getPlaybackUrlAction(props.slug, mediaId);
-        if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+        const { url, reason } = await getPlaybackAction(props.slug, mediaId);
+        if (!url) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
         const res = await fetch(url);
         if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
         const blob = await res.blob();
@@ -1134,8 +1138,8 @@ export function StudioEditor(props: Props) {
         getBlob: async () => {
           const src = sources[mediaId];
           if (src) return src.blob;
-          const url = await getPlaybackUrlAction(props.slug, mediaId);
-          if (!url) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+          const { url, reason } = await getPlaybackAction(props.slug, mediaId);
+          if (!url) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
           return (await fetch(url)).blob();
         },
         onStep: (st, p) =>
@@ -1376,7 +1380,8 @@ export function StudioEditor(props: Props) {
   }, []);
   // Teto da linha do tempo relativo à altura real do editor (a preferência salva continua a mesma).
   const tlCap = rootH ? Math.max(TL_MIN, Math.min(TL_MAX, Math.floor(rootH * TL_MAX_FRACTION))) : TL_MAX;
-  const tlEff = Math.min(tlH, tlCap);
+  const tlDefault = rootH ? Math.max(TL_MIN, Math.min(TL_DEFAULT, Math.floor(rootH * TL_DEFAULT_FRACTION))) : TL_DEFAULT;
+  const tlEff = Math.min(tlH ?? tlDefault, tlCap);
   const setTimelineHeight = (h: number) => {
     const v = Math.round(Math.max(TL_MIN, Math.min(tlCap, h)));
     setTlH(v);
@@ -1938,12 +1943,6 @@ export function StudioEditor(props: Props) {
               </div>
             ) : null}
           </div>
-          {(cfg.format ?? "9:16") === "9:16" ? (
-            <label className="flex items-center gap-2 self-start text-[11px] text-muted-foreground">
-              <input type="checkbox" checked={safeZones} onChange={(e) => setSafeZones(e.target.checked)} data-testid="studio-safe-zones-toggle" className="accent-[var(--color-primary)]" />
-              Zonas seguras de redes sociais (só na prévia)
-            </label>
-          ) : null}
           {Object.entries(sources).map(([id, s]) => (
             <video
               key={id}
@@ -1977,7 +1976,15 @@ export function StudioEditor(props: Props) {
           {music && sources[music.mediaId] && <video ref={musicEl} src={sources[music.mediaId]!.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" aria-hidden tabIndex={-1} />}
           {/* Controles: em 3 colunas quando a prévia é larga; empilhados quando a coluna central é estreita. */}
           <div className="flex w-full flex-wrap items-center justify-center gap-1.5 @md:grid @md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-            <span className="hidden @md:block" aria-hidden />
+            {/* Zonas seguras na coluna esquerda dos controles (antes uma linha própria acima deles): a prévia ganha altura. */}
+            {(cfg.format ?? "9:16") === "9:16" ? (
+              <label className="order-last flex w-full items-center justify-center gap-2 text-[11px] text-muted-foreground @md:order-none @md:w-auto @md:justify-self-start">
+                <input type="checkbox" checked={safeZones} onChange={(e) => setSafeZones(e.target.checked)} data-testid="studio-safe-zones-toggle" className="accent-[var(--color-primary)]" />
+                Zonas seguras de redes sociais (só na prévia)
+              </label>
+            ) : (
+              <span className="hidden @md:block" aria-hidden />
+            )}
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {focus && (
                 <>
@@ -2394,7 +2401,7 @@ export function StudioEditor(props: Props) {
           value={tlEff}
           min={TL_MIN}
           max={tlCap}
-          initial={TL_DEFAULT}
+          initial={tlDefault}
           onChange={setTimelineHeight}
           className="absolute -top-1.5 left-0 hidden w-full lg:block"
         />

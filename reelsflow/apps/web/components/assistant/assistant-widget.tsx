@@ -180,7 +180,8 @@ export function AssistantWidget({ slug, workspaceId, userId, canEdit }: Props) {
         }
         return false;
       };
-      const controls = [...document.querySelectorAll("button, a[href], input, select, textarea, [role=button]")].filter(
+      // Alças de redimensionar ([role=separator]) também são controles: o botão não pode pousar sobre elas.
+      const controls = [...document.querySelectorAll("button, a[href], input, select, textarea, [role=button], [role=separator]")].filter(
         (c) => !btn.contains(c) && !c.closest("[data-testid=assistant-panel]"),
       );
       const height = base.bottom - base.top;

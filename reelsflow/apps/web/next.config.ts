@@ -44,7 +44,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@reelsflow/domain"],
+  transpilePackages: ["@reelsflow/domain", "@reelsflow/s3"],
   poweredByHeader: false,
   // O indicador do modo de desenvolvimento cobre o rodapé da barra lateral nas capturas de revisão.
   devIndicators: false,

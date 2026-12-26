@@ -88,3 +88,120 @@ Rollback da 39: reaplicar o corpo de `ai_begin` da migration 38 (mesma assinatur
 Rollback da 40: `docs/rollback/20261217000040_down.sql` (recria `ai_begin` da 39 e `ai_finish` da 38).
 Rollback da 41: `docs/rollback/20261218000041_down.sql` (remove guarda, RPC e registro; perde só os hashes do registro).
 Rollback da 42: `docs/rollback/20261219000042_down.sql` (volta às regras da 41; remove a RPC de períodos pagos e a coluna `scheduled_cancellations`). Testado localmente: aplicar → desfazer → reaplicar.
+
+## Atualização 22/12/2026 (noite) — migration 52 aplicada na homologação — fonte atual
+- **52 `markets_beta`** aplicada **uma vez** na homologação (`apply_migration`, autorizada em 22/12). Registros: 47 → **48**.
+  Produção intocada (13).
+- Backup prévio no schema `backup_m52` da homologação (sem acesso público): subscriptions (12), billing_prices (0),
+  billing_plan_versions (6), definições das 5 funções alteradas e o índice substituído.
+- Reversão executável e testável: [`docs/rollback/m52_homologacao.sql`](rollback/m52_homologacao.sql) (uma transação;
+  restaura funções/índice do backup, remove objetos da beta e o registro `markets_beta`). Só com autorização.
+- Conferência pós-aplicação: contagens de usuários (15), workspaces (12), mídias (112), assinaturas (12), studio (62),
+  split (19), campanhas (58) **idênticas**; 0 tabelas sem RLS; cotas continuam desligadas; advisor: só o INFO esperado
+  (`beta_invites` com RLS e sem política).
+- **53 `egress_controls`**: só no repositório e no Supabase local. **Não aplicar na homologação sem nova autorização.**
+
+## Atualização 21/12/2026 (consistência homologação × repositório)
+Leitura somente (`list_migrations` e `supabase_migrations.schema_migrations`); nada foi aplicado nem alterado no remoto.
+
+**Contagens**
+| Onde | Registros | Conteúdo |
+|---|---|---|
+| Repositório | 46 arquivos | numeração 1–51 **sem** 12, 13, 14, 16 e 18 (nunca existiram nesta linha) |
+| Homologação (`oejdfucnvrsusdbjkfmm`) | 46 registros | 1–11, 15, 17, 19–45, 47–51 (= 45) **+** `media_imports_report_bytes_fix`; **falta a 46** |
+| Produção (`mxeazufhstmdvpvhfjhw`) | 13 registros | 1–11, 15, 17 (relido em 21/12). Pendentes: 19–51 = **32** |
+
+As duas contagens "46" são coincidência: repositório e homologação não têm o mesmo conjunto. Os registros remotos usam a
+data/hora da aplicação como versão (ex.: `20261216230403`), não o número do arquivo (`20261225000048`): por isso
+`supabase db push` tentaria reaplicar tudo. **Continua proibido usar `db push`** neste projeto.
+
+**`media_imports_report_bytes_fix` (homologação, versão `20261216230403`)**
+- Uma única instrução: `create or replace function public.report_media_import(...)`.
+- Corpo da função **idêntico** ao que está hoje em `20261225000048_media_imports.sql` (md5 do corpo sem espaços
+  `1f085b29…` nos três: registro da correção, função viva em `pg_proc` e arquivo do repositório; 1 única sobrecarga).
+- Conclusão: a correção foi aplicada na homologação depois da 48 e **incorporada ao próprio arquivo 48** no repositório.
+  Banco limpo a partir do repositório chega ao mesmo estado. **Não há divergência efetiva; nenhuma migration corretiva é
+  necessária.** Não registrar a correção como arquivo novo (duplicaria a função sem efeito).
+
+**Conferência das demais (34–51, as que guardam o SQL no histórico remoto)**: md5 do SQL sem comentários e sem espaços,
+remoto × arquivo: 34–45 e 47–51 **idênticos** (a 48 após remover a função corrigida dos dois lados). As 1–33 não têm SQL
+guardado no histórico remoto; foram reconciliadas pelo conteúdo nas atualizações anteriores.
+
+**Migration 46 (`plan_ai_quotas`) — pendente na homologação, segura para aplicação fora de ordem**
+- Nenhum objeto dela existe na homologação (coluna `ai_settings.enforce_plan_quotas`, funções `app.plan_quotas_on`,
+  `app.ai_request_plan_quota`, `app.transcribe_job_plan_quota` e os 2 gatilhos: ausentes).
+- 47–51 não dependem de nenhum objeto da 46 (busca no repositório). A 46 depende só de 5, 21 e 43 (`app.limit_error`,
+  `quota_reserve/commit/release`, `transcribe_jobs.billed_seconds`), todas já aplicadas.
+- Efeito ao aplicar: **nenhuma mudança de comportamento** (`enforce_plan_quotas = false` por padrão; não altera planos nem preços).
+- Não é idempotente (`add column` e `create trigger` sem `if not exists`); reaplicar falha **inteira** dentro da transação,
+  sem estado parcial (testado). Aplicar uma única vez, pela ferramenta de migration (nova versão com timestamp), nunca por `db push`.
+- Rollback: `docs/rollback/20261223000046_down.sql` (testado: desfaz → reaplica sobre 47–51).
+
+**Validação local (21/12, banco descartável, `scripts/test-db.sh`)**
+| Cenário | Banco (RLS e regras) | Rotas (provedores simulados) | Worker |
+|---|---|---|---|
+| Ordem do repositório (1…51) | 342/342 | 43/43 | 163 ok, 5 pulados |
+| Ordem da homologação (… 51 e **46 por último**) | 342/342 | 43/43 | 163 ok, 5 pulados |
+| Stack Supabase local: down da 46 → reaplicar após 51 → reaplicar de novo | ok | — | 2ª aplicação recusada sem efeito parcial |
+
+**22/12/2026 — 46 APLICADA na homologação** (autorizada; versão remota `20261222031834`, uma única vez).
+- Pré-condições conferidas: projeto `oejdfucnvrsusdbjkfmm` é o usado pela Vercel `criaflow-demo` (produção usa
+  `mxeazufhstmdvpvhfjhw`); 46 ausente; dependências presentes; nenhum objeto prévio.
+- Backup: a 46 é aditiva e não altera dados; cópia da única linha afetada (`ai_settings`, id 1) e contagens guardadas fora
+  do repositório. Dump completo não disponível (sem senha do banco). Rollback: `docs/rollback/20261223000046_down.sql`.
+- Depois: 47 registros; SQL aplicado idêntico ao arquivo (md5 sem comentários/espaços `8753f131…` nos dois);
+  `enforce_plan_quotas = false`, `app.plan_quotas_on() = false` (cotas comerciais desligadas); 2 gatilhos ativos; funções
+  sem EXECUTE para `authenticated`; dados preservados (15 usuários, 12 workspaces, 102 mídias, 78 pedidos de IA,
+  5 transcrições — iguais a antes); 70 políticas RLS e 0 tabelas públicas sem RLS (iguais a antes); advisor de segurança
+  sem achado novo.
+
+Homologação agora: **47** = 1–11, 15, 17, 19–51 + `media_imports_report_bytes_fix`. Produção: 13 (inalterada).
+
+**23/12/2026 — 53 (`egress_controls`) APLICADA na homologação** (autorizada; uma única vez; 48 → 49 registros). Antes:
+esquema `backup_m53` (funções, grants, versões de plano, `infra_settings`, restrição do livro-razão), sem acesso para
+`public/anon/authenticated`. Reversão: `docs/rollback/m53_homologacao.sql` (testada em PG efêmero: 52 → 53 → reversão →
+reaplicação, definições idênticas). Deploy: `dpl_H8VedGTyGzyzfc45ramqL6pK8wg5`, depois `dpl_Fbc7Lwz8q4fGMvfYxFYmqLCqEP6Z`.
+
+**54 (`egress_grants`) — pronta, só local.** Aplicar **depois** do app `dpl_Fbc7…` (já publicado). Reversão:
+`docs/rollback/m54_homologacao.sql` (testada). Aguarda autorização.
+
+
+**55 (`billing_asaas`) — pronta, só local (24/12/2026).** Asaas como provedor do mercado `br`; Stripe desligada para novas
+contratações brasileiras; histórico `billing_payments`; sem semear preços. Aplicar **depois da 54** e com o app novo.
+Reversão: `docs/rollback/m55_homologacao.sql` (testada: 54 → 55 → reversão, esquema idêntico). Preços Sandbox à parte:
+`scripts/billing/asaas_sandbox_prices.sql`. Aguarda autorização.
+
+
+**26/12/2026 — 54 (`egress_grants`) e 55 (`billing_asaas`) APLICADAS na homologação** (autorizadas; nesta ordem; 49 → 51).
+Antes: esquema `backup_m5455` (cópias de billing_prices/markets/subscriptions/checkout_sessions/plan_versions, definições
+de 197 funções e 81 políticas, contagem de 67 tabelas), sem acesso para public/anon/authenticated. Reversão encadeada
+55 → 54 → reaplicação testada no banco local (`pg_dump -s` idêntico, 13.791 linhas). Depois: preços Sandbox do Asaas
+(`scripts/billing/asaas_sandbox_prices.sql`). Produção: inalterada.
+
+
+**26/12/2026 — 56 (`storage_r2`) escrita e testada SÓ no banco local** (ida e volta com `pg_dump -s` idêntico;
+reversão `docs/rollback/m56_homologacao.sql`). **Não aplicada** na homologação nem em produção (sem autorização).
+Homologação: roteiro de dados do Pro V3 30 GB aplicado (cria `app.pro_v3_test_backup`; sem migration).
+
+**26/12/2026 — 56 (`storage_r2`) APLICADA na homologação `criaflow-demo`** (autorização do usuário; 52 migrations).
+Backup específico no esquema `backup_m56` (workspaces, media_assets, infra_settings, 211 funções, 83 políticas, contagem
+de 70 tabelas, lista de migrations). Validação: 0 tabelas com contagem alterada, 0 linhas de workspaces/mídias
+alteradas, políticas idênticas (83, 0 diferenças), todas as tabelas públicas com RLS, funções novas fechadas para
+anon/authenticated (exceto `storage_put_target`, que devolve nulo para quem não é editor). Rollback ensaiado NA
+homologação dentro de transação abortada: remove tudo da 56 e as três funções voltam idênticas ao backup.
+Produção: intocada.
+
+**26/12/2026 — 57 (`rate_limit_privileges`) escrita e testada SÓ localmente**: limite global e persistente da rota
+de envio (`storage_rate_check`, por `auth.uid()`) e privilégios padrão de funções novas fechados. Ida e volta no
+Supabase local com `pg_dump -s` idêntico; reversão `docs/rollback/m57_homologacao.sql`. **Não aplicada** na
+homologação (aguarda autorização) nem em produção.
+
+**26/12/2026 — 57 (`rate_limit_privileges`) APLICADA na homologação `criaflow-demo`** (autorização do usuário; 53 migrations).
+Backup `backup_m57` (permissões de 218 funções, privilégios padrão, `auth_rate_limits`, contagem de 74 tabelas).
+Rollback ensaiado na homologação em transação abortada: privilégios padrão e permissões das 218 funções idênticos
+ao backup. Pós-aplicação: 0 tabelas alteradas, 0 permissões de funções existentes alteradas, 0 funções removidas,
+83 políticas. Produção: intocada.
+
+**26/12/2026 — 58 (`storage_rate_tighten`) APLICADA na homologação** (54 migrations). Limite da rota de envio 120/min e
+1.500/h por usuário (antes 600/6.000). Backup `backup_m58` (definição e permissões). Rollback (`docs/rollback/m58_homologacao.sql`)
+ensaiado local (ida e volta idênticas) e na homologação em transação abortada (definição e permissões iguais ao backup).
