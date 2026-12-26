@@ -1,3 +1,5 @@
+> **Desatualizado (26/12/2026):** a lista vigente está em `CHECKLIST_DEFINITIVO_BR.md`.
+
 # Checklist de produção: implantação de 14/12/2026
 
 **Só pode ser executada com a sua autorização expressa.** Nada desta lista foi executado em produção.

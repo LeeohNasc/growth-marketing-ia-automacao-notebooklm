@@ -13,10 +13,10 @@ function localRateLimited(userId: string): boolean {
   recent.push(now);
   hits.set(userId, recent);
   if (hits.size > 5000) hits.clear();
-  return recent.length > 600; // ~10/s: lotes de partes de vários envios em paralelo
+  return recent.length > 120; // igual ao limite por minuto do banco (mig 58)
 }
 /**
- * Limite global e persistente (mig 57): 600/min e 6.000/h por usuário, contados no banco com auth.uid() da sessão,
+ * Limite global e persistente (mig 57): 120/min e 1.500/h por usuário (mig 58; eram 600 e 6.000 na 57), contados no banco com auth.uid() da sessão,
  * valendo para todas as instâncias. Função ausente → reserva local. Outro erro do banco → recusa (503): sem o banco
  * a rota não autoriza envio de qualquer forma.
  */
@@ -36,6 +36,9 @@ type Res = { status: number; body: Record<string, unknown> };
 const err = (status: number, error: string): Res => ({ status, body: { error } });
 const partLength = (total: number, n: number) => Math.max(0, Math.min(PART_SIZE, total - (n - 1) * PART_SIZE));
 const partCount = (total: number) => Math.max(1, Math.ceil(total / PART_SIZE));
+// Validade das URLs assinadas de envio (arquivo ≤ 50 MB; a expiração vale para o início da requisição).
+const PUT_TTL_S = 300;
+const PART_TTL_S = 900;
 const str = (v: unknown, max = 600) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 
 /**
@@ -76,7 +79,7 @@ export async function handleStorageUpload(supabase: UserClient, userId: string |
     if (!mime || !SINGLE_PUT_TYPES.includes(mime)) return err(415, "bad_type");
     if (t.kind === "thumbnail" && (mime !== "image/jpeg" || size > 2 * 1024 * 1024)) return err(415, "bad_type");
     if (t.kind === "original" && (size !== t.size_bytes || (t.mime && mime !== t.mime))) return err(409, "size_mismatch");
-    return { status: 200, body: { mode: "s3", url: objects.presignPut(path, size, mime), headers: { "content-type": mime } } };
+    return { status: 200, body: { mode: "s3", url: objects.presignPut(path, size, mime, PUT_TTL_S), headers: { "content-type": mime } } };
   }
   if (action === "confirm") {
     if (t.kind !== "original") return { status: 200, body: { mode: "s3", ok: true } };
@@ -101,7 +104,7 @@ export async function handleStorageUpload(supabase: UserClient, userId: string |
     for (const raw of nums) {
       const n = Number(raw);
       if (!Number.isInteger(n) || n < 1 || n > max) return err(400, "invalid_part");
-      urls[n] = objects.presignPart(path, uploadId, n, 3600, partLength(total, n));
+      urls[n] = objects.presignPart(path, uploadId, n, PART_TTL_S, partLength(total, n));
     }
     return { status: 200, body: { mode: "s3", urls } };
   }

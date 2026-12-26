@@ -43,4 +43,10 @@ describe("ações de autenticação passam pelo limitador antes do Auth", () => 
     const calls = [...src.matchAll(/supabase\.auth\.(signInWithPassword|signUp|resetPasswordForEmail|resend|signInWithOtp)\(/g)].map((m) => m[1]);
     expect(calls.sort()).toEqual(["resend", "resetPasswordForEmail", "signInWithPassword", "signUp"]);
   });
+
+  it("cadastro: falha de envio do e-mail (SMTP) mostra 'e-mail indisponível', não o erro genérico", () => {
+    const body = bodies(src).signUpAction!;
+    expect(body).toMatch(/\/error sending \.\*email\/i\.test\(error\.message\)\) return \{ message: t\.auth\.emailUnavailable/);
+    expect(body.indexOf("inviteOnly")).toBeLessThan(body.indexOf("emailUnavailable"));
+  });
 });

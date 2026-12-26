@@ -115,6 +115,7 @@ describe("envio (rota /api/storage/upload)", () => {
     const ok = await put({ path: thumb, size: 100, mime: "image/jpeg" });
     expect(ok.status).toBe(200);
     expect(new URL(String(ok.body.url)).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+    expect(new URL(String(ok.body.url)).searchParams.get("X-Amz-Expires")).toBe("300");
   });
 
   it("limite global: o banco decide (429 com espera); banco fora do ar recusa; sem a mig 57 usa a reserva local", async () => {
@@ -124,8 +125,9 @@ describe("envio (rota /api/storage/upload)", () => {
     expect((await put(fake({ rate: () => ({ error: { code: "57014" } }) }))).status).toBe(503);
     const legacy = fake({ rate: () => ({ error: { code: "PGRST202" } }) });
     let last = 0;
-    for (let i = 0; i < 605; i++) last = (await put(legacy)).status;
-    expect(last).toBe(429);
+    for (let i = 0; i < 120; i++) last = (await put(legacy)).status;
+    expect(last).not.toBe(429); // 120 dentro do limite (403: caminho sem workspace no falso)
+    expect((await put(legacy)).status).toBe(429);
   });
 
   it.skipIf(!REAL)("S3 real: PUT com tamanho diferente do assinado é recusado pelo provedor; o certo grava", async () => {
@@ -154,6 +156,7 @@ describe("envio (rota /api/storage/upload)", () => {
     const uploadId = String(c.body.uploadId);
     expect((await call({ action: "mp_sign", uploadId, parts: [4] })).status).toBe(400);
     const urls = (await call({ action: "mp_sign", uploadId, parts: [1, 2, 3] })).body.urls as Record<string, string>;
+    expect(new URL(urls[1]).searchParams.get("X-Amz-Expires")).toBe("900");
     // parte com tamanho errado: o provedor recusa (content-length assinado)
     expect((await fetch(urls[1]!, { method: "PUT", body: data.subarray(0, 100) })).ok).toBe(false);
     expect((await fetch(urls[1]!, { method: "PUT", body: data.subarray(0, PART_SIZE) })).ok).toBe(true);

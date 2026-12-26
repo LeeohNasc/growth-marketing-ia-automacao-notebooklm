@@ -35,7 +35,7 @@ Uso legítimo medido no código: cada arquivo usa ~4–5 chamadas (criar, assina
 concluir) ou 2 (PUT direto + confirmar). 600/min ≈ 120 arquivos/min por usuário — folgado demais.
 | Risco | Avaliação | Recomendação |
 |---|---|---|
-| Abuso de operações do R2 (classe A, cobradas) | 6.000/h por usuário permite ~4 milhões de chamadas/mês no pior caso; criar multipart exige mídia pré-registrada (cotas do plano), o que reduz o alcance | baixar para **120/min e 1.500/h** antes de ligar o R2 (nova migration) |
-| Reuso de URL assinada de PUT (válida 15 min) | cada URL pode ser reenviada várias vezes direto ao R2, fora do limite do app; tamanho limitado pelo `content-length` assinado | reduzir validade do PUT para 5 min; acompanhar operações no painel do R2 |
+| Abuso de operações do R2 (classe A, cobradas) | 6.000/h por usuário permite ~4 milhões de chamadas/mês no pior caso; criar multipart exige mídia pré-registrada (cotas do plano), o que reduz o alcance | **feito**: 120/min e 1.500/h (mig 58, homologação) |
+| Reuso de URL assinada de PUT (válida 15 min) | cada URL pode ser reenviada várias vezes direto ao R2, fora do limite do app; tamanho limitado pelo `content-length` assinado | **feito**: PUT 5 min, partes 15 min; acompanhar operações no painel do R2 |
 | Sobrecarga do banco (Supabase Free) | 1 upsert + limpeza por chamada, 0,22 ms; ~50 usuários ativos OK; centenas de usuários no limite máximo simultâneo pesariam no Free | o limite menor acima também resolve |
 | Tabela compartilhada com o limite de login | mesma limpeza incremental; buckets separados | ok |

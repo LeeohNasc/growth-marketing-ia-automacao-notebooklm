@@ -201,3 +201,7 @@ Backup `backup_m57` (permissões de 218 funções, privilégios padrão, `auth_r
 Rollback ensaiado na homologação em transação abortada: privilégios padrão e permissões das 218 funções idênticos
 ao backup. Pós-aplicação: 0 tabelas alteradas, 0 permissões de funções existentes alteradas, 0 funções removidas,
 83 políticas. Produção: intocada.
+
+**26/12/2026 — 58 (`storage_rate_tighten`) APLICADA na homologação** (54 migrations). Limite da rota de envio 120/min e
+1.500/h por usuário (antes 600/6.000). Backup `backup_m58` (definição e permissões). Rollback (`docs/rollback/m58_homologacao.sql`)
+ensaiado local (ida e volta idênticas) e na homologação em transação abortada (definição e permissões iguais ao backup).

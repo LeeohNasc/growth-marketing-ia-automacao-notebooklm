@@ -3,6 +3,11 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 (rodada 7) — Release Candidate Brasil
+- 54 migrations (58: limite de envio 120/min e 1.500/h); app `dpl_CXAcjCLspsWyrkeQtk2kDKsWhg1w`.
+- Regressões passam a usar `zellon-regressao-b95fd1`; `estudio-aurora` liberado (180,9/200 MB).
+- Pendências do proprietário e checklist de produção: `docs/release/CHECKLIST_DEFINITIVO_BR.md`.
+
 ## 26/12/2026 (rodada 6) — mig 57 aplicada na homologação
 - 53 migrations; limite global da rota de envio ativo; funções novas fechadas por padrão.
 - App `dpl_BZX6Lg82FXVhX2ucWCUpmoor4Q44` (rollback `dpl_Fev45Haa7qvszkVsxDDLttPGA6Pn`).

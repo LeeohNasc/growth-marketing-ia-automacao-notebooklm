@@ -61,7 +61,12 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
     },
   });
   // E-mail já cadastrado não gera erro (o Supabase responde igual) — evita enumeração.
-  if (error) return { message: !admin && /database error saving new user/i.test(error.message) ? t.auth.inviteOnly : authError(t, error.code), values };
+  if (error) {
+    if (!admin && /database error saving new user/i.test(error.message)) return { message: t.auth.inviteOnly, values };
+    // Falha do SMTP do Auth: o usuário não é criado; dizer que o e-mail está indisponível (não "tente novamente" genérico).
+    if (/error sending .*email/i.test(error.message)) return { message: t.auth.emailUnavailable, values };
+    return { message: authError(t, error.code), values };
+  }
 
   redirect(`/check-email?type=signup`);
 }

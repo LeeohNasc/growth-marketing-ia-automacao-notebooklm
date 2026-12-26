@@ -242,3 +242,17 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Rota de envio na homologação | 404 (driver Supabase, R2 desligado) · 403 de outra origem; 429/503 cobertos nos testes de rota |
 | beta-fluxos · Landing V5 | 10/10 · 200 sem erro JS |
 | fluxos completos | 9/10 — **exportação recusada pelo teto de armazenamento beta do workspace `estudio-aurora` (199,4 de 200 MB)**, acumulado pelas regressões; proteção funcionando, não relacionado à 57 |
+
+
+## Rodada 26/12/2026 (7) — RC Brasil (`dpl_CXAcjCLspsWyrkeQtk2kDKsWhg1w`, 54 migrations)
+| Verificação | Resultado |
+|---|---|
+| Banco local completo · rotas · worker | 389/389 · 56/56 · 178/178 (+5 pulados: S3/R2 real) |
+| Mig 58 na homologação: 121ª chamada no minuto recusada; janela de 1 h (teste local); permissões preservadas | aprovado |
+| URL assinada de envio: PUT 300 s, partes 900 s | testes de rota |
+| Exportação MP4 (workspace exclusivo `zellon-regressao-b95fd1`) | 720×1280, 3 s, 9 s de render; verificação automática aprovada |
+| fluxos completos · beta-fluxos · Landing V5 | 11/11 · 10/10 · 200 sem erro JS |
+| Comercial (`comercial.cjs`): login, seletor de workspaces, plano/limites, conta (senha, exclusão), suporte no menu, termos, privacidade, área logada protegida, página de recuperação | 12/12 |
+| Cadastro na homologação | **bug corrigido**: falha de SMTP mostrava erro genérico; agora "envio de e-mails indisponível". Nenhum usuário criado. Entrega de e-mail **bloqueada** (sem SMTP próprio) |
+| Asaas com webhook real | **não executado** — `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` ausentes no Vercel (local × Sandbox real: 23/23 em 24/12) |
+| Limpeza `estudio-aurora` | 12 exportações de regressão na lixeira (restauráveis 30 dias; backup `backup_limpeza_testes`); 2 ainda usadas por projetos mantidas; 199,4 → 180,9 MB |
