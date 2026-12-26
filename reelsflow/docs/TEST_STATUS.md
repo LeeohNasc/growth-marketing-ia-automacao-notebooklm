@@ -272,3 +272,10 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Teto mensal transcrição; sem chave do servidor | recusa antes da lógica interna; sem chave continua 42501 |
 | Script comercial sem portão `ai_budget_approved` | recusado; com portão (local) aplica 100 clientes; script da beta reverte tudo |
 | Regressão com convite e cotas ligados: fluxos completos · beta-fluxos · comercial · Landing V5 | 11/11 · 10/10 · 12/12 · 200 sem erro JS |
+
+## 26/12/2026 — correção: legenda em idioma errado (`dpl_GpaXe4GeS6XLKfuwdEBo2nGbwrsp`)
+Causa: áudio em coreano; com `language=pt` o Whisper devolveu coreano e o resultado foi gravado como cache "pt".
+Correção: transcrição cuja escrita não é latina (pt/en/es) é recusada (`language_mismatch`, 422) com mensagem explicando
+que a legenda automática transcreve a fala original e não traduz; não grava cache nem legenda; cache antigo errado não é
+servido. 1 cache errado removido da homologação (backup `backup_transcricoes`). Teste real na homologação: 422 "parece
+estar em coreano". Domínio 417/417 (+4), transcrição 19/19, rotas 56/56, beta-fluxos 10/10.

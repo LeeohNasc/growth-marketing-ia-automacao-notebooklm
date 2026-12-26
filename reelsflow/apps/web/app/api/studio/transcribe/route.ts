@@ -3,7 +3,7 @@ import { readObjectBytes } from "@/lib/storage/object-store";
 import { reserveEgress } from "@/lib/storage/egress";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { TRANSCRIBE_LANGUAGES, parseWhisperVerbose, type TranscribeLanguage } from "@reelsflow/domain";
+import { TRANSCRIBE_LANGUAGES, parseWhisperVerbose, transcriptLanguageMismatch, type TranscribeLanguage, type TranscriptSegment } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
 import { aiServerKey } from "@/lib/ai/server-key";
 import { createClient } from "@/lib/supabase/server";
@@ -69,6 +69,7 @@ const MESSAGES: Record<string, string> = {
   no_audio: "Este vídeo não tem áudio.",
   invalid_output: "A transcrição voltou incompleta.",
   plan_limit: "Seu plano atingiu o limite mensal de minutos de transcrição.",
+  language_mismatch: "A fala deste vídeo não está no idioma escolhido.",
   egress_limit: playbackErrorMessage("limit"),
   egress_capacity: playbackErrorMessage("capacity"),
   egress_rate: playbackErrorMessage("rate"),
@@ -77,9 +78,14 @@ const STATUS: Record<string, number> = {
   disabled: 503, not_configured: 503, invalid_input: 400, forbidden: 403, media_unavailable: 409, too_long: 413,
   rate_limited: 429, busy: 429, user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429,
   global_limit: 429, global_monthly_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
-  duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402,
+  duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402, language_mismatch: 422,
   egress_limit: 402, egress_capacity: 503, egress_rate: 429,
 };
+const LANG_NAME: Record<TranscribeLanguage, string> = { pt: "português", en: "inglês", es: "espanhol" };
+/** Explica que a transcrição é da fala original (não traduz) e o que fazer. */
+const languageMismatchMessage = (detected: string, asked: TranscribeLanguage) =>
+  `A fala deste vídeo parece estar em ${detected}, não em ${LANG_NAME[asked]}. As legendas automáticas transcrevem a fala ` +
+  `original (não traduzem). Para legendas em ${LANG_NAME[asked]}, use um vídeo falado em ${LANG_NAME[asked]} ou importe um arquivo SRT já traduzido.`;
 const fail = (code: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ ok: false, code, message: MESSAGES[code] ?? MESSAGES.invalid_input, ...extra }, {
     status: STATUS[code] ?? 400,
@@ -158,6 +164,9 @@ export async function POST(request: NextRequest) {
   if (b.cached) {
     const { data: t } = await supabase.from("studio_transcripts").select("id, segments, duration_ms").eq("id", b.transcript_id!).maybeSingle();
     if (!t) return fail("media_unavailable");
+    // cache gravado antes desta verificação pode estar no idioma errado: não vira legenda
+    const wrong = transcriptLanguageMismatch((t.segments ?? []) as TranscriptSegment[]);
+    if (wrong.mismatch) return fail("language_mismatch", { detected: wrong.detected, message: languageMismatchMessage(wrong.detected, language) });
     return NextResponse.json({ ok: true, cached: true, transcript_id: t.id, segments: t.segments, duration_ms: t.duration_ms }, { headers: { "cache-control": "no-store" } });
   }
 
@@ -218,6 +227,11 @@ export async function POST(request: NextRequest) {
   if (!parsed.ok) {
     await finish("error", { code: parsed.code });
     return fail(parsed.code);
+  }
+  const wrong = transcriptLanguageMismatch(parsed.segments);
+  if (wrong.mismatch) {
+    await finish("error", { code: "language_mismatch" }); // não grava cache nem legenda
+    return fail("language_mismatch", { detected: wrong.detected, message: languageMismatchMessage(wrong.detected, language) });
   }
   const { data: done, error: finErr } = await finish("ok", { segments: parsed.segments, durationMs: parsed.durationMs });
   const d = done as unknown as { ok: boolean; reason?: string; transcript_id?: string } | null;

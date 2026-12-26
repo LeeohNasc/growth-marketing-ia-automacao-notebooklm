@@ -48,3 +48,37 @@ export function parseWhisperVerbose(raw: unknown, mediaDurationS: number): Parse
   out.sort((a, b) => a.s - b.s);
   return { ok: true, segments: out, durationMs: Math.round(dur * 1000) };
 }
+
+/** Escritas que não são o alfabeto latino (pt/en/es usam o latino). Nome em pt-BR para a mensagem. */
+const FOREIGN_SCRIPTS: { name: string; re: RegExp }[] = [
+  { name: "coreano", re: /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/gu },
+  { name: "japonês", re: /[\u3040-\u30FF]/gu },
+  { name: "chinês", re: /[\u3400-\u4DBF\u4E00-\u9FFF]/gu },
+  { name: "russo (cirílico)", re: /[\u0400-\u04FF]/gu },
+  { name: "árabe", re: /[\u0600-\u06FF]/gu },
+  { name: "hebraico", re: /[\u0590-\u05FF]/gu },
+  { name: "tailandês", re: /[\u0E00-\u0E7F]/gu },
+  { name: "hindi (devanágari)", re: /[\u0900-\u097F]/gu },
+  { name: "grego", re: /[\u0370-\u03FF]/gu },
+];
+
+/**
+ * O Whisper pode ignorar o idioma pedido quando o áudio está claramente em outra língua e devolver o texto nessa
+ * língua (ex.: pede "pt", vem coreano). Os idiomas aceitos (pt, en, es) usam o alfabeto latino: se a maior parte das
+ * letras estiver em outra escrita, a transcrição não corresponde ao idioma escolhido e NÃO deve virar legenda nem cache.
+ * Kana tem prioridade sobre ideogramas (japonês usa os dois).
+ */
+export function transcriptLanguageMismatch(segments: TranscriptSegment[]): { mismatch: false } | { mismatch: true; detected: string } {
+  const text = segments.map((s) => s.t).join(" ");
+  const letters = (text.match(/\p{L}/gu) ?? []).length;
+  if (letters < 4) return { mismatch: false };
+  let best = { name: "", n: 0 };
+  let foreign = 0;
+  for (const s of FOREIGN_SCRIPTS) {
+    const n = (text.match(s.re) ?? []).length;
+    foreign += n;
+    if (n > best.n || (s.name === "japonês" && n > 0 && best.name === "chinês")) best = { name: s.name, n };
+  }
+  if (best.name === "chinês" && (text.match(FOREIGN_SCRIPTS[1]!.re) ?? []).length > 0) best.name = "japonês";
+  return foreign / letters > 0.3 ? { mismatch: true, detected: best.name } : { mismatch: false };
+}
