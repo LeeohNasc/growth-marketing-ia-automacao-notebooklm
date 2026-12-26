@@ -289,3 +289,12 @@ estar em coreano". Domínio 417/417 (+4), transcrição 19/19, rotas 56/56, beta
 | Simulação com Pro V3 ativo (transação desfeita) | mensal R$ 99,90 vendável; anual não vendável; V3 segue rascunho |
 | Regressão: comercial · beta-fluxos · Landing V5 | 12/12 · 10/10 · 11/11 |
 | `/terms` e `/privacy` publicados | textos novos no ar, com aviso de revisão jurídica |
+
+## Rodada 26/12/2026 (10) — verificação de credenciais para a validação comercial
+| Item | Evidência | Situação |
+|---|---|---|
+| Vercel `ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `BILLING_RECONCILE_TOKEN` | API de variáveis do projeto | ausentes (só `ASAAS_WEBHOOK_TOKEN`) |
+| Webhook no Asaas Sandbox | `GET /v3/webhooks` | nenhum cadastrado; conta Sandbox aprovada |
+| SMTP do Supabase | log do Auth | Resend configurado, **domínio não verificado**: envio a terceiros recusado (550 "only send testing emails to your own email address"); envio ao e-mail do dono aceito (200) |
+| URL Configuration do Auth | log do Auth (`referer` = `http://localhost:3000`) | Site URL/Redirect URLs não configuradas: links de e-mail tendem a apontar para localhost (inferência; confirmar no e-mail recebido) |
+Validação comercial ponta a ponta na homologação **não executada**: depende dos itens acima. Pro V3 não ativado.
