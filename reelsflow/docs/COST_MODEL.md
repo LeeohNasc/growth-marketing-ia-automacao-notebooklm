@@ -298,3 +298,32 @@ Leitura:
 - **Custo oculto**: cartão recebe em D+32 (capital de giro); antecipação custa "a partir de 1,25% ao mês". Pix/boleto
   exigem pagamento manual a cada ciclo sem Pix Automático → risco de churn involuntário maior que no cartão
   (não medido; acompanhar na beta). A carência de 7 dias reduz, não elimina, esse risco.
+
+
+## Revisão 26/12/2026 — margem com taxas REGULARES (substitui a "Inferência" de 24/12)
+`python3 -I scripts/finance/cost_model.py asaas`. Asaas: Pix/boleto R$ 1,99 (regular), cartão 3,49% + R$ 0,49
+(**hipótese**: a taxa regular não é publicada), mistura 40% cartão / 60% Pix+boleto (**hipótese**), + NFS-e R$ 0,49.
+Taxa por cobrança: Stripe R$ 5,08 (mensal) / R$ 42,56 (anual) × Asaas R$ 3,27 / R$ 14,43. Câmbio 5,5, imposto base 6%
+(confirmar com contador), IA/transcrição medidas no projeto, egress pelos perfis desta página.
+
+| Clientes | Armazenamento | Perfil | Stripe mensal | Asaas mensal | Stripe anual | Asaas anual |
+|---|---|---|---|---|---|---|
+| 10 | Supabase | médio | 15% | 16% | −13% | −10% |
+| 10 | R2 | médio | 17% | 19% | −10% | −6% |
+| 100 | Supabase | médio | 50% | 51% | 33% | 35% |
+| 100 | Supabase | máximo | −29% | −27% | −72% | −66% |
+| 100 | R2 | médio | 66% | 67% | 55% | 57% |
+| 100 | R2 | máximo | 57% | 58% | 43% | 45% |
+| 1000 | Supabase | médio | 63% | 64% | 51% | 53% |
+| 1000 | Supabase | máximo | −16% | −13% | −54% | −49% |
+| 1000 | R2 | médio | 81% | 82% | 75% | 76% |
+| 1000 | R2 | máximo | 72% | 73% | 63% | 65% |
+
+Leitura:
+- **Fato (modelo)**: o Asaas melhora a margem em 1–3 p.p. no mensal e 2–7 p.p. no anual. É ganho real, mas pequeno.
+- **O que decide a margem é o tráfego de vídeo (egress) e o custo fixo**, não a cobrança nem a IA: no armazenamento atual
+  (Supabase), o perfil "máximo" (150 GB/mês) dá prejuízo em qualquer escala; o médio só passa de 50% com ~100 clientes.
+- **70%** só aparece com R2 (egress grátis) e ≥ ~100 clientes no perfil médio. Migrar para R2 é contratar serviço (não
+  autorizado); o código S3 está pronto. Plano anual a R$ 899,10 tem margem menor que o mensal (−25% de preço, mesmo custo).
+- **Beta com 10 usuários**: margem baixa ou negativa (custo fixo ~US$ 45 rateado por 10) — é investimento, como já previsto.
+- **Riscos não modelados**: inadimplência no Pix/boleto sem Pix Automático; antecipação do cartão (D+32); câmbio > 6,5.

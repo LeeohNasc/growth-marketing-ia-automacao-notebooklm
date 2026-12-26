@@ -16,7 +16,7 @@ Atualizado em 23/12/2026. Prioridade: P0 crítico · P1 importante · P2 competi
 | P0-3 | **Decisões comerciais** (ver `SPRINT_MONETIZACAO.md`; preços BR/USD já decididos): infraestrutura de armazenamento (planos prometem 10 GB–1 TB × 1 GB real), preços, cotas por plano (`ai_credits_month`, `video_processing_minutes_month`), tetos de armazenamento prometidos × infraestrutura, limite de transcrição (600 s) | 1 técnica | Decisão | Aberto (NO-GO comercial até lá) |
 | P0-4 | Atualização da produção (13 → 54) em lotes | 4 | Técnica + autorização | **Plano pronto** (`release/RC_DEZ_2026.md`); execução aguarda autorização; NO-GO hoje |
 
-- **P0-11 Asaas na homologação**: autorizar migs 54 e 55 + preços Sandbox; `ASAAS_API_KEY` (Sandbox) e
+- **P0-11 Asaas na homologação**: ✅ migs 54/55 + preços Sandbox aplicados e app publicado (26/12). Falta: `ASAAS_API_KEY` (Sandbox) e
   `ASAAS_WEBHOOK_TOKEN` no Vercel; criar webhook; repetir E2E com entrega real e 1 cartão digitado na página do Asaas.
 
 ## P1 — importantes

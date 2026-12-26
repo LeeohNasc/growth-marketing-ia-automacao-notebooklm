@@ -3,6 +3,12 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 — migs 54/55 na homologação; app publicado
+- Homologação: **51 registros** (54 `egress_grants`, 55 `billing_asaas`) + preços Asaas Sandbox. Backup `backup_m5455`.
+  App `dpl_2Ek9YgzdjNz1T4vbN1bSsNiioLHY` (rollback `dpl_Fbc7…`). Regressão publicada: beta-fluxos 10/10, fluxos completos
+  (upload, Studio Pro, exportação, Auto Clips, calendário, Tela Dividida) aprovados, Landing V5 servida, sem erro JS.
+- Asaas na homologação bloqueado por 2 segredos ausentes no Vercel (`ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`).
+
 ## 24/12/2026 — Brasil primeiro: Asaas como provedor principal (Sandbox)
 - Estratégia: fase 1 só Brasil, BRL, Asaas (Pix/boleto/cartão; mensal R$ 99,90 e anual R$ 899,10). Stripe preservada e
   desligada para novas contratações brasileiras; assinaturas Stripe existentes intactas. Ver `ASAAS.md`.

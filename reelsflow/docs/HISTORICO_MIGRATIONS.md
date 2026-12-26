@@ -170,3 +170,10 @@ reaplicação, definições idênticas). Deploy: `dpl_H8VedGTyGzyzfc45ramqL6pK8w
 contratações brasileiras; histórico `billing_payments`; sem semear preços. Aplicar **depois da 54** e com o app novo.
 Reversão: `docs/rollback/m55_homologacao.sql` (testada: 54 → 55 → reversão, esquema idêntico). Preços Sandbox à parte:
 `scripts/billing/asaas_sandbox_prices.sql`. Aguarda autorização.
+
+
+**26/12/2026 — 54 (`egress_grants`) e 55 (`billing_asaas`) APLICADAS na homologação** (autorizadas; nesta ordem; 49 → 51).
+Antes: esquema `backup_m5455` (cópias de billing_prices/markets/subscriptions/checkout_sessions/plan_versions, definições
+de 197 funções e 81 políticas, contagem de 67 tabelas), sem acesso para public/anon/authenticated. Reversão encadeada
+55 → 54 → reaplicação testada no banco local (`pg_dump -s` idêntico, 13.791 linhas). Depois: preços Sandbox do Asaas
+(`scripts/billing/asaas_sandbox_prices.sql`). Produção: inalterada.

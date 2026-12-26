@@ -88,3 +88,16 @@ municipal, certificado/credenciais da prefeitura e escolha do item de serviço (
 3. Repetir o E2E na homologação com entrega real do webhook + 1 pagamento com cartão digitado na página do Asaas (manual).
 4. Produção: conta Asaas PJ aprovada, chave `$aact_prod_`, `ASAAS_ALLOW_LIVE=1`, preços `livemode = true` — só com autorização.
 5. Taxa regular do cartão: confirmar no painel/contrato. NFS-e: CNPJ + contador. Pix Automático: pedir liberação.
+
+
+## 26/12/2026 — homologação
+- Migs 54 e 55 **aplicadas** em `criaflow-demo` (51 registros) + preços Sandbox (R$ 99,90 / R$ 899,10, `livemode = false`).
+  Backup `backup_m5455` (tabelas afetadas, 197 funções, 81 políticas, contagens de 67 tabelas). Dados preservados (só +3
+  linhas de auditoria esperadas e +2 preços). Advisor: nada novo nas funções/tabela do Asaas.
+- App `dpl_2Ek9YgzdjNz1T4vbN1bSsNiioLHY` publicado e promovido (rollback `dpl_Fbc7Lwz8q4fGMvfYxFYmqLCqEP6Z`).
+  `ASAAS_WEBHOOK_TOKEN` cadastrado no Vercel (tipo sensível).
+- Webhook publicado: sem token 401, token errado 401, token correto **503 "Cobrança não configurada"**.
+- **Bloqueio**: o Vercel da homologação não tem `ASAAS_API_KEY` nem `SUPABASE_SERVICE_ROLE_KEY` (a cobrança — Stripe e
+  Asaas — grava via service role). Sem elas não há webhook real, Pix/boleto/cartão, renovação, estorno ou conciliação
+  na homologação. O webhook do Sandbox **não foi criado** (falharia e a fila do Asaas é interrompida após 15 falhas).
+- Pro v3 continua **rascunho** na homologação: ativá-lo muda o plano vigente dos assinantes Pro — decisão à parte.

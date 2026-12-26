@@ -11,7 +11,13 @@ P = dict(
     ai_avg=0.0007, ai_worst=0.00353,        # US$/crédito — MEDIDO no projeto
     fixed_usd=45.0,                         # Supabase Pro 25 (banco/Auth, necessário em qualquer cenário) + Vercel/worker ~20: CONFIRMAR
     render_usd=0.0,                         # exportação roda no navegador do cliente (sem custo de servidor)
+    # Asaas (provedor do Brasil, 24/12/2026, preço padrão publicado; o contrato pode diferir):
+    asaas_pix_boleto_brl=1.99,              # Pix/boleto REGULAR (após 3 meses; R$ 0,99 antes) — asaas.com/pix-asaas e /boleto-bancario
+    asaas_card_pct=0.0349, asaas_card_fixed_brl=0.49,  # HIPÓTESE de estresse: taxa regular do cartão NÃO é publicada (promo 1,99% + 0,49)
+    asaas_mix_card=0.40,                    # HIPÓTESE: 40% cartão / 60% Pix+boleto (sem dado de clientes)
+    nfse_brl=0.49,                          # NFS-e por nota — asaas.com/nota-fiscal (exige CNPJ)
 )
+PAYMENT = os.environ.get("PAYMENT", "stripe") if (os := __import__("os")) else "stripe"
 # Preços oficiais consultados em 22/12/2026 (páginas de preço de cada fornecedor).
 STORAGE = {
     "Supabase Storage": dict(gb=0.0213, free_gb=100, egress=0.09, free_egress=250, read_op=0.0, write_op=0.0),
@@ -43,10 +49,16 @@ def cost_usd(provider, pr, n):
     fixed = P["fixed_usd"] / n
     parts = dict(armazenamento=st, egress=eg, operações=ops, transcrição=stt, ia=ai, publicação_zernio=zer, fixo=fixed)
     return sum(parts.values()), parts
+def payment_fee(charge_brl):
+    """Taxa por cobrança. stripe: cartão + Billing. asaas: mistura cartão (hipótese regular) e Pix/boleto (regular) + NFS-e."""
+    if PAYMENT == "asaas":
+        card = charge_brl * P["asaas_card_pct"] + P["asaas_card_fixed_brl"]
+        return P["asaas_mix_card"] * card + (1 - P["asaas_mix_card"]) * P["asaas_pix_boleto_brl"] + P["nfse_brl"]
+    return charge_brl * P["card_pct"] + P["card_fixed_brl"] + charge_brl * P["billing_pct"]
 def net_brl(monthly, tax):
     gross = P["price_month_brl"] if monthly else P["price_year_brl"] / 12
-    fee = (P["price_month_brl"] * P["card_pct"] + P["card_fixed_brl"]) if monthly else (P["price_year_brl"] * P["card_pct"] + P["card_fixed_brl"]) / 12
-    return gross - fee - gross * P["billing_pct"] - gross * tax
+    fee = payment_fee(P["price_month_brl"]) if monthly else payment_fee(P["price_year_brl"]) / 12
+    return gross - fee - gross * tax
 def margin(provider, prof, n, fx, monthly, tax):
     c, _ = cost_usd(provider, PROFILES[prof], n)
     net = net_brl(monthly, tax)
@@ -70,7 +82,25 @@ def scenarios():
     print("| Clientes | 5,0 | 5,5 | 6,5 | 7,5 |\n|---|---|---|---|---|")
     for n in (10, 100, 1000):
         print(f"| {n} | " + " | ".join(f"{margin('Cloudflare R2', 'médio', n, fx, True, P['tax_base'])*100:.0f}%" for fx in (5.0, 5.5, 6.5, 7.5)) + " |")
+def asaas_vs_stripe():
+    """Margem bruta: Stripe (referência) × Asaas (taxas regulares + hipótese de cartão + NFS-e), câmbio 5,5, imposto base."""
+    global PAYMENT
+    print("| Clientes | Armazenamento | Perfil | Stripe mensal | Asaas mensal | Stripe anual | Asaas anual |\n|---|---|---|---|---|---|---|")
+    for n in (10, 100, 1000):
+        for prov in ("Supabase Storage", "Cloudflare R2"):
+            for prof in ("médio", "máximo"):
+                cells = []
+                for m in (True, False):
+                    for pay in ("stripe", "asaas"):
+                        PAYMENT = pay; cells.append(margin(prov, prof, n, 5.5, m, P["tax_base"]))
+                PAYMENT = "stripe"
+                print(f"| {n} | {prov} | {prof} | " + " | ".join(f"{c*100:.0f}%" for c in cells) + " |")
+    for pay in ("stripe", "asaas"):
+        PAYMENT = pay; print(f"taxa/cobrança {pay}: mensal R$ {payment_fee(P['price_month_brl']):.2f} · anual R$ {payment_fee(P['price_year_brl']):.2f}")
+    PAYMENT = "stripe"
 import sys
+if __name__ == "__main__" and "asaas" in sys.argv:
+    asaas_vs_stripe(); raise SystemExit
 if __name__ == "__main__" and "cenarios" in sys.argv:
     scenarios(); raise SystemExit
 if __name__ == "__main__":

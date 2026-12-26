@@ -169,3 +169,15 @@ Memória: pico de 1,26–1,48 GB no Chromium desktop. Celulares modestos continu
 | Reversão mig 55 (ida e volta, `pg_dump -s`) | esquema idêntico |
 Não validado ainda: entrega real do webhook pelo Asaas (precisa da homologação publicada); cartão digitado na página do
 Asaas (manual); atraso real no Sandbox (coberto com relógio controlado).
+
+
+## Rodada 26/12/2026 — homologação publicada (`dpl_2Ek9…`)
+| Verificação | Resultado |
+|---|---|
+| beta-fluxos (biblioteca/reprodução com mig 54, Auto Clips, Tela Dividida, Studio Pro, plano) | 10/10 |
+| fluxos-completos (upload, busca, Studio Pro: dividir/2×/quadro-chave/transição/3ª trilha, exportação MP4 + verificação, Auto Clips, calendário) | aprovados (em 3 rodadas; 2 falhas eram do roteiro, corrigidas — ver abaixo) |
+| Landing V5 na rota `/` | servida, sem erro JS |
+| Webhook Asaas: sem token / token errado / token correto | 401 / 401 / 503 (sem chaves no Vercel) |
+| Banco/rotas/worker (local, commit 934862a) + CI | 373/373 · 43/43 · 167+9 · verde |
+Falhas do roteiro (não do app): (1) duplicava o projeto mais recente, que estava vazio desde 22/12 → rodado sobre a cópia
+QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista pagina em 12) → passou a usar a busca.
