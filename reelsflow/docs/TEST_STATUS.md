@@ -256,3 +256,5 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Cadastro na homologação | **bug corrigido**: falha de SMTP mostrava erro genérico; agora "envio de e-mails indisponível". Nenhum usuário criado. Entrega de e-mail **bloqueada** (sem SMTP próprio) |
 | Asaas com webhook real | **não executado** — `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` ausentes no Vercel (local × Sandbox real: 23/23 em 24/12) |
 | Limpeza `estudio-aurora` | 12 exportações de regressão na lixeira (restauráveis 30 dias; backup `backup_limpeza_testes`); 2 ainda usadas por projetos mantidas; 199,4 → 180,9 MB |
+| Cotas individuais (homologação, transação desfeita, `enforce_plan_quotas` ligado só no teste) | Pro V3: 301º crédito de IA e 301º minuto recusados; Starter sem chave segue só com os tetos globais |
+| CI do commit 4114ef5 | verde |
