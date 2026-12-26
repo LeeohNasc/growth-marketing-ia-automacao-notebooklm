@@ -364,3 +364,24 @@ suportar o pior caso. Opções antes da ativação (decisão sua, autorização 
   `margin_validated` registrados em `app.release_gates` e com o driver S3 ligado; se o V3 já estiver ativo, cria a
   próxima versão em rascunho (ativação = decisão separada). Critério sugerido para `margin_validated`: margem de
   contribuição ≥ 50% medida com `egress_measurements` reais de pelo menos 30 dias.
+
+## Plano anual — sustentabilidade (26/12/2026; Asaas; Supabase; modelo com hipóteses declaradas)
+| Anual | Desconto | Perfil | 10 cl. | 100 cl. | 1000 cl. | Equilíbrio (câmbio 5,5) | Equilíbrio (7,0 + imposto estresse) |
+|---|---|---|---|---|---|---|---|
+| R$ 899,10 | 25% | médio | −10% | 35% | 53% | 15 | 78 |
+| R$ 899,10 | 25% | no limite (30 GB) | −22% | 23% | 40% | 34 | 154 |
+| R$ 999,00 | 16,7% | médio | 1% | 42% | 58% | 10 | 60 |
+| R$ 999,00 | 16,7% | no limite (30 GB) | −10% | 30% | 46% | 16 | 96 |
+| R$ 1.078,80 | 10% | médio | 9% | 46% | 61% | 8 | 49 |
+| R$ 1.078,80 | 10% | no limite (30 GB) | −2% | 36% | 50% | 11 | 73 |
+Mensal R$ 99,90: equilíbrio com 7 (médio) e 9 (no limite) clientes.
+
+- **Fato do modelo:** o prejuízo com 10 clientes vem do custo fixo (US$ 45/mês: Supabase Pro + Vercel/worker) dividido
+  por poucos clientes; com 10 clientes até o mensal fica em 7%. O anual piora porque recebe 25% menos por mês.
+- **Fato:** o anual é pago adiantado (caixa melhor) e reduz cancelamento, mas trava o preço por 12 meses com câmbio e
+  custo de armazenamento variáveis; arrependimento de 7 dias (CDC) exige reembolso integral nesse prazo.
+- **Recomendação (opinião):** lançar a beta paga **só com o mensal**; liberar o anual quando houver ≥ 35 assinantes
+  ativos (equilíbrio do pior caso no câmbio base) **ou** com o R2 ligado. Se quiser o anual desde o início, usar
+  **R$ 999,00 (“2 meses grátis”)**. Mudança de preço é decisão comercial sua; nada foi alterado.
+- Como pausar o anual sem apagar nada (reversível, não executado): `update public.billing_prices set active = false
+  where provider = 'asaas' and billing_interval = 'year' and livemode = false;` (reverter com `active = true`).

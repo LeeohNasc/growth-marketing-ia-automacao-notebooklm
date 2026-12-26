@@ -205,3 +205,8 @@ ao backup. Pós-aplicação: 0 tabelas alteradas, 0 permissões de funções exi
 **26/12/2026 — 58 (`storage_rate_tighten`) APLICADA na homologação** (54 migrations). Limite da rota de envio 120/min e
 1.500/h por usuário (antes 600/6.000). Backup `backup_m58` (definição e permissões). Rollback (`docs/rollback/m58_homologacao.sql`)
 ensaiado local (ida e volta idênticas) e na homologação em transação abortada (definição e permissões iguais ao backup).
+
+**26/12/2026 — 59 (`monthly_ai_caps`) APLICADA na homologação** (55 migrations). Teto mensal global configurável de IA
+(US$) e transcrição (s) nos wrappers `ai_begin`/`transcribe_begin`; nulo = desligado. Backup `backup_m59`; rollback
+(`docs/rollback/m59_homologacao.sql`) ensaiado local (ida e volta idênticas) e na homologação (funções e permissões iguais).
+Valores: `scripts/billing/quotas_homolog.sql` (US$ 5/mês, 600 s/mês, cotas por plano ligadas; sem aumento de orçamento).

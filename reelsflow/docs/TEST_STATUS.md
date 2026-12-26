@@ -258,3 +258,17 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Limpeza `estudio-aurora` | 12 exportações de regressão na lixeira (restauráveis 30 dias; backup `backup_limpeza_testes`); 2 ainda usadas por projetos mantidas; 199,4 → 180,9 MB |
 | Cotas individuais (homologação, transação desfeita, `enforce_plan_quotas` ligado só no teste) | Pro V3: 301º crédito de IA e 301º minuto recusados; Starter sem chave segue só com os tetos globais |
 | CI do commit 4114ef5 | verde |
+
+
+## Rodada 26/12/2026 (8) — convite, cotas mensais (`dpl_GvD9mtrhSYJf9yE6gbjHPaCcLLxF`, 55 migrations)
+| Verificação | Resultado |
+|---|---|
+| Banco local completo · rotas · worker | 393/393 (+4 da mig 59) · 56/56 · 178/178 |
+| Convite (homologação, transação desfeita): sem convite, convite de outro e-mail, expirado, revogado | bloqueados; convidado e convite de equipe pendente entram; convite marcado como aceito |
+| Lista de convites e checagem pelo navegador (anon/authenticated, API REST) | 42501 |
+| Cadastro direto na API do Auth sem convite | recusado ("Database error saving new user"), nenhum e-mail enviado |
+| Cadastro pela tela sem convite | mensagem "beta fechada: o cadastro é só por convite" |
+| Teto mensal IA: 30 pedidos simultâneos, teto para 10 | exatamente 10 aceitos; demais `global_monthly_limit` |
+| Teto mensal transcrição; sem chave do servidor | recusa antes da lógica interna; sem chave continua 42501 |
+| Script comercial sem portão `ai_budget_approved` | recusado; com portão (local) aplica 100 clientes; script da beta reverte tudo |
+| Regressão com convite e cotas ligados: fluxos completos · beta-fluxos · comercial · Landing V5 | 11/11 · 10/10 · 12/12 · 200 sem erro JS |

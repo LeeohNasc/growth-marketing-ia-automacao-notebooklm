@@ -56,6 +56,7 @@ const MESSAGES: Record<string, string> = {
   workspace_daily_limit: "Este workspace atingiu o limite diário de transcrição.",
   workspace_monthly_limit: "Este workspace atingiu o limite mensal de transcrição.",
   global_limit: "A transcrição atingiu o limite de uso de hoje.",
+  global_monthly_limit: "A transcrição atingiu o limite de uso deste mês. Ela volta no início do próximo mês.",
   total_limit: "O limite total de transcrição deste ambiente de teste foi atingido.",
   budget_exhausted: "O orçamento de IA de hoje acabou.",
   timeout: "O serviço de transcrição demorou demais.",
@@ -75,7 +76,7 @@ const MESSAGES: Record<string, string> = {
 const STATUS: Record<string, number> = {
   disabled: 503, not_configured: 503, invalid_input: 400, forbidden: 403, media_unavailable: 409, too_long: 413,
   rate_limited: 429, busy: 429, user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429,
-  global_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
+  global_limit: 429, global_monthly_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
   duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402,
   egress_limit: 402, egress_capacity: 503, egress_rate: 429,
 };

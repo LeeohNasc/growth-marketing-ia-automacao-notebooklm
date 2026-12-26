@@ -44,6 +44,7 @@ export type AiErrorCode =
   | "workspace_daily_limit"
   | "workspace_monthly_limit"
   | "global_limit"
+  | "global_monthly_limit"
   | "budget_exhausted"
   | "timeout"
   | "provider_busy"
@@ -66,6 +67,7 @@ export const AI_ERROR_TEXT: Record<AiErrorCode, string> = {
   workspace_daily_limit: "Este workspace atingiu o limite diário de IA no Beta. Ele renova amanhã.",
   workspace_monthly_limit: "Este workspace atingiu o limite mensal de IA no Beta.",
   global_limit: "A IA atingiu o limite de uso do Beta por hoje. Tente amanhã.",
+  global_monthly_limit: "A IA atingiu o limite de uso deste mês. Ela volta no início do próximo mês.",
   budget_exhausted: "A IA atingiu o orçamento do Beta por hoje. Tente amanhã.",
   timeout: "A IA demorou demais para responder. Tente de novo (sem custo na sua cota).",
   provider_busy: "O serviço de IA está ocupado agora. Tente de novo em alguns segundos.",
