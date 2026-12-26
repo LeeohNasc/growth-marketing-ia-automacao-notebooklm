@@ -34,6 +34,10 @@ export class S3Signer {
     const path = `${prefix}${this.c.pathStyle === false ? "" : "/" + this.c.bucket}${key ? "/" + key : ""}`;
     return { host: base.host, origin: base.origin, path };
   }
+  /** Valor de x-amz-copy-source: /bucket/chave (codificada). */
+  copySource(key: string) {
+    return `/${enc(this.c.bucket)}/${encPath(key)}`;
+  }
   private key(day: string) {
     return hmac(hmac(hmac(hmac("AWS4" + this.c.secretAccessKey, day), this.c.region), "s3"), "aws4_request");
   }
@@ -48,19 +52,25 @@ export class S3Signer {
     return { signature: createHmac("sha256", this.key(day)).update(toSign).digest("hex"), scope, amz, signedHeaders: names.join(";"), q };
   }
   /** URL pré-assinada (GET/PUT) — o arquivo continua privado; a URL expira. */
-  presign(method: "GET" | "PUT" | "HEAD", key: string, expiresIn: number, now = new Date(), extraQuery: Record<string, string> = {}) {
+  /**
+   * `signedHeaders` entram na assinatura (ex.: content-length e content-type num PUT): quem usar a URL precisa enviar
+   * exatamente esses valores, senão o provedor recusa (403). É assim que o tamanho de um envio fica limitado.
+   */
+  presign(method: "GET" | "PUT" | "HEAD", key: string, expiresIn: number, now = new Date(), extraQuery: Record<string, string> = {}, signedHeaders: Record<string, string> = {}) {
     if (!(expiresIn >= 1 && expiresIn <= 604800)) throw new Error("expiresIn fora de 1..604800 s");
     const u = this.url(key);
     const { amz, day } = amzDate(now);
+    const hdrs: Record<string, string> = { host: u.host };
+    for (const [k, v] of Object.entries(signedHeaders)) hdrs[k.toLowerCase()] = v;
     const query: Record<string, string> = {
       ...extraQuery,
       "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
       "X-Amz-Credential": `${this.c.accessKeyId}/${day}/${this.c.region}/s3/aws4_request`,
       "X-Amz-Date": amz,
       "X-Amz-Expires": String(expiresIn),
-      "X-Amz-SignedHeaders": "host",
+      "X-Amz-SignedHeaders": Object.keys(hdrs).sort().join(";"),
     };
-    const s = this.sign(method, u.path, query, { host: u.host }, "UNSIGNED-PAYLOAD", now);
+    const s = this.sign(method, u.path, query, hdrs, "UNSIGNED-PAYLOAD", now);
     return `${u.origin}${encPath(u.path)}?${s.q}&X-Amz-Signature=${s.signature}`;
   }
   /** Cabeçalhos assinados para uma requisição direta (lista, apagar, HEAD). */
@@ -137,9 +147,36 @@ export class S3Objects {
     if (!res.ok || !id) throw new Error(`s3 multipart create ${res.status}`);
     return decodeXml(id);
   }
-  presignPart(objectPath: string, uploadId: string, partNumber: number, expiresIn = 3600) {
+  /** `contentLength` (opcional) fica assinado: a parte precisa ter exatamente esse tamanho. */
+  presignPart(objectPath: string, uploadId: string, partNumber: number, expiresIn = 3600, contentLength?: number) {
     if (!(Number.isInteger(partNumber) && partNumber >= 1 && partNumber <= 10000)) throw new Error("partNumber fora de 1..10000");
-    return this.s.presign("PUT", objectPath, expiresIn, new Date(), { partNumber: String(partNumber), uploadId });
+    const h: Record<string, string> = contentLength === undefined ? {} : { "content-length": String(contentLength) };
+    return this.s.presign("PUT", objectPath, expiresIn, new Date(), { partNumber: String(partNumber), uploadId }, h);
+  }
+  /** Envia uma parte pelo servidor (importação por link). */
+  async uploadPart(objectPath: string, uploadId: string, partNumber: number, body: Uint8Array) {
+    const res = await this.fetchImpl(this.presignPart(objectPath, uploadId, partNumber, 900, body.byteLength), { method: "PUT", body: Buffer.from(body) });
+    if (!res.ok) throw new Error(`s3 part ${res.status}`);
+    return res.headers.get("etag") ?? "";
+  }
+  /** PUT de um objeto inteiro pelo navegador, com tamanho e tipo assinados. */
+  presignPut(objectPath: string, contentLength: number, contentType: string, expiresIn = 900) {
+    return this.s.presign("PUT", objectPath, expiresIn, new Date(), {}, { "content-length": String(contentLength), "content-type": contentType });
+  }
+  /** Cópia dentro do bucket (CopyObject). */
+  async copyObject(fromPath: string, toPath: string) {
+    const src = this.s.copySource(fromPath);
+    const r = this.s.headers("PUT", toPath, {}, { "x-amz-copy-source": src });
+    const res = await this.fetchImpl(r.url, { method: "PUT", headers: r.headers });
+    const xml = await res.text();
+    if (!res.ok || /<Error>/.test(xml)) throw new Error(`s3 copy ${res.status}`);
+  }
+  /** Lê um objeto inteiro (arquivos pequenos/médios; vídeos até o limite do plano). */
+  async getObject(objectPath: string): Promise<ArrayBuffer | null> {
+    const res = await this.fetchImpl(this.s.presign("GET", objectPath, 300));
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`s3 get ${res.status}`);
+    return res.arrayBuffer();
   }
   async listParts(objectPath: string, uploadId: string): Promise<{ partNumber: number; etag: string; size: number }[]> {
     const out: { partNumber: number; etag: string; size: number }[] = [];

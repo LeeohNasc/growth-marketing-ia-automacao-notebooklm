@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { signReadUrls } from "@/lib/storage/object-store";
 import { mediaIdsNeedingGrant, reserveEgress } from "@/lib/storage/egress";
 import { buildPersonalDataExport, type ExportReader, type ReadQuery } from "@reelsflow/domain";
 import { isAuthUnavailable } from "@/lib/supabase/auth-timeout";
@@ -67,8 +68,7 @@ export async function GET() {
         for (let i = 0; i < ids.length; i += 100) await reserveEgress(supabase, ws, ids.slice(i, i + 100), "export");
       }
       for (let i = 0; i < paths.length; i += 100) {
-        const { data } = await supabase.storage.from("media").createSignedUrls(paths.slice(i, i + 100), ttlSeconds);
-        for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) out[d.path] = d.signedUrl;
+        for (const [k, v] of await signReadUrls(supabase, paths.slice(i, i + 100), ttlSeconds)) out[k] = v;
       }
       return out;
     },

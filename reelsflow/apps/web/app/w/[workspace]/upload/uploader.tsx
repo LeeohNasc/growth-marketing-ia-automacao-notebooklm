@@ -15,6 +15,7 @@ import { makeThumbnail } from "@/lib/upload/thumbnail";
 import { sha256File } from "@/lib/upload/hash";
 import { clearPending, findPending, savePending } from "@/lib/upload/resume-store";
 import { cn } from "@/lib/utils";
+import { MultipartError, S3_CAPABLE, multipartAbort, multipartTarget, multipartUpload, putMediaObject } from "@/lib/storage/client-upload";
 
 type Status = "invalid" | "hashing" | "duplicate" | "ready" | "uploading" | "finalizing" | "done" | "error" | "cancelled";
 
@@ -74,6 +75,8 @@ export function Uploader({ workspaceId, slug, maxBytes, embedded = false }: { wo
   const [dragging, setDragging] = useState(false);
   const files = useRef(new Map<string, File>());
   const uploads = useRef(new Map<string, tus.Upload>());
+  // envios multipart (S3/R2): como abortar e qual o identificador, para cancelar
+  const s3Uploads = useRef(new Map<string, { ac: AbortController; path: string; uploadId: string }>());
   const started = useRef(new Set<string>());
   const hashing = useRef(new Set<string>());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -173,9 +176,40 @@ export function Uploader({ workspaceId, slug, maxBytes, embedded = false }: { wo
           .then(async (blob) => {
             if (!blob) return;
             // Já existir (envio retomado) não é erro.
-            await supabase.storage.from("media").upload(thumbPath, blob, { contentType: "image/jpeg", upsert: false });
+            await putMediaObject(supabase, thumbPath, blob, "image/jpeg");
           })
           .catch(() => undefined);
+
+        // Workspace gravando no S3/R2 (mig 56): envio multipart retomável. Senão, o TUS do Supabase de sempre.
+        const target = S3_CAPABLE ? await multipartTarget(storagePath!) : ({ mode: "supabase" } as const);
+        if (target.mode === "s3") {
+          const ac = new AbortController();
+          s3Uploads.current.set(item.id, { ac, path: storagePath!, uploadId: target.uploadId });
+          if (target.resumed) patch(item.id, { resumed: true });
+          try {
+            await multipartUpload(file, storagePath!, target, { signal: ac.signal, onProgress: (sent, total) => patch(item.id, { progress: total ? Math.floor((sent / total) * 100) : 0 }) });
+          } catch (err) {
+            s3Uploads.current.delete(item.id);
+            if (ac.signal.aborted) return;
+            const code = err instanceof MultipartError ? err.code : "";
+            patch(item.id, {
+              status: "error",
+              error: code === "forbidden" || code === "http_401" ? "Sem permissão para enviar (sessão expirada ou papel insuficiente)." : code === "size" || code === "incomplete" ? "O arquivo recebido não confere com o original. Envie novamente." : "Falha de conexão. Você pode tentar novamente; o envio continua de onde parou.",
+            });
+            return;
+          }
+          s3Uploads.current.delete(item.id);
+          patch(item.id, { status: "finalizing", progress: 100 });
+          await thumbDone;
+          const { data, error } = await supabase.rpc("complete_media_upload", { p_media: mediaId! });
+          clearPending(workspaceId, sha, file.size);
+          if (error || data === "failed") {
+            patch(item.id, { status: "error", error: "O arquivo recebido não confere com o original. Envie novamente." });
+            return;
+          }
+          patch(item.id, { status: "done" });
+          return;
+        }
 
         const upload = new tus.Upload(file, {
           endpoint: tusEndpoint(publicEnv().NEXT_PUBLIC_SUPABASE_URL),
@@ -244,6 +278,12 @@ export function Uploader({ workspaceId, slug, maxBytes, embedded = false }: { wo
       const up = uploads.current.get(item.id);
       uploads.current.delete(item.id);
       if (up) await up.abort(true).catch(() => undefined);
+      const s3 = s3Uploads.current.get(item.id);
+      s3Uploads.current.delete(item.id);
+      if (s3) {
+        s3.ac.abort();
+        await multipartAbort(s3.path, s3.uploadId);
+      }
       if (item.mediaId && item.status !== "done") {
         await supabase.rpc("cancel_media_upload", { p_media: item.mediaId });
       }

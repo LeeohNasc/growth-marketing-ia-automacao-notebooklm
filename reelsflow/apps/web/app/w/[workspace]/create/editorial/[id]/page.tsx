@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { signReadUrls } from "@/lib/storage/object-store";
 import { reserveEgress } from "@/lib/storage/egress";
 import { notFound } from "next/navigation";
 import { StudioShell } from "@/components/studio-shell";
@@ -39,11 +40,7 @@ export default async function EditorialCardPage({
   );
   const signed = new Map<string, string>();
   if (own.length) {
-    const { data } = await supabase.storage
-      .from("media")
-      .createSignedUrls(own, 600);
-    for (const s of data ?? [])
-      if (s.path && s.signedUrl) signed.set(s.path, s.signedUrl);
+    for (const [k, v] of await signReadUrls(supabase, own, 600)) signed.set(k, v);
   }
   const sign = (p: string | null) => (p ? (signed.get(p) ?? null) : null);
 
@@ -55,12 +52,7 @@ export default async function EditorialCardPage({
       .eq("id", card.rendered_media_id)
       .maybeSingle();
     if (m?.status === "ready" && (await reserveEgress(supabase, workspace.id, [card.rendered_media_id], "preview")) === "ok")
-      renderedUrl =
-        (
-          await supabase.storage
-            .from("media")
-            .createSignedUrl(m.storage_path, 600)
-        ).data?.signedUrl ?? null;
+      renderedUrl = (await signReadUrls(supabase, [m.storage_path], 600)).get(m.storage_path) ?? null;
   }
   // Vídeos prontos da Biblioteca para usar no card sem reenviar (exclui arquivos gerados por outros cards).
   const { data: libraryVideos } = await supabase

@@ -1,5 +1,6 @@
 "use client";
 
+import { putMediaObject } from "@/lib/storage/client-upload";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2, Loader2, Play, X } from "lucide-react";
@@ -144,7 +145,7 @@ export function SmartImport({
         const blob = await fetch(signed).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
         if (!blob) return;
         const thumb = await makeThumbnail(new File([blob], "v.mp4", { type: blob.type || "video/mp4" })).catch(() => null);
-        if (thumb) await supabase.storage.from("media").upload(`${workspaceId}/${id}/thumb.jpg`, thumb, { contentType: "image/jpeg", upsert: false });
+        if (thumb) await putMediaObject(supabase, `${workspaceId}/${id}/thumb.jpg`, thumb, "image/jpeg");
       })();
     }
     if (row?.status === "done" && row.media_asset_id && notified.current !== row.id) {

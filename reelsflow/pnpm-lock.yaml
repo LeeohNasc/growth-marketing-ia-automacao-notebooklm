@@ -211,6 +211,9 @@ importers:
       '@reelsflow/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@reelsflow/s3':
+        specifier: workspace:*
+        version: link:../../packages/s3
     devDependencies:
       '@types/node':
         specifier: 22.20.5

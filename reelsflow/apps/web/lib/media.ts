@@ -107,7 +107,7 @@ export async function signPaths(paths: string[], expiresIn: number): Promise<Map
   if (!paths.length) return new Map();
   const supabase = await createClient();
   // Supabase (padrão): assinatura pelo usuário + RLS. S3/R2 (preparado): pré-assinatura do servidor, só workspaces do usuário.
-  return signReadUrls(supabase as unknown as Parameters<typeof signReadUrls>[0], paths, expiresIn);
+  return signReadUrls(supabase, paths, expiresIn);
 }
 
 /**

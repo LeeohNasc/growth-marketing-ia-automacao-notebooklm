@@ -7,16 +7,19 @@ import { loadConfig } from "./config";
 import { createLogger } from "./log";
 import { SupabaseStorage } from "./storage";
 import { S3Storage } from "./s3";
+import { RoutedStorage } from "./routed-storage";
 import { runLoop } from "./worker";
 import { mediaUrlWithEgress } from "./egress";
 
 const config = loadConfig();
 const log = createLogger({ service: "reelsflow-worker", worker_id: config.WORKER_ID });
 const db = new pg.Pool({ connectionString: config.DATABASE_URL, max: config.WORKER_CONCURRENCY + 2 });
+// S3 ligado: roteia por workspace (mig 56) — o Supabase continua servindo quem ainda não migrou.
+const supabaseStorage = new SupabaseStorage(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 const storage =
   config.STORAGE_DRIVER === "s3"
-    ? new S3Storage({ endpoint: config.S3_ENDPOINT!, region: config.S3_REGION, bucket: config.S3_BUCKET, accessKeyId: config.S3_ACCESS_KEY_ID!, secretAccessKey: config.S3_SECRET_ACCESS_KEY! })
-    : new SupabaseStorage(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
+    ? new RoutedStorage(supabaseStorage, new S3Storage({ endpoint: config.S3_ENDPOINT!, region: config.S3_REGION, bucket: config.S3_BUCKET, accessKeyId: config.S3_ACCESS_KEY_ID!, secretAccessKey: config.S3_SECRET_ACCESS_KEY! }), db)
+    : supabaseStorage;
 const controller = new AbortController();
 const graph = new GraphClient({ version: process.env.META_GRAPH_VERSION });
 const connectors = new ConnectorRegistry().register(new InstagramConnector(graph)).register(new FacebookConnector(graph));

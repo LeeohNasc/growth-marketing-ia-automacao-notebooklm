@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readObjectBytes } from "@/lib/storage/object-store";
 import { reserveEgress } from "@/lib/storage/egress";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { NextResponse, type NextRequest } from "next/server";
@@ -179,12 +180,13 @@ export async function POST(request: NextRequest) {
     await finish("error", { code: "egress_" + egress });
     return fail("egress_" + egress);
   }
-  const { data: file, error: dlErr } = await supabase.storage.from("media").download(media.storage_path);
-  if (dlErr || !file || file.size > MAX_FILE) {
-    await finish("error", { code: dlErr ? "storage_read" : "file_too_large" });
-    return fail(dlErr ? "media_unavailable" : "file_too_large");
+  // Supabase (padrão) ou S3/R2 conforme o workspace (mig 56); sempre com a autorização do usuário.
+  const stored = await readObjectBytes(supabase, media.storage_path);
+  if (!stored || stored.byteLength > MAX_FILE) {
+    await finish("error", { code: !stored ? "storage_read" : "file_too_large" });
+    return fail(!stored ? "media_unavailable" : "file_too_large");
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(stored);
   if (createHash("sha256").update(bytes).digest("hex") !== media.sha256) {
     await finish("error", { code: "content_mismatch" });
     return fail("content_mismatch");

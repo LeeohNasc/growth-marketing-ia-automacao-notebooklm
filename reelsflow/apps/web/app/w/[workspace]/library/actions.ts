@@ -66,7 +66,7 @@ export async function getPlaybackAction(slug: string, mediaId: string): Promise<
   // Tráfego de saída (mig 53) + concessão de leitura do vídeo (mig 54). Sem concessão, o Storage recusa a assinatura.
   const reason = await reserveEgress(supabase, workspaceId, [mediaId], "preview");
   if (reason !== "ok") return { url: null, reason };
-  const url = (await signReadUrls(supabase as unknown as Parameters<typeof signReadUrls>[0], [m.storage_path], 600)).get(m.storage_path);
+  const url = (await signReadUrls(supabase, [m.storage_path], 600)).get(m.storage_path);
   return url ? { url, reason: "ok" } : { url: null, reason: "missing" };
 }
 
