@@ -195,3 +195,9 @@ Produção: intocada.
 de envio (`storage_rate_check`, por `auth.uid()`) e privilégios padrão de funções novas fechados. Ida e volta no
 Supabase local com `pg_dump -s` idêntico; reversão `docs/rollback/m57_homologacao.sql`. **Não aplicada** na
 homologação (aguarda autorização) nem em produção.
+
+**26/12/2026 — 57 (`rate_limit_privileges`) APLICADA na homologação `criaflow-demo`** (autorização do usuário; 53 migrations).
+Backup `backup_m57` (permissões de 218 funções, privilégios padrão, `auth_rate_limits`, contagem de 74 tabelas).
+Rollback ensaiado na homologação em transação abortada: privilégios padrão e permissões das 218 funções idênticos
+ao backup. Pós-aplicação: 0 tabelas alteradas, 0 permissões de funções existentes alteradas, 0 funções removidas,
+83 políticas. Produção: intocada.

@@ -230,3 +230,15 @@ QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista p
 | Rota: 429 com `Retry-After`, banco indisponível → 503, sem a mig 57 → contador local | aprovado |
 | Mig 57 ida e volta no Supabase local | esquema idêntico |
 | Regressão local: banco · rotas · worker; typecheck; lint | 387 · 56 · 178 + 5 pulados; limpos |
+
+
+## Rodada 26/12/2026 (6) — mig 57 na homologação (`dpl_BZX6Lg82FXVhX2ucWCUpmoor4Q44`)
+| Verificação | Resultado |
+|---|---|
+| Limite (homologação, transação desfeita): 601ª chamada no minuto recusada com espera; outro usuário livre; tabela ilegível pelo cliente; anônimo negado; sem id em claro | aprovado |
+| Concorrência (homologação): 8 conexões × 25 chamadas | 200 contadas nas duas janelas (exato); linhas de teste removidas |
+| Custo por verificação | 0,22 ms |
+| Permissões: funções existentes · função nova em `public` | 0 alteradas · fechada para anon/authenticated |
+| Rota de envio na homologação | 404 (driver Supabase, R2 desligado) · 403 de outra origem; 429/503 cobertos nos testes de rota |
+| beta-fluxos · Landing V5 | 10/10 · 200 sem erro JS |
+| fluxos completos | 9/10 — **exportação recusada pelo teto de armazenamento beta do workspace `estudio-aurora` (199,4 de 200 MB)**, acumulado pelas regressões; proteção funcionando, não relacionado à 57 |

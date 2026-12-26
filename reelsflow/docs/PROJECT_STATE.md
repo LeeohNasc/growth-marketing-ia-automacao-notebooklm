@@ -3,6 +3,12 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 (rodada 6) — mig 57 aplicada na homologação
+- 53 migrations; limite global da rota de envio ativo; funções novas fechadas por padrão.
+- App `dpl_BZX6Lg82FXVhX2ucWCUpmoor4Q44` (rollback `dpl_Fev45Haa7qvszkVsxDDLttPGA6Pn`).
+- `estudio-aurora` (workspace de demonstração) está no teto beta de 200 MB: novos envios e exportações ali são
+  recusados até liberar espaço (decisão do usuário: apagar exportações de regressão ou outro workspace de teste).
+
 ## 26/12/2026 (rodada 4) — mig 56 aplicada na homologação; worker v9
 - Banco da homologação com 52 migrations (até a 56); backup `backup_m56`; rollback ensaiado.
 - `worker-tick` v9 (commit fixado, armazenamento roteado; S3 sem segredos = só Supabase). Rollback: v8 em docs/rollback.
