@@ -181,3 +181,15 @@ Asaas (manual); atraso real no Sandbox (coberto com relógio controlado).
 | Banco/rotas/worker (local, commit 934862a) + CI | 373/373 · 43/43 · 167+9 · verde |
 Falhas do roteiro (não do app): (1) duplicava o projeto mais recente, que estava vazio desde 22/12 → rodado sobre a cópia
 QA com 2 clipes; (2) Auto Clips procurava o vídeo só na 1ª página (a lista pagina em 12) → passou a usar a busca.
+
+## Rodada 26/12/2026 (2) — homologação `dpl_DficjuLCBnrkTCoEyrjzN2CauXTk` (R2 preparado, não ligado)
+| Verificação | Resultado |
+|---|---|
+| Banco · rotas · worker (local) | 373/373 · 46/46 (+3 do driver de armazenamento) · 167 + 10 pulados |
+| Pacote `@reelsflow/s3` contra servidor S3 real local | 5/5 |
+| Typecheck/lint de todos os pacotes | limpos |
+| beta-fluxos (homologação) | 10/10 (roteiro corrigido: Auto Clips usa a busca da lista paginada) |
+| fluxos-completos (homologação: Studio Pro, exportação MP4, Auto Clips, calendário) | 11/11 |
+| Landing V5 | 200, 10 seções, sem erro JS |
+| Webhook Asaas sem token / token errado | 401 / 401 |
+| Asaas com webhook real (Pix, boleto, cartão, renovação, inadimplência, cancelamento, estorno, conciliação) | **não executado**: `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` ausentes no Vercel |

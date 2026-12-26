@@ -18,6 +18,8 @@ const step = async (n, fn) => { try { await fn(); } catch (e) { ok(n + " (erro)"
   });
   await step("auto clips", async () => {
     await p.goto(`${B}/w/${W}/create/clips`); await p.waitForTimeout(2500);
+    // a lista pagina em 12; uploads de testes anteriores empurram o vídeo para a página 2 → usa a busca da lista
+    await p.getByLabel("Buscar vídeo na Biblioteca").fill("zellon-apresentacao"); await p.waitForTimeout(800);
     await p.getByRole("list", { name: "Vídeos da Biblioteca" }).locator("button:not([disabled])", { hasText: "zellon-apresentacao" }).first().click(); await p.waitForTimeout(3000);
     await p.getByRole("button", { name: /Usar transcrição salva/ }).click();
     await p.getByText(/transcrição salva/).last().waitFor({ timeout: 20000 }); await p.waitForTimeout(1500);
