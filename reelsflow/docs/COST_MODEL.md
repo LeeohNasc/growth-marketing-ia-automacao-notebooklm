@@ -385,3 +385,5 @@ Mensal R$ 99,90: equilíbrio com 7 (médio) e 9 (no limite) clientes.
   **R$ 999,00 (“2 meses grátis”)**. Mudança de preço é decisão comercial sua; nada foi alterado.
 - Como pausar o anual sem apagar nada (reversível, não executado): `update public.billing_prices set active = false
   where provider = 'asaas' and billing_interval = 'year' and livemode = false;` (reverter com `active = true`).
+- **26/12/2026 — executado na homologação:** oferta anual BR suspensa (`scripts/billing/anual_suspender.sql`; reverter com
+  `anual_reativar.sql`). Preços, assinaturas e histórico preservados; mensal R$ 99,90 inalterado.

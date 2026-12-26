@@ -210,3 +210,7 @@ ensaiado local (ida e volta idênticas) e na homologação em transação aborta
 (US$) e transcrição (s) nos wrappers `ai_begin`/`transcribe_begin`; nulo = desligado. Backup `backup_m59`; rollback
 (`docs/rollback/m59_homologacao.sql`) ensaiado local (ida e volta idênticas) e na homologação (funções e permissões iguais).
 Valores: `scripts/billing/quotas_homolog.sql` (US$ 5/mês, 600 s/mês, cotas por plano ligadas; sem aumento de orçamento).
+
+**26/12/2026 — dados (sem migration): oferta anual BR suspensa na homologação.** `billing_prices.active=false` nas 2
+linhas anuais BR de teste (Asaas e Stripe); log `app.annual_offer_log`; backup `backup_anual.billing_prices`. Ida e
+volta testada local (suspender → reativar restaura exatamente as mesmas linhas).

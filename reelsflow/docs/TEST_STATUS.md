@@ -279,3 +279,13 @@ Correção: transcrição cuja escrita não é latina (pt/en/es) é recusada (`l
 que a legenda automática transcreve a fala original e não traduz; não grava cache nem legenda; cache antigo errado não é
 servido. 1 cache errado removido da homologação (backup `backup_transcricoes`). Teste real na homologação: 422 "parece
 estar em coreano". Domínio 417/417 (+4), transcrição 19/19, rotas 56/56, beta-fluxos 10/10.
+
+
+## Rodada 26/12/2026 (9) — RC final (`dpl_BZxZ65TCLBXN7RnCLpfTe7BddTUb`)
+| Verificação | Resultado |
+|---|---|
+| Banco local · rotas · worker | 397/397 (+4 textos jurídicos) · 56/56 · 178/178 |
+| Suspensão do anual: local ida e volta; homologação aplicada | idêntico; anual BR inativo, mensal e internacional intactos |
+| Simulação com Pro V3 ativo (transação desfeita) | mensal R$ 99,90 vendável; anual não vendável; V3 segue rascunho |
+| Regressão: comercial · beta-fluxos · Landing V5 | 12/12 · 10/10 · 11/11 |
+| `/terms` e `/privacy` publicados | textos novos no ar, com aviso de revisão jurídica |

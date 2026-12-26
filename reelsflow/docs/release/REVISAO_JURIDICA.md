@@ -28,3 +28,14 @@ jurídico; aponta lacunas e divergências entre o texto e o produto. Nenhum dado
 ## C. Marcadores ainda presentes (devem sumir antes da venda)
 Termos: §5 e §6. Privacidade: controlador, DPO, subprocessadores, validação Groq, prazos de retenção, contato.
 Critério de pronto: nenhum "[…]" em `/terms` e `/privacy` (eu verifico automaticamente) e texto aprovado pela assessoria.
+
+## D. Situação após a correção de 26/12/2026 (`dpl_BZxZ65TCLBXN7RnCLpfTe7BddTUb`)
+B1–B8 corrigidos no texto (escopo completo; cobrança mensal R$ 99,90 pela Asaas, renovação, limites sem excedente,
+inadimplência com 7 dias, estorno, cancelamento até o fim do período pago, arrependimento do art. 49; envio do áudio à
+Groq na transcrição e do texto nos cortes automáticos; nome, CPF/CNPJ e e-mail à Asaas; lista de operadores; retenção
+fiscal; cookies necessários; removida a menção a "monitoramento de erros", que não existe). A oferta anual não aparece
+nos termos porque está suspensa. Os dois textos trazem "Versão preliminar, sujeita à revisão jurídica".
+Marcadores que permanecem (só o proprietário/assessoria preenchem): fornecedor/controlador (razão social, CNPJ,
+endereço), atendimento/contato, encarregado, procedimento de reembolso, reajuste e aviso prévio, limitação de
+responsabilidade e foro, transferência internacional/contratos com operadores, retenção pela Groq, prazo fiscal.
+Trava automática: `supabase/tests/src/legal-texts.test.ts`.

@@ -3,6 +3,9 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 26/12/2026 (rodada 9) — RC final congelado
+- Oferta anual suspensa (reversível); mensal R$ 99,90; textos jurídicos corrigidos (preliminares); funcionalidades congeladas.
+
 ## 26/12/2026 (rodada 8) — preparação comercial
 - Cadastro só por convite na homologação; mig 59 (teto mensal de IA/transcrição) aplicada; cotas por plano ligadas.
 - Guia de configuração, revisão jurídica, análise do anual e procedimento de lançamento em `docs/release/`.

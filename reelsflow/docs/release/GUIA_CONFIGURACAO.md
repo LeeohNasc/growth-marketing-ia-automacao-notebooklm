@@ -49,7 +49,7 @@ Avise: "chaves criadas".
 ## 5. O que eu valido em seguida (sem cobrança real)
 Convite → cadastro → e-mail de confirmação → onboarding; recuperação de senha; checkout Asaas Sandbox (Pix, boleto,
 cartão de teste), webhook real, ativação, renovação, inadimplência, estorno, cancelamento, conciliação; planos
-R$ 99,90 e R$ 899,10. Convites da beta: eu cadastro os e-mails que você me passar (lista sem dados além do e-mail).
+R$ 99,90 mensal (anual suspenso). Convites da beta: eu cadastro os e-mails que você me passar (lista sem dados além do e-mail).
 
 ## 6. Cloudflare R2 (só quando decidir contratar; detalhes em `docs/R2_VALIDACAO_REAL.md`)
 | Passo | O quê |

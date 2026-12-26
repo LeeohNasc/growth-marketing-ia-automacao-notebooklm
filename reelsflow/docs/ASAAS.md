@@ -4,7 +4,7 @@ Atualizado em 24/12/2026. Estado: **implementado e validado em local + Asaas San
 autorizar as migrations 54 e 55 e configurar as variáveis do Vercel. Produção: nada alterado.
 
 ## Decisão comercial
-- Fase 1 vende **só no Brasil**, em BRL, pelo **Asaas** (Pix, boleto e cartão). Plano único Pro v3: R$ 99,90/mês e R$ 899,10/ano (−25%).
+- Fase 1 vende **só no Brasil**, em BRL, pelo **Asaas** (Pix, boleto e cartão). Plano único Pro v3: R$ 99,90/mês (anual R$ 899,10 cadastrado e **suspenso** desde 26/12/2026: `scripts/billing/anual_suspender.sql`).
 - **Stripe preservada e desligada para novas contratações brasileiras** (mig 55: `billing_markets.br.payment_provider = 'asaas'`;
   `app.billing_sellable_price` só vende onde o provedor do mercado é Stripe). Assinantes Stripe existentes continuam
   funcionando: portal, cancelamento, reativação, webhook e reconciliação inalterados. Nenhuma assinatura é removida.
