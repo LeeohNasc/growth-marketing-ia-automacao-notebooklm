@@ -437,3 +437,5 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
   - responsividade: 4 editores × 5 tamanhos, sem rolagem horizontal e sem botões cortados.
 - **Regressão:** e2e editorial com 74 aprovados, 0 falhas e 6 pulados (suíte longa), incluindo os 7 de `split.spec.ts` com MP4 real; tsc, eslint e build limpos.
 - **Risco residual registrado:** `docs/telasplit/RISCO_EXPORTACAO_SIMULTANEA.md`.
+- **Deploy da homologação:** `dpl_DW1itqR6q5trDEU7rWy21rox22Q2` (commit `4360c6a`), promovido para criaflow-demo.vercel.app. **Rollback:** promover `dpl_GWvZfB6ZcFfmK1utJdewnaPTCHaG` (rodada 18).
+- **Checagens pós-deploy:** páginas públicas 200; webhook sem token e com token falso 401; editor sem login 307; 57 migrations; teste Asaas aberto intacto.
