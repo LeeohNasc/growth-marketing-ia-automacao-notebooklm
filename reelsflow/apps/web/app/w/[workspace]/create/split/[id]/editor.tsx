@@ -75,6 +75,22 @@ async function sniffVideo(file: Blob): Promise<"video/mp4" | "video/quicktime" |
   return null;
 }
 
+const RENDER_LEASE_MS = 120_000;
+const RENDER_RENEW_MS = 20_000;
+/** Identifica este navegador na concessão de exportação; sobrevive a recarregar/fechar a aba. */
+function renderLease(projectId: string): string {
+  const key = `zellon:split:concessao:${projectId}`;
+  try {
+    const v = localStorage.getItem(key);
+    if (v) return v;
+    const n = crypto.randomUUID();
+    localStorage.setItem(key, n);
+    return n;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
 export function SplitEditor(props: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [title, setTitle] = useState(props.project.title);
@@ -136,7 +152,10 @@ export function SplitEditor(props: Props) {
   const alreadyExported = serverCurrent || exportedSig === exportSig;
   const busy = render.phase === "rendering" || render.phase === "uploading";
   const edit = props.canEdit && !busy;
-  const interrupted = isStaleStudioRender(props.project.renderStatus, props.project.renderStartedAt);
+  // A concessão de exportação expira em 120 s sem renovação (migration 62).
+  const [mountedAt] = useState(() => Date.now());
+  const interrupted = isStaleStudioRender(props.project.renderStatus, props.project.renderStartedAt) ||
+    (props.project.renderStatus === "rendering" && !!props.project.renderStartedAt && mountedAt - Date.parse(props.project.renderStartedAt) > RENDER_LEASE_MS);
 
   useEffect(() => {
     if (!busy) return;
@@ -468,12 +487,22 @@ export function SplitEditor(props: Props) {
     const ac = new AbortController();
     abortRef.current = ac;
     setRender({ phase: "rendering", progress: 0 });
+    // Concessão do servidor: um dispositivo por vez exporta este projeto (migration 62).
+    const lease = renderLease(props.project.id);
+    let renew: ReturnType<typeof setInterval> | null = null;
     try {
-      const { error: startError } = await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: "rendering" });
+      const { error: startError } = await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: "rendering", p_lease: lease });
       if (startError) {
-        setRender({ phase: "error", progress: 0, message: "Não foi possível iniciar a exportação. Verifique a conexão e tente novamente." });
+        setRender({
+          phase: "error",
+          progress: 0,
+          message: startError.code === "55P03"
+            ? "Este projeto já está sendo exportado em outro dispositivo. Aguarde terminar; se aquela exportação foi interrompida, tente de novo em 2 minutos."
+            : "Não foi possível iniciar a exportação. Verifique a conexão e tente novamente.",
+        });
         return;
       }
+      renew = setInterval(() => void supabase.rpc("renew_split_render", { p_project: props.project.id, p_lease: lease }), RENDER_RENEW_MS);
       const r = await renderSplitVideo(cfg, { top: src.top.blob, bottom: src.bottom.blob }, { signal: ac.signal, captions: cap?.on && timelineCues.length ? { cues: timelineCues, style: cap.style } : null, onProgress: (p) => setRender((x) => ({ ...x, progress: p })) });
       const url = URL.createObjectURL(r.blob);
       setRender({ phase: "uploading", progress: 1, url, audioPath: r.audioPath });
@@ -485,9 +514,10 @@ export function SplitEditor(props: Props) {
       setExportedSig(sig);
     } catch (e) {
       const message = e instanceof SplitRenderError ? e.message : "Falha inesperada ao gerar o vídeo.";
-      await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: e instanceof SplitRenderError && e.code === "canceled" ? "draft" : "error", p_error: message });
+      await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: e instanceof SplitRenderError && e.code === "canceled" ? "draft" : "error", p_error: message, p_lease: lease });
       setRender((x) => ({ ...x, phase: "error", message }));
     } finally {
+      if (renew) clearInterval(renew);
       abortRef.current = null;
     }
   }

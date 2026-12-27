@@ -439,3 +439,21 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
 - **Risco residual registrado:** `docs/telasplit/RISCO_EXPORTACAO_SIMULTANEA.md`.
 - **Deploy da homologação:** `dpl_DW1itqR6q5trDEU7rWy21rox22Q2` (commit `4360c6a`), promovido para criaflow-demo.vercel.app. **Rollback:** promover `dpl_GWvZfB6ZcFfmK1utJdewnaPTCHaG` (rodada 18).
 - **Checagens pós-deploy:** páginas públicas 200; webhook sem token e com token falso 401; editor sem login 307; 57 migrations; teste Asaas aberto intacto.
+
+## Rodada 20: Tela Dividida, trava de exportação entre dispositivos (27/12/2026)
+- **Migration 62** `split_render_lease`, aplicada só na homologação:
+  - coluna anulável `render_lease`;
+  - gatilho que limpa a concessão fora de "rendering";
+  - `set_split_render_state(+p_lease)` recusa outro dispositivo com 55P03;
+  - `renew_split_render`.
+- **Cliente:** concessão por navegador em localStorage, renovação a cada 20 s, mensagem própria, aviso de "interrompida" após 2 min.
+- **Backup:** antes da aplicação foram registrados o md5 da função, as contagens e o md5 de `split_projects`. Depois da aplicação e dos testes, o md5 de `split_projects` ficou idêntico (`2acbd5d0…`).
+- **Rollback:** `supabase/rollback/20270108_rollback_migration_62.sql`. No local: aplicar → reverter (md5 original `55c0787a…` restaurado, coluna e gatilho removidos) → reaplicar. As 3 funções têm md5 idêntico entre local e homologação.
+- **Testes:**
+  - SQL, 13/13 no local e 13/13 na homologação (transação abortada, nada gravado): só um dispositivo inicia; chamada antiga sem concessão recusada; erro atrasado de outro dispositivo não derruba; renovação só pelo dono; falha libera na hora; concessão abandonada expira após 120 s e protege antes disso; mesmo navegador reinicia; cancelar limpa; `render_lease` não é gravável pelo usuário.
+  - Navegador real, 2 dispositivos isolados, 8/8: clique simultâneo exporta só 1 (Biblioteca +1); falha no envio libera e o outro conclui logo depois; aba fechada no meio bloqueia o outro dispositivo, que exporta normalmente após 2 min reais.
+- **Regressão:**
+  - e2e editorial: 74 aprovados, 0 falhas, 6 pulados;
+  - domínio: 422/422;
+  - banco limpo com todas as migrations + RLS: 403 + 64 + 173 aprovados;
+  - tsc, eslint e build limpos.

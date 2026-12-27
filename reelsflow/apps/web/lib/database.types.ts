@@ -386,7 +386,8 @@ export type Database = {
       set_card_render_state: { Args: { p_card: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
       attach_card_render: { Args: { p_card: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_editorial_card: { Args: { p_card: string }; Returns: string };
-      set_split_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
+      set_split_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null; p_lease?: string | null }; Returns: CardRenderStatus };
+      renew_split_render: { Args: { p_project: string; p_lease: string }; Returns: boolean };
       attach_split_render: { Args: { p_project: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_split_project: { Args: { p_project: string }; Returns: string };
       delete_split_project: { Args: { p_project: string }; Returns: undefined };

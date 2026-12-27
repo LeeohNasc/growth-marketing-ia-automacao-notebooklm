@@ -1,6 +1,17 @@
 # Risco residual: exportações simultâneas da Tela Dividida em dispositivos diferentes
 
-**Situação em 27/12/2026:** aceito temporariamente. A correção exige proteção no servidor, o que não foi autorizado nesta etapa.
+**Situação:** CORRIGIDO na homologação em 27/12/2026 (migration 62, rodada 20). O histórico abaixo fica como registro.
+
+## Correção aplicada (rodada 20)
+- Concessão por navegador (`render_lease`). Vale 120 s e é renovada a cada 20 s por `renew_split_render`. Outro dispositivo recebe 55P03 e vê "Este projeto já está sendo exportado em outro dispositivo…".
+- Uma falha normal libera na hora. Uma aba fechada ou travada expira sozinha em até 2 min, então não há bloqueio permanente.
+- Um erro atrasado de outro dispositivo não derruba a exportação em andamento.
+- Reversão: `supabase/rollback/20270108_rollback_migration_62.sql`. Testada no local; restaura a função original com md5 idêntico (`55c0787a…`).
+- **Limite:** renderizações acima de 2 min em aba em segundo plano dependem de o navegador manter o timer a pelo menos 1×/min (Chrome mantém). Se ele parar, a concessão expira e outro dispositivo pode começar. O efeito volta a ser só uma cópia extra, nunca perda de dados.
+
+---
+
+**Situação anterior (27/12/2026):** aceito temporariamente.
 
 ## O que está coberto hoje
 - **Mesmo navegador, várias abas:** trava `navigator.locks` por projeto. A segunda aba recebe "Este projeto já está sendo exportado em outra aba."
