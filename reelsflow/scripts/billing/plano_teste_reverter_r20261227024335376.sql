@@ -11,7 +11,7 @@ declare
   ver  constant uuid := 'f71a1f29-66f8-44b6-8d0e-9f7ea6418ad0';
   pm   constant uuid := '2c6fe91a-abf0-42ba-b7e3-59ffbadd7605';
   pa   constant uuid := 'd0003459-d961-4a91-bb61-0df615e93705';
-  e backup_plano_teste.execucao; ant public.subscriptions; n int; res jsonb;
+  e backup_plano_teste.execucao; n int; res jsonb;
 begin
   select * into e from backup_plano_teste.execucao where run_id = run and revertido_em is null and workspace_id = ws for update;
   if e.run_id is null then raise exception 'execução % não está aberta para o workspace', run; end if;
@@ -27,14 +27,15 @@ begin
   delete from public.billing_checkout_sessions where id = chk and workspace_id = ws and provider_ref = sub and price_row_id = pm;
   get diagnostics n = row_count; if n <> 1 then raise exception 'checkout: % linhas', n; end if;
 
-  ant := jsonb_populate_record(null::public.subscriptions, e.sub_antes);
-  update public.subscriptions s set plan = ant.plan, status = ant.status, limits = ant.limits, provider_ref = ant.provider_ref,
-    plan_version_id = ant.plan_version_id, provider = ant.provider, stripe_customer_id = ant.stripe_customer_id,
-    stripe_subscription_id = ant.stripe_subscription_id, stripe_price_id = ant.stripe_price_id, billing_interval = ant.billing_interval,
-    provider_status = ant.provider_status, current_period_end = ant.current_period_end, cancel_at_period_end = ant.cancel_at_period_end,
-    trial_end = ant.trial_end, provider_synced_at = ant.provider_synced_at, market = ant.market, asaas_customer_id = ant.asaas_customer_id,
-    asaas_subscription_id = ant.asaas_subscription_id, asaas_billing_type = ant.asaas_billing_type, asaas_price_row_id = ant.asaas_price_row_id
-   where s.workspace_id = ws and s.asaas_customer_id = cus;
+  perform 1 from public.subscriptions where workspace_id = ws for update; -- trava a linha até o fim da transação
+  -- assinatura: o teste mudou SÓ asaas_customer_id. Qualquer outra diferença em relação ao backup aborta (nada é sobrescrito).
+  if (select (to_jsonb(s) - 'updated_at' - 'asaas_customer_id') <> (e.sub_antes - 'updated_at' - 'asaas_customer_id')
+        from public.subscriptions s where s.workspace_id = ws) then
+    raise exception 'assinatura tem diferenças além do cliente do teste; nada alterado';
+  end if;
+  if e.sub_antes ->> 'asaas_customer_id' is not null then raise exception 'backup já tinha cliente Asaas; reversão não se aplica'; end if;
+  update public.subscriptions set asaas_customer_id = null
+   where workspace_id = ws and asaas_customer_id = cus;
   get diagnostics n = row_count; if n <> 1 then raise exception 'assinatura: % linhas', n; end if;
 
   delete from public.billing_prices where id in (pm, pa) and plan_version_id = ver;
