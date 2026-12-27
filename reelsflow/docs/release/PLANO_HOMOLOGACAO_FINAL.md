@@ -32,7 +32,7 @@ válido do Sandbox. Antes de começar: `select app.ops_health_check()` (base) e 
 |---|---|---|---|
 | E1 | Convite → cadastro → e-mail de confirmação | e-mail chega; link abre `criaflow-demo.vercel.app/auth/confirm…` (não localhost) → onboarding | host do link, captura do onboarding |
 | E2 | "Esqueci minha senha" com a conta de teste | e-mail chega; link leva a `/reset-password`; nova senha funciona; senha antiga recusada | idem |
-| A1 | Checkout mensal **Pix** | redireciona para `sandbox.asaas.com/i/…`; assinatura R$ 99,90 MONTHLY no painel; plano ainda Starter | id da assinatura, `subscriptions` antes/depois |
+| A1 | Checkout mensal **Pix** (parcial OK em 27/12 com plano de teste revertido; ver TEST_STATUS rodada 16 — sem plano vendável ativo o app devolve `plan_unavailable`) | redireciona para `sandbox.asaas.com/i/…`; assinatura R$ 99,90 MONTHLY no painel; plano ainda Starter | id da assinatura, `subscriptions` antes/depois |
 | A2 | Confirmar o Pix no Sandbox (painel do Sandbox ou `POST /v3/payments/{id}/receiveInCash`) | webhook entregue (200) → plano ativo, `current_period_end` ≈ +1 mês; reentrega do mesmo evento = `duplicate` | `billing_events` (processed), log de entregas do Asaas |
 | A3 | Checkout anual **cartão** (só se P5) com cartão de teste da documentação do Sandbox | R$ 899,10 YEARLY; ativo; período ≈ +1 ano | idem |
 | A4 | Checkout **boleto** em outro workspace | link do boleto; pendente não libera plano | idem |

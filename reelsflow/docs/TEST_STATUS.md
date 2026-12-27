@@ -351,3 +351,32 @@ Validação comercial ponta a ponta na homologação **não executada**: depende
 | `ASAAS_WEBHOOK_TOKEN` | tipo *Sensitive* na Vercel (ilegível) → precisa ser substituído pelo proprietário para poder ser repetido no Asaas |
 | Pré-checagem (somente leitura) | FALTA `ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, webhook Asaas; OK demais variáveis, conta Sandbox APPROVED, rotas protegidas 401 |
 | Plano anual / mensal | anual suspenso (`active=false`), mensal R$ 99,90 ativo — sem alteração |
+
+## Rodada 27/12/2026 (16) — A1 parcial com plano de teste reversível (homologação + Asaas Sandbox)
+
+Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro em `backup_plano_teste` (preservado).
+
+- Destinos conferidos antes de escrever: Supabase `criaflow-demo` (`oejdfucnvrsusdbjkfmm`, o mesmo do `NEXT_PUBLIC_SUPABASE_URL` da Vercel),
+  projeto Vercel `criaflow-demo`, `ASAAS_ALLOW_LIVE` ausente, Asaas Sandbox 200 e Asaas produção 401 pela sessão.
+- Achado: nenhum plano tinha preço Asaas vendável (R$ 99,90 está só no Pro V3, em rascunho), então o checkout real devolvia `plan_unavailable`.
+  Para testar, criei temporariamente o plano `teste_homolog` (mensal 9990 ativo, anual 89910 inativo). Pro V3 não foi tocado.
+- Cliente fictício `cus_000010580238` criado no Sandbox: sem e-mail, sem telefone, `notificationDisabled=true`.
+- **Checkout Pix pelo app publicado** (login do usuário demo): HTTP 303 para `sandbox.asaas.com/i/…`. No Sandbox:
+  assinatura `sub_9w8bk3kadiyqm6iy` (99,90 MONTHLY PIX, referência externa `workspace:checkout`), com 1 cobrança PENDING.
+  Plano do workspace continuou Starter. **Comprova:** `ASAAS_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY` da Vercel funcionam juntas.
+- Reversão no Sandbox: assinatura e cliente excluídos (`deleted: true`), depois de conferir a referência externa.
+- Reversão no banco: `scripts/billing/plano_teste_reverter_r20261227024335376.sql`, com IDs literais e contagem exata por passo.
+  Na assinatura, só `asaas_customer_id` foi alterado, com trava; abortaria diante de qualquer outra diferença.
+  Ensaiado localmente com mudança concorrente (abortou sem sobrescrever) e sem ela (reverteu).
+
+| Medida | Antes | Depois |
+|---|---|---|
+| md5 da assinatura (sem `updated_at`) | `fd58f5c7…8f5b` | `fd58f5c7…8f5b` |
+| checkouts / pagamentos do workspace | 0 / 0 | 0 / 0 |
+| Pro V3 | draft | draft |
+| md5 das versões do plano `pro` | `ed2d9bf0…e0e9` | `ed2d9bf0…e0e9` |
+| md5 de todos os preços | `d323e354…7e07` | `d323e354…7e07` |
+| planos no catálogo | 5 | 5 |
+
+**Não validado:** webhook (P2), confirmação de pagamento e ativação (A2), cancelamento, conciliação e demais itens (A3–A9).
+**Pendente para vender:** um plano com preço Asaas ativo. Isso exige autorizar a ativação do Pro V3 ou outro plano: decisão do proprietário.
