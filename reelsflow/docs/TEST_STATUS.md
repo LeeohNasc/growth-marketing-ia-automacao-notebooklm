@@ -457,3 +457,6 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
   - domínio: 422/422;
   - banco limpo com todas as migrations + RLS: 403 + 64 + 173 aprovados;
   - tsc, eslint e build limpos.
+- **Deploy da homologação:** `dpl_5wd8vdg9fTJ64LF66D5EYtsyYPvC` (commit `1c43841`), promovido. **Rollback do app:** `dpl_DW1itqR6q5trDEU7rWy21rox22Q2`.
+- **Checagens:** páginas públicas 200 (inclui `/forgot-password`), webhook com token falso 401, editor sem login 307, teste Asaas aberto intacto (plano, 2 gatilhos, 0 eventos).
+- **Consolidação da versão:** `docs/RELEASE_V1_BRASIL.md`.
