@@ -5,6 +5,7 @@ import {
   CAPTION_PRESET_IDS,
   CAPTION_PRESET_LABEL,
   TRANSCRIBE_LANGUAGES,
+  TRANSCRIBE_SPOKEN,
   captionsOnTimeline,
   captionsToSrt,
   captionsToVtt,
@@ -20,6 +21,7 @@ import {
   type StudioCaptions,
   type StudioConfig,
   type TranscribeLanguage,
+  type TranscribeSpoken,
   formatClock,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
@@ -62,7 +64,7 @@ export function CaptionsPanel({
   transcribe: TranscribeState;
   fontError: string | null;
   onChange: (next: StudioCaptions) => void;
-  onTranscribe: (mediaId: string, language: TranscribeLanguage) => void;
+  onTranscribe: (mediaId: string, spoken: TranscribeSpoken, target: TranscribeLanguage | null) => void;
   onSeek: (t: number) => void;
 }) {
   const mediaIds = [...new Set(cfg.clips.map((c) => c.mediaId))];
@@ -70,6 +72,9 @@ export function CaptionsPanel({
   const media = picked && mediaIds.includes(picked) ? picked : focusMedia && mediaIds.includes(focusMedia) ? focusMedia : (mediaIds[0] ?? null);
   const track = media ? caps.tracks[media] : undefined;
   const [lang, setLang] = useState<TranscribeLanguage>(track?.language ?? "pt");
+  // idioma FALADO (o que está no áudio; "auto" detecta) é separado do idioma DESEJADO das legendas ("same" = sem tradução)
+  const [spoken, setSpoken] = useState<TranscribeSpoken>("auto");
+  const [target, setTarget] = useState<TranscribeLanguage | "same">(track?.language ?? "pt");
   const [srtMsg, setSrtMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const st = caps.style;
@@ -161,7 +166,8 @@ export function CaptionsPanel({
           </label>
           <label className="grid gap-1 text-[11px] text-muted-foreground">
             Idioma falado
-            <NativeSelect value={lang} onChange={(e) => setLang(TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "pt")} disabled={!edit}>
+            <NativeSelect value={spoken} onChange={(e) => setSpoken(TRANSCRIBE_SPOKEN.find((l) => l === e.target.value) ?? "auto")} disabled={!edit} data-testid="captions-spoken">
+              <option value="auto">Detectar automaticamente</option>
               {TRANSCRIBE_LANGUAGES.map((l) => (
                 <option key={l} value={l}>
                   {LANG_LABEL[l]}
@@ -169,8 +175,29 @@ export function CaptionsPanel({
               ))}
             </NativeSelect>
           </label>
+          <label className="grid gap-1 text-[11px] text-muted-foreground">
+            Idioma das legendas
+            <NativeSelect
+              value={target}
+              onChange={(e) => {
+                const v = TRANSCRIBE_LANGUAGES.find((l) => l === e.target.value) ?? "same";
+                setTarget(v);
+                if (v !== "same") setLang(v); // SRT importado e legendas manuais seguem o idioma escolhido
+              }}
+              disabled={!edit}
+              data-testid="captions-target"
+            >
+              <option value="same">Igual ao falado (sem tradução)</option>
+              {TRANSCRIBE_LANGUAGES.map((l) => (
+                <option key={l} value={l}>
+                  {LANG_LABEL[l]}
+                </option>
+              ))}
+            </NativeSelect>
+            <span className="text-[10px] leading-snug">Se for diferente do falado, as legendas são traduzidas pela IA, com os mesmos tempos.</span>
+          </label>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={() => onTranscribe(media, lang)} disabled={!edit || transcribe.phase === "running"} data-testid="captions-transcribe">
+            <Button type="button" size="sm" onClick={() => onTranscribe(media, spoken, target === "same" ? null : target)} disabled={!edit || transcribe.phase === "running"} data-testid="captions-transcribe">
               <Wand2 className="size-3.5" aria-hidden /> {transcribe.phase === "running" ? "Processando…" : "Gerar legendas"}
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={!edit}>

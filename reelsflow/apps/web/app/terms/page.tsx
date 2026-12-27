@@ -33,7 +33,8 @@ export default function TermsPage() {
       <h2>4. Inteligência artificial e legendas automáticas</h2>
       <p>
         Textos, sugestões, cortes e legendas gerados automaticamente podem conter erros. Revise antes de publicar. As legendas automáticas
-        transcrevem a fala no idioma original do vídeo e não fazem tradução. Ações sugeridas pela IA só são executadas após a sua confirmação.
+        transcrevem a fala no idioma original do vídeo e, se você escolher outro idioma para as legendas, o texto é traduzido por IA,
+        mantendo os tempos; a tradução pode conter imprecisões. Ações sugeridas pela IA só são executadas após a sua confirmação.
       </p>
       <h2>5. Contas conectadas</h2>
       <p>Você pode desconectar contas a qualquer momento. Nunca solicitamos a senha das suas redes sociais.</p>

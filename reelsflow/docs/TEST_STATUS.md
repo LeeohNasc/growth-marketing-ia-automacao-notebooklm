@@ -298,3 +298,16 @@ estar em coreano". Domínio 417/417 (+4), transcrição 19/19, rotas 56/56, beta
 | SMTP do Supabase | log do Auth | Resend configurado, **domínio não verificado**: envio a terceiros recusado (550 "only send testing emails to your own email address"); envio ao e-mail do dono aceito (200) |
 | URL Configuration do Auth | log do Auth (`referer` = `http://localhost:3000`) | Site URL/Redirect URLs não configuradas: links de e-mail tendem a apontar para localhost (inferência; confirmar no e-mail recebido) |
 Validação comercial ponta a ponta na homologação **não executada**: depende dos itens acima. Pro V3 não ativado.
+
+
+## Rodada 27/12/2026 (11) — tradução automática de legendas (`dpl_6jrZHCyRkttYV5QW32Mi8yC3pQEV`, 56 migrations)
+| Verificação | Resultado |
+|---|---|
+| Banco local · rotas · worker · domínio | 399/399 · 62/62 (+6 tradução) · 178/178 · 422/422 (+5) |
+| Vídeo real em coreano (homologação, API): "auto" → detectado `ko`, 33 trechos; tradução pt | 33/33 linhas, tempos idênticos, US$ 0,00036 |
+| Repetição | transcrição e tradução do cache, sem custo; idioma detectado preservado |
+| Pedido "português" sem detecção | 422 com orientação para usar detecção + idioma das legendas |
+| Interface (projeto temporário, removido ao final) | campos separados; "Traduzindo do coreano para o português…"; 33 legendas pt salvas; sem erro JS |
+| Segurança e custo da rota (simulado) | sem sessão/origem/entrada inválida/fora do workspace/leitor → recusado sem gasto; teto mensal esgotado → 429 antes do provedor; resposta incompleta/ inválida/ erro → nada aplicado |
+| Regressão: fluxos completos · beta-fluxos · comercial · Landing V5 | 11/11 · 10/10 · 12/12 · 200 sem erro JS |
+| Custo total do teste | transcrição 60 s (284/600 s no mês); IA US$ 0,0007 (US$ 0,054 de US$ 5 no mês); orçamento inalterado |

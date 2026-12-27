@@ -82,3 +82,28 @@ export function transcriptLanguageMismatch(segments: TranscriptSegment[]): { mis
   if (best.name === "chinês" && (text.match(FOREIGN_SCRIPTS[1]!.re) ?? []).length > 0) best.name = "japonês";
   return foreign / letters > 0.3 ? { mismatch: true, detected: best.name } : { mismatch: false };
 }
+
+/** Idioma falado: um dos idiomas de legenda ou detecção automática pelo provedor. */
+export const TRANSCRIBE_SPOKEN = [...TRANSCRIBE_LANGUAGES, "auto"] as const;
+export type TranscribeSpoken = (typeof TRANSCRIBE_SPOKEN)[number];
+
+const WHISPER_NAMES: Record<string, string> = {
+  portuguese: "pt", english: "en", spanish: "es", korean: "ko", japanese: "ja", chinese: "zh", french: "fr", german: "de",
+  italian: "it", russian: "ru", arabic: "ar", hindi: "hi", turkish: "tr", dutch: "nl", polish: "pl", ukrainian: "uk",
+  thai: "th", vietnamese: "vi", indonesian: "id", hebrew: "he", greek: "el", swedish: "sv", catalan: "ca", romanian: "ro",
+  tagalog: "tl", malay: "ms", czech: "cs", hungarian: "hu", danish: "da", finnish: "fi", norwegian: "no",
+};
+/** Nome devolvido pelo Whisper ("korean", "Korean" ou "ko") → código curto; desconhecido/ inválido → null. */
+export function whisperLanguageCode(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim().toLowerCase();
+  if (/^[a-z]{2}$/.test(v)) return v;
+  return WHISPER_NAMES[v] ?? (/^[a-z]{3,24}$/.test(v) ? v : null);
+}
+const LANGUAGE_NAME_PT: Record<string, string> = {
+  pt: "português", en: "inglês", es: "espanhol", ko: "coreano", ja: "japonês", zh: "chinês", fr: "francês", de: "alemão",
+  it: "italiano", ru: "russo", ar: "árabe", hi: "hindi", tr: "turco", nl: "holandês", pl: "polonês", uk: "ucraniano",
+  th: "tailandês", vi: "vietnamita", id: "indonésio", he: "hebraico", el: "grego",
+};
+/** Nome do idioma em português para mensagens ("ko" → "coreano"); desconhecido → o próprio código. */
+export const languageNamePt = (code: string | null | undefined) => (code ? (LANGUAGE_NAME_PT[code] ?? code) : "idioma desconhecido");

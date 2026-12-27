@@ -258,7 +258,7 @@ export type Database = {
         Relationships: [];
       };
       studio_transcripts: {
-        Row: { id: string; workspace_id: string; media_id: string; media_sha256: string; language: string; model: string; engine_version: number; duration_ms: number; segments: Json; job_id: string | null; created_by: string | null; created_at: string };
+        Row: { id: string; workspace_id: string; media_id: string; media_sha256: string; language: string; model: string; engine_version: number; duration_ms: number; segments: Json; job_id: string | null; created_by: string | null; created_at: string; detected_language: string | null };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -471,6 +471,10 @@ export type Database = {
       transcribe_finish: {
         Args: { p_job: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null; p_server_key: string };
         Returns: Json;
+      };
+      transcribe_set_detected_language: {
+        Args: { p_job: string; p_language: string; p_server_key: string };
+        Returns: boolean;
       };
       transcribe_usage: {
         Args: { p_workspace: string };

@@ -72,7 +72,8 @@ export default function PrivacyPage() {
         <strong>Legendas automáticas e cortes automáticos (transcrição):</strong> quando você pede legendas automáticas ou cortes automáticos, o
         áudio do vídeo (o arquivo enviado ou somente o áudio extraído dele) é enviado à Groq para transcrever a fala. O texto transcrito fica
         guardado no Zellon AI junto ao vídeo, para não transcrever de novo, e é apagado quando o vídeo é excluído definitivamente. Nos cortes
-        automáticos, o texto transcrito também é enviado à Groq para sugerir os melhores trechos.{" "}
+        automáticos, o texto transcrito também é enviado à Groq para sugerir os melhores trechos e, quando você escolhe legendas em outro
+        idioma, para traduzi-lo. O texto traduzido fica apenas no seu projeto.{" "}
         <strong>[A validar juridicamente: transferência internacional, base legal e prazo de retenção de dados pela Groq.]</strong>
       </p>
       <h2>5. Retenção</h2>

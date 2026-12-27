@@ -3,6 +3,9 @@
 Atualizado em 23/12/2026. Substitui `PROJECT_STATUS.md` (retrato da CriaFlow V2.0, mantido como histórico).
 Leia junto: `MASTER_BACKLOG.md`, `TEST_STATUS.md`, `HISTORICO_MIGRATIONS.md`, `ROADMAP.md`.
 
+## 27/12/2026 (rodada 11) — tradução automática de legendas (exceção autorizada ao congelamento)
+- Idioma falado (com detecção) separado do idioma das legendas; tradução por IA preservando os tempos, nas cotas e tetos existentes.
+
 ## 26/12/2026 (rodada 9) — RC final congelado
 - Oferta anual suspensa (reversível); mensal R$ 99,90; textos jurídicos corrigidos (preliminares); funcionalidades congeladas.
 

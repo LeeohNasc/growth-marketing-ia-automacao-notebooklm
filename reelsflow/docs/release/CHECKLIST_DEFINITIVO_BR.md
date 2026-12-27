@@ -1,7 +1,7 @@
 # Zellon AI — versão final do Release Candidate Brasil (RC final, 26/12/2026) e procedimento de lançamento
 
 **Congelamento:** a partir deste RC, nenhuma funcionalidade nova entra na branch `claude/zellon-estabilizacao`; só correções
-de defeito, textos jurídicos aprovados e configuração. Pedidos novos (ex.: tradução automática de legendas) vão para depois do lançamento.
+de defeito, textos jurídicos aprovados e configuração. Exceção autorizada em 27/12/2026: tradução automática de legendas (mig 60). Pedidos novos (ex.: tradução automática de legendas) vão para depois do lançamento.
 
 Fase 1 vende só no Brasil pelo **Asaas**; Stripe preservada (preços BRL/USD em teste) para a expansão internacional.
 Guia de painéis: `GUIA_CONFIGURACAO.md`. Textos jurídicos: `REVISAO_JURIDICA.md`. Anual: `../COST_MODEL.md` (seção "Plano anual").
@@ -9,8 +9,8 @@ Guia de painéis: `GUIA_CONFIGURACAO.md`. Textos jurídicos: `REVISAO_JURIDICA.m
 ## 1. Versão final (homologação `criaflow-demo`)
 | Item | Estado |
 |---|---|
-| Banco | 55 migrations (até a 59); backups `backup_m57`, `backup_m58`, `backup_m59`, `backup_convite`, `backup_limpeza_testes` |
-| App | `dpl_BZxZ65TCLBXN7RnCLpfTe7BddTUb` (rollback `dpl_GpaXe4GeS6XLKfuwdEBo2nGbwrsp`) · branch `claude/zellon-estabilizacao` |
+| Banco | 56 migrations (até a 60); backups `backup_m57`, `backup_m58`, `backup_m59`, `backup_convite`, `backup_limpeza_testes` |
+| App | `dpl_6jrZHCyRkttYV5QW32Mi8yC3pQEV` (rollback `dpl_BZxZ65TCLBXN7RnCLpfTe7BddTUb`) · branch `claude/zellon-estabilizacao` |
 | Worker | v9 (rollback `docs/rollback/worker-tick-homolog-v8/`) |
 | Acesso | **cadastro só por convite** (`app.beta_settings.invite_only = true`); reversão: `update app.beta_settings set invite_only = false` |
 | Cotas | por plano ligadas; teto mensal global IA US$ 5 e transcrição 600 s; diários e acumulado inalterados (`scripts/billing/quotas_homolog.sql`). Fase paga: `scripts/billing/quotas_comerciais.sql` (portão `ai_budget_approved`) |
@@ -37,7 +37,7 @@ Guia de painéis: `GUIA_CONFIGURACAO.md`. Textos jurídicos: `REVISAO_JURIDICA.m
 (Pix, boleto, cartão, webhook, ativação, renovação, inadimplência, estorno, cancelamento, conciliação). P4–P7 decididos.
 **D-1 (produção, autorização expressa):**
 1. Backup verificado da produção e restauração isolada comprovada (`scripts/backup/run-production-backup.sh`).
-2. Migrations 54→59 em ordem; antes de cada uma, ensaio do rollback (`docs/rollback/m5x_homologacao.sql`) em transação abortada.
+2. Migrations 54→60 em ordem; antes de cada uma, ensaio do rollback (`docs/rollback/m5x_homologacao.sql`) em transação abortada.
 3. `invite_only = true`; `quotas_comerciais.sql` com o nº de clientes aprovado; preços Asaas `livemode = true` só mensal, ou cadastrar o anual e rodar `anual_suspender.sql -v livemode=true`.
 4. Vercel produção: `ASAAS_API_KEY` (produção), `ASAAS_ALLOW_LIVE=1`, `ASAAS_WEBHOOK_TOKEN` novo, `SUPABASE_SERVICE_ROLE_KEY` da produção, `BILLING_RECONCILE_TOKEN` novo; build com `ZELLON_LANDING_V5=1`. Stripe Live desligada.
 5. Ativação do Pro V3 (se P7 autorizado).

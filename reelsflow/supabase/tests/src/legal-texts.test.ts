@@ -11,6 +11,9 @@ describe("textos jurídicos", () => {
   it("privacidade informa o envio do áudio à Groq na transcrição e não nega envio de vídeo de forma absoluta", () => {
     expect(privacy).toMatch(/áudio do vídeo .* é enviado à Groq para transcrever/);
     expect(privacy).not.toMatch(/nem arquivos de vídeo; a pessoa/);
+    expect(privacy).toMatch(/para traduzi-lo/);
+    expect(terms).toMatch(/traduzido por IA, mantendo os tempos/);
+    expect(terms).not.toMatch(/não fazem tradução/);
   });
   it("privacidade informa os dados enviados à Asaas e a lista de operadores", () => {
     expect(privacy).toMatch(/nome, CPF ou CNPJ e e-mail são enviados à Asaas/);

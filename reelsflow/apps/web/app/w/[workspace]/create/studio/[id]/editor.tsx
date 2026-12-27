@@ -100,6 +100,9 @@ import {
   type StudioConfig,
   type StudioCaptions,
   type TranscribeLanguage,
+  TRANSCRIBE_LANGUAGES,
+  languageNamePt,
+  type TranscribeSpoken,
   captionsOnTimeline,
   normalizeCaptions,
   segmentsToCues,
@@ -141,6 +144,7 @@ import { TextPanel } from "./text-panel";
 import { CaptionsPanel, type CaptionSaveState, type TranscribeState } from "./captions-panel";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { transcribeMedia } from "@/lib/studio/transcribe-client";
+import { translateSegments } from "@/lib/studio/translate-client";
 import { Timeline } from "./timeline";
 import { Narration } from "./narration";
 import { EditingPresets } from "./editing-presets";
@@ -1126,7 +1130,7 @@ export function StudioEditor(props: Props) {
 
   /** Transcrição (rota do servidor; MOV/arquivo grande: extrai o áudio antes). Desligada no ambiente → mensagem. */
   const runTranscribe = useCallback(
-    async (mediaId: string, language: TranscribeLanguage) => {
+    async (mediaId: string, language: TranscribeSpoken, target: TranscribeLanguage | null) => {
       setTranscribe({ phase: "running", message: "Pedindo a transcrição…" });
       const name = library.find((m) => m.id === mediaId)?.name ?? "vídeo";
       const r = await transcribeMedia({
@@ -1152,12 +1156,37 @@ export function StudioEditor(props: Props) {
         setTranscribe({ phase: "error", message: r.message });
         return;
       }
-      const cues = segmentsToCues(r.segments, { idPrefix: `t${Date.now().toString(36)}` });
+      // idioma das legendas diferente do falado → traduz só os textos (tempos da transcrição preservados)
+      const spoken = r.detected ?? (language === "auto" ? null : language);
+      const finalLang = target ?? (TRANSCRIBE_LANGUAGES.find((l) => l === spoken) ?? null);
+      let segs = r.segments;
+      if (target && spoken !== target && segs.some((s) => s.t.trim())) {
+        const from = spoken ? `do ${languageNamePt(spoken)} ` : "";
+        setTranscribe({ phase: "running", message: `Traduzindo ${from}para o ${languageNamePt(target)}…` });
+        const tr = await translateSegments({
+          workspaceId: props.workspaceId,
+          mediaId,
+          target,
+          source: spoken,
+          segments: segs,
+          onProgress: (d, n) => n > 1 && setTranscribe({ phase: "running", message: `Traduzindo ${from}para o ${languageNamePt(target)}… ${d}/${n}` }),
+        });
+        if (!tr.ok) {
+          setTranscribe({ phase: "error", message: `${tr.message} A transcrição já está salva: tentar de novo não cobra a transcrição outra vez.` });
+          return;
+        }
+        segs = tr.segments;
+      }
+      if (!finalLang) {
+        setTranscribe({ phase: "error", message: `A fala está em ${languageNamePt(spoken)}. Escolha o idioma das legendas (português, inglês ou espanhol) para traduzir.` });
+        return;
+      }
+      const cues = segmentsToCues(segs, { idPrefix: `t${Date.now().toString(36)}` });
       if (!cues.length) {
         setTranscribe({ phase: "error", message: "Nenhuma fala encontrada no vídeo." });
         return;
       }
-      changeCaps((c) => setTrack(c, mediaId, { language, source: "transcript", cues }));
+      changeCaps((c) => setTrack(c, mediaId, { language: finalLang, source: "transcript", cues }));
       setTranscribe({ phase: "idle" });
     },
     [library, props.slug, props.workspaceId, sources, supabase, changeCaps],
@@ -1640,7 +1669,7 @@ export function StudioEditor(props: Props) {
               transcribe={transcribe}
               fontError={capFontError}
               onChange={changeCaps}
-              onTranscribe={(m, l) => void runTranscribe(m, l)}
+              onTranscribe={(m, l, tg) => void runTranscribe(m, l, tg)}
               onSeek={(x) => {
                 setPlaying(false);
                 setT(x);

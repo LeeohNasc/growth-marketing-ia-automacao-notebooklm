@@ -214,3 +214,9 @@ Valores: `scripts/billing/quotas_homolog.sql` (US$ 5/mês, 600 s/mês, cotas por
 **26/12/2026 — dados (sem migration): oferta anual BR suspensa na homologação.** `billing_prices.active=false` nas 2
 linhas anuais BR de teste (Asaas e Stripe); log `app.annual_offer_log`; backup `backup_anual.billing_prices`. Ida e
 volta testada local (suspender → reativar restaura exatamente as mesmas linhas).
+
+**27/12/2026 — 60 (`transcribe_auto_language`) APLICADA na homologação** (56 migrations). Idioma falado "auto"
+(detecção pelo provedor) nas checagens de `transcribe_jobs`/`studio_transcripts`; coluna `studio_transcripts.detected_language`;
+função `transcribe_set_detected_language` (chave do servidor, só o job do próprio usuário, só uma vez). Backup `backup_m60`;
+rollback (`docs/rollback/m60_homologacao.sql`) ensaiado local (ida/volta/ida, esquema idêntico) e na homologação em
+transação abortada (função, checagens e permissões iguais; 5 transcrições preservadas). Funções idênticas local × homologação (md5).

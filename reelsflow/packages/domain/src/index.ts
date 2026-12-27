@@ -12,6 +12,7 @@ export * from "./studio/overlay";
 export * from "./studio/color";
 export * from "./studio/audio";
 export * from "./studio/transcript";
+export * from "./studio/caption-translate";
 export * from "./studio/text";
 export * from "./studio/captions";
 export * from "./studio/clips";
