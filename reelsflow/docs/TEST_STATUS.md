@@ -403,3 +403,11 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
   - e2e do Studio, tela dividida, editor de cards e layout: 72 passaram, 0 falharam;
   - homologação longa (MP4 de 30 s a 3 min): 6 de 6.
 - **Pendente:** validação com login no domínio publicado (edição, legendas automáticas com Groq real e exportação).
+
+## Rodada 18 — Padronização global dos editores (27/12/2026)
+- **Escopo:** só interface (V1.0). Editor de vídeo, Auto Clips, Card Editorial e Tela Dividida em tela cheia, com os tokens do Editor de vídeo; o cabeçalho compartilhado reserva o lugar do assistente; as abas dos painéis quebram linha. Nenhuma regra de negócio, banco, API, cobrança, IA ou motor foi alterado.
+- **Commit:** `a420152` (branch `claude/zellon-editores-padrao`; `claude/zellon-estabilizacao` avançada por fast-forward).
+- **Deploy da homologação:** `dpl_GWvZfB6ZcFfmK1utJdewnaPTCHaG`, promovido para criaflow-demo.vercel.app. **Rollback:** promover `dpl_AY1ACKRhr4WBDsLnfa8bQ6WGMfDW` (Studio 5.0).
+- **Medições (app local, 4 editores × 5 tamanhos):** moldura = janela inteira; navegação geral oculta no editor e restaurada ao sair (desktop e celular); 0 rolagem horizontal; 0 botões fora da tela (antes, 1 aba escondida na Tela Dividida); o assistente não cobre nenhum controle; tokens computados idênticos (#0d101b, #161927, #7857ed, #30344a, #a6abc1, #f1f2f7); cabeçalho de 48 px nos quatro.
+- **Regressão:** tsc e eslint limpos; next build sem avisos; e2e dos editores com 74 aprovados, 0 falhas e 6 pulados (suíte longa, desligada por padrão), incluindo Auto Clips com MP4 real.
+- **Checagens pós-deploy:** páginas públicas 200; webhook sem token e com token falso 401; editor sem login 307; homologação com 57 migrations; teste Asaas aberto intacto (plano e 2 gatilhos presentes, 0 checkouts, 0 eventos, assinatura sem alteração desde 02:49 UTC).
