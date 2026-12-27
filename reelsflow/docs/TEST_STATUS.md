@@ -335,3 +335,11 @@ Validação comercial ponta a ponta na homologação **não executada**: depende
 | Workspace de regressão | fluxos que gravam dados usam só `zellon-regressao-b95fd1`; `beta-fluxos` no `estudio-aurora` é somente leitura (0 mídias novas criadas) |
 | Exportação MP4 | validada na rodada 12 (fluxos completos 11/11: exportação + verificação do arquivo) |
 | Anual R$ 899,10 | segue suspenso (decisão do proprietário); validar no Sandbox exige reativação temporária com `anual_reativar.sql` na homologação, depois `anual_suspender.sql` |
+
+## Rodada 27/12/2026 (14) — local + branch (sem credenciais, sem alterar homologação)
+| Item | Resultado |
+|---|---|
+| Rotas HTTP do Asaas (checkout, webhook, cancelamento, conciliação) contra Asaas **simulado** | 6/6 novos (`route/asaas-routes.int.ts`); rotas 71/71; banco Asaas 9/9 |
+| Achado durante o teste | nenhum defeito do app: falha inicial era colisão de ids do simulador com a suíte anterior (corrigido no teste) |
+| Pré-checagem somente leitura | `scripts/release/preflight-homolog.sh`: FALTA `ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, webhook Asaas; OK demais variáveis, conta Sandbox APPROVED, rotas protegidas 401, páginas públicas 200; Site URL e Resend só no painel |
+| Plano da validação real | `docs/release/PLANO_HOMOLOGACAO_FINAL.md` |
