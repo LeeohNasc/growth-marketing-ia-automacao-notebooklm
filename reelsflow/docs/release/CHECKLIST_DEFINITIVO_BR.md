@@ -10,7 +10,7 @@ Guia de painéis: `GUIA_CONFIGURACAO.md`. Textos jurídicos: `REVISAO_JURIDICA.m
 | Item | Estado |
 |---|---|
 | Banco | 57 migrations (até a 61); backups `backup_m57`, `backup_m58`, `backup_m59`, `backup_m60`, `backup_convite`, `backup_limpeza_testes`, `backup_anual` (a 61 só cria função e agendamento: sem dado a salvar) |
-| App | ver `TEST_STATUS.md` (rodada 12) para o deploy atual; rollback = promover o deploy anterior (`dpl_GoVACJdjx2xsBjeK9HL6pBGPJVKe` → `dpl_6jrZHCyRkttYV5QW32Mi8yC3pQEV`) · branch `claude/zellon-estabilizacao` |
+| App | ver `TEST_STATUS.md` (rodada 12) para o deploy atual; rollback = promover o deploy anterior (atual `dpl_8A7Aftm2h4EXcPwY9ppnoP3qW9du` → `dpl_GoVACJdjx2xsBjeK9HL6pBGPJVKe` → `dpl_6jrZHCyRkttYV5QW32Mi8yC3pQEV`) · branch `claude/zellon-estabilizacao` |
 | Worker | v9 (rollback `docs/rollback/worker-tick-homolog-v8/`) |
 | Acesso | **cadastro só por convite** (`app.beta_settings.invite_only = true`); reversão: `update app.beta_settings set invite_only = false` |
 | Cotas | por plano ligadas; teto mensal global IA US$ 5 e transcrição 600 s; diários e acumulado inalterados (`scripts/billing/quotas_homolog.sql`). Fase paga: `scripts/billing/quotas_comerciais.sql` (portão `ai_budget_approved`) |

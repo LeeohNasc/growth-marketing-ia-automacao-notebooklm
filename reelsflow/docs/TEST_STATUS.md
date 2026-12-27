@@ -312,7 +312,7 @@ Validação comercial ponta a ponta na homologação **não executada**: depende
 | Regressão: fluxos completos · beta-fluxos · comercial · Landing V5 | 11/11 · 10/10 · 12/12 · 200 sem erro JS |
 | Custo total do teste | transcrição 60 s (284/600 s no mês); IA US$ 0,0007 (US$ 0,054 de US$ 5 no mês); orçamento inalterado |
 
-## Rodada 27/12/2026 (12) — Missão final V1.0 (`dpl_GoVACJdjx2xsBjeK9HL6pBGPJVKe` + ajuste de texto, 57 migrations)
+## Rodada 27/12/2026 (12) — Missão final V1.0 (`dpl_8A7Aftm2h4EXcPwY9ppnoP3qW9du`, 57 migrations; rollback `dpl_GoVACJdjx2xsBjeK9HL6pBGPJVKe`)
 | Verificação | Resultado |
 |---|---|
 | Banco (local, suíte completa) | 403/403 (inclui 4 novos de monitoramento) |
