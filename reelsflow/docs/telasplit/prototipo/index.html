@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTÓTIPO — Tela Dividida (Zellon AI Studio)</title>
+<!--
+  Protótipo ISOLADO (não faz parte do app). Abra com ?tela=layout | legendas | celular | estados.
+  Tokens: os mesmos de .zellon-editor/.studio5 em apps/web/app/globals.css (docs/PADRAO_STUDIO.md).
+  Mídias de exemplo: recortes das imagens de referência enviadas pelo proprietário.
+  Elementos com contorno tracejado e marca "proposto" NÃO existem hoje na Tela Dividida.
+-->
+<style>
+  :root {
+    --bg: #0d101b; --card: #161927; --surface: #202333; --primary: #7857ed; --primary-hover: #6745d6;
+    --fg: #f1f2f7; --muted: #a6abc1; --border: #30344a; --teal: #2dd4bf; --amber: #f5b544; --danger: #f87171; --ok: #4ade80;
+    font-family: Geist, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font-size: 13px; line-height: 1.35; -webkit-font-smoothing: antialiased; }
+  svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .sm svg.i, svg.i.sm { width: 14px; height: 14px; }
+  .tech { font-variant-numeric: tabular-nums; font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .muted { color: var(--muted); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--fg); font: inherit; font-weight: 500; white-space: nowrap; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.icon { width: 32px; padding: 0; color: var(--muted); }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.block { width: 100%; }
+  .btn[disabled] { opacity: .45; }
+  .proposto { outline: 1.5px dashed rgba(245,181,68,.75); outline-offset: 2px; position: relative; }
+  .tag-prop { position: absolute; top: -9px; right: -6px; background: var(--amber); color: #1b1300; font-size: 9px; font-weight: 700; letter-spacing: .02em; padding: 1px 5px; border-radius: 4px; text-transform: uppercase; z-index: 3; }
+  .tag-prop { height: auto !important; width: auto !important; border: 0 !important; display: block !important; line-height: 1.3 !important; padding: 1px 5px !important; color: #1b1300 !important; background: var(--amber) !important; }
+  .cue.proposto { overflow: visible; }
+  .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px; font-weight: 700; font-size: 11px; }
+  .badge.a { background: rgba(120,87,237,.22); color: #b9a6ff; }
+  .badge.b { background: rgba(45,212,191,.16); color: #5eead4; }
+  .watermark { position: fixed; right: 330px; top: 58px; font-size: 10px; letter-spacing: .08em; color: rgba(245,181,68,.9); background: rgba(13,16,27,.85); border: 1px solid rgba(245,181,68,.45); padding: 2px 8px; border-radius: 999px; z-index: 50; text-transform: uppercase; }
+
+  /* -------- workspace desktop -------- */
+  .ws { width: 100vw; height: 100vh; display: grid; grid-template-rows: 48px minmax(0,1fr) auto; }
+  header.hd { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--border); background: var(--bg); }
+  .crumb { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .crumb b { color: var(--fg); font-size: 14px; }
+  .title-in { display: flex; align-items: center; gap: 8px; height: 32px; min-width: 0; width: 260px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; font-weight: 500; }
+  .title-in span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .saved { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+  .tools { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 0 auto; }
+  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 7px; color: var(--muted); font-weight: 500; }
+  .tool.on { background: var(--primary); color: #fff; }
+  .assist { width: 32px; height: 32px; border-radius: 999px; background: var(--primary); display: grid; place-items: center; color: #fff; }
+  .main { display: grid; grid-template-columns: 272px minmax(0,1fr) 316px; min-height: 0; }
+  .pane { background: var(--card); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .pane.l { border-right: 1px solid var(--border); }
+  .pane.r { border-left: 1px solid var(--border); }
+  .pane h2 { font-size: 14px; font-weight: 600; }
+  .pane .hdr { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; }
+  .pane .body { padding: 0 14px 14px; display: grid; gap: 12px; align-content: start; overflow: hidden; }
+  .sec { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .sec:first-child { border-top: 0; padding-top: 0; }
+  .sec h3 { font-size: 12px; font-weight: 600; color: var(--fg); display: flex; align-items: center; justify-content: space-between; }
+  .src { display: grid; grid-template-columns: 88px minmax(0,1fr); gap: 10px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+  .src.sel { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+  .thumb { position: relative; width: 88px; height: 56px; border-radius: 6px; overflow: hidden; background: #000; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .dur { position: absolute; right: 3px; bottom: 3px; background: rgba(0,0,0,.72); padding: 0 4px; border-radius: 4px; font-size: 10px; }
+  .src .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .src .meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .src .acts { display: flex; gap: 6px; margin-top: 6px; }
+  .src .acts .btn { height: 26px; padding: 0 8px; font-size: 12px; }
+  .lib { display: grid; gap: 6px; }
+  .lib-it { display: grid; grid-template-columns: 52px minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 4px; border-radius: 8px; }
+  .lib-it:hover, .lib-it.h { background: var(--surface); }
+  .lib-it .thumb { width: 52px; height: 32px; }
+  .lib-it .nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); }
+  .note { font-size: 11px; color: var(--muted); }
+
+  /* palco */
+  .stage { display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0; background: #0a0d17; }
+  .canvas-wrap { display: grid; place-items: center; min-height: 0; padding: 14px; position: relative; }
+  .canvas { position: relative; height: 100%; aspect-ratio: 9/16; border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px var(--border), 0 18px 50px rgba(0,0,0,.45); }
+  .canvas .slot { position: absolute; left: 0; right: 0; overflow: hidden; }
+  .canvas .slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .canvas .slot.sel::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--primary); }
+  .canvas .lbl { position: absolute; left: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
+  .canvas .lbl .badge { background: rgba(13,16,27,.78); }
+  .canvas .div { position: absolute; left: 0; right: 0; height: 2px; background: rgba(255,255,255,.35); z-index: 2; }
+  .cap { position: absolute; left: 8%; right: 8%; text-align: center; z-index: 3; font-weight: 800; font-size: clamp(12px, 2.2vh, 20px); color: #fff; text-shadow: 0 2px 0 #000, 0 0 6px rgba(0,0,0,.9); line-height: 1.2; transform: translateY(-50%); }
+  .cap mark { background: var(--primary); color: #fff; padding: 0 4px; border-radius: 4px; text-shadow: none; }
+  .safe { position: absolute; inset: 6% 6% 14% 6%; border: 1px dashed rgba(255,255,255,.35); border-radius: 6px; z-index: 2; pointer-events: none; }
+  .transport { display: flex; align-items: center; gap: 10px; padding: 8px 14px 10px; justify-content: center; }
+  .transport .play { width: 34px; height: 34px; border-radius: 999px; background: var(--primary); color: #fff; display: grid; place-items: center; }
+  .transport .play svg { fill: #fff; stroke: none; }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .seg > span { height: 26px; padding: 0 9px; display: inline-flex; align-items: center; border-radius: 6px; color: var(--muted); font-size: 12px; }
+  .seg > span.on { background: var(--surface); color: var(--fg); font-weight: 600; }
+
+  /* painel direito */
+  .ratios { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .ratio { display: grid; justify-items: center; gap: 5px; padding: 7px 0 6px; border: 1px solid var(--border); border-radius: 9px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .ratio.on { border-color: var(--primary); color: var(--fg); background: rgba(120,87,237,.12); }
+  .ratio .ico { width: 22px; height: 36px; border: 1.5px solid currentColor; border-radius: 4px; display: grid; overflow: hidden; }
+  .ratio .ico i { display: block; border-bottom: 1.5px solid currentColor; }
+  .ratio.on .ico i { background: rgba(120,87,237,.35); }
+  .row { display: grid; grid-template-columns: 74px minmax(0,1fr) 44px; align-items: center; gap: 8px; font-size: 12px; }
+  .row > span:first-child { color: var(--muted); }
+  .row > span:last-child { text-align: right; color: var(--muted); }
+  .range { position: relative; height: 4px; border-radius: 999px; background: var(--surface); }
+  .range b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--primary); }
+  .range i { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 999px; background: #fff; transform: translate(-50%,-50%); box-shadow: 0 0 0 3px rgba(120,87,237,.35); }
+  .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pick > span { display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 500; position: relative; }
+  .pick > span.on { border-color: var(--primary); color: var(--fg); background: rgba(120,87,237,.12); }
+  .who { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+  .export-card { margin-top: auto; border-top: 1px solid var(--border); padding: 12px 14px; display: grid; gap: 8px; background: var(--card); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 11.5px; color: var(--muted); }
+  .check i { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--border); flex-shrink: 0; margin-top: 1px; }
+  .check i.on { background: var(--primary); border-color: var(--primary); }
+  .field { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; }
+  .cues { display: grid; gap: 6px; }
+  .cue { display: grid; grid-template-columns: 82px minmax(0,1fr); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); font-size: 12px; }
+  .cue > span { padding: 7px 8px; }
+  .cue > span:first-child { border-right: 1px solid var(--border); color: var(--muted); }
+  .cue.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+  .status { font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .status .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--ok); }
+
+  /* linha do tempo */
+  .tl { border-top: 1px solid var(--border); background: var(--card); display: grid; grid-template-rows: 30px auto; }
+  .tl-bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+  .tl-bar .btn { height: 24px; }
+  .tl-body { display: grid; grid-template-columns: 124px minmax(0,1fr); position: relative; }
+  .tl-labels { display: grid; grid-auto-rows: 26px; padding-top: 22px; border-right: 1px solid var(--border); }
+  .tl-labels div { display: flex; align-items: center; gap: 7px; padding: 0 10px; font-size: 11.5px; font-weight: 500; }
+  .tl-labels div small { color: var(--muted); font-weight: 400; margin-left: auto; font-size: 10.5px; }
+  .tl-lanes { position: relative; display: grid; grid-auto-rows: 26px; padding: 22px 12px 6px; }
+  .ruler { position: absolute; left: 12px; right: 12px; top: 0; height: 20px; display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; border-bottom: 1px solid var(--border); }
+  .ruler span { position: relative; padding-top: 3px; }
+  .lane { position: relative; display: flex; align-items: center; }
+  .clip { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; overflow: hidden; display: flex; border: 1px solid rgba(255,255,255,.12); }
+  .clip .film { position: absolute; inset: 0; background-size: auto 100%; background-repeat: repeat-x; opacity: .95; }
+  .clip.a { border-color: rgba(120,87,237,.7); }
+  .clip.b { border-color: rgba(45,212,191,.55); }
+  .clip .h { position: absolute; top: 0; bottom: 0; width: 6px; background: rgba(255,255,255,.85); }
+  .cuebar { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; background: rgba(245,181,68,.18); border: 1px solid rgba(245,181,68,.55); color: #ffe2a8; font-size: 10.5px; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+  .cuebar.on { background: rgba(245,181,68,.34); border-color: var(--amber); color: #fff; }
+  .wave { position: absolute; inset: 4px 0; display: flex; align-items: center; justify-content: space-between; overflow: hidden; }
+  .wave i { width: 2px; border-radius: 2px; background: var(--teal); opacity: .9; }
+  .ph { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 4; }
+  .ph b { position: absolute; top: 1px; left: 50%; transform: translateX(-50%); background: var(--primary); color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 4px; white-space: nowrap; font-weight: 600; }
+
+  /* celular */
+  .m { width: 390px; height: 844px; display: grid; grid-template-rows: 48px auto 1fr auto 58px; background: var(--bg); overflow: hidden; }
+  .m header.hd { gap: 6px; padding: 0 8px; }
+  .m .title-in { width: auto; flex: 1; height: 30px; }
+  .m .canvas-wrap { padding: 10px 0 6px; }
+  .m .canvas { height: 404px; }
+  .m .transport { padding: 4px 12px 8px; justify-content: flex-start; }
+  .m .tl-body { grid-template-columns: 40px minmax(0,1fr); }
+  .m .tl-labels div { justify-content: center; padding: 0; }
+  .m .ctx { background: var(--card); border-top: 1px solid var(--border); padding: 10px 12px; display: grid; gap: 8px; align-content: start; }
+  .m .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--border); background: var(--bg); }
+  .m .tabbar > span { display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 10.5px; color: var(--muted); font-weight: 500; }
+  .m .tabbar > span.on { color: #fff; }
+  .m .tabbar > span.on svg { stroke: #c9bbff; }
+  .m .tabbar span.on::before { content: ""; position: absolute; }
+
+  /* estados */
+  .board { width: 100vw; min-height: 100vh; padding: 24px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-content: start; }
+  .board h1 { grid-column: 1 / -1; font-size: 18px; }
+  .st { border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; display: grid; grid-template-columns: 150px minmax(0,1fr); min-height: 250px; }
+  .st .pv { background: #0a0d17; display: grid; place-items: center; padding: 10px; border-right: 1px solid var(--border); }
+  .st .pv .canvas { height: 220px; }
+  .st .tx { padding: 14px; display: grid; gap: 8px; align-content: start; }
+  .st h2 { font-size: 13px; }
+  .st .cap { font-size: 9px; }
+  .ph-slot { position: absolute; left: 0; right: 0; display: grid; place-items: center; gap: 6px; color: var(--muted); font-size: 10px; text-align: center; background: repeating-linear-gradient(135deg, #141828 0 8px, #11141f 8px 16px); }
+  .ph-slot .btn { height: 24px; font-size: 10.5px; padding: 0 8px; }
+  .prog { height: 6px; border-radius: 99px; background: var(--surface); overflow: hidden; }
+  .prog b { display: block; height: 100%; background: var(--primary); }
+  .alert { border-radius: 8px; padding: 8px 10px; font-size: 12px; display: flex; gap: 8px; align-items: flex-start; }
+  .alert.err { background: rgba(248,113,113,.1); color: #fecaca; border: 1px solid rgba(248,113,113,.35); }
+  .alert.ok { background: rgba(74,222,128,.08); color: #bbf7d0; border: 1px solid rgba(74,222,128,.3); }
+  .alert.warn { background: rgba(245,181,68,.08); color: #fde68a; border: 1px solid rgba(245,181,68,.35); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+    <symbol id="cols" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></symbol>
+    <symbol id="film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></symbol>
+    <symbol id="layout" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 12h16"/></symbol>
+    <symbol id="crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></symbol>
+    <symbol id="cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/></symbol>
+    <symbol id="audio" viewBox="0 0 24 24"><path d="M2 10v4M6 6v12M10 3v18M14 8v8M18 5v14M22 10v4"/></symbol>
+    <symbol id="swap" viewBox="0 0 24 24"><path d="m7 15-4 4-4-4" transform="translate(4 0)"/><path d="M7 19V5"/><path d="m21 9-4-4-4 4"/><path d="M17 5v14"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
+    <symbol id="replace" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+    <symbol id="skipb" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></symbol>
+    <symbol id="skipf" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></symbol>
+    <symbol id="max" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></symbol>
+    <symbol id="type" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="dl" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></symbol>
+    <symbol id="send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
+  </defs>
+</svg>
+
+<template id="tpl-header">
+  <header class="hd">
+    <span class="btn icon"><svg class="i"><use href="#back"/></svg></span>
+    <span class="crumb"><span>Studio</span><svg class="i sm"><use href="#chev"/></svg><svg class="i sm"><use href="#cols"/></svg><b>Tela Dividida</b></span>
+    <span class="title-in"><span>Podcast + trilha</span><svg class="i sm muted"><use href="#pencil"/></svg></span>
+    <span class="saved"><svg class="i sm" style="color:var(--ok)"><use href="#check"/></svg>Salvo</span>
+    <div class="tools" data-tools></div>
+    <span class="btn icon proposto"><span class="tag-prop">proposto</span><svg class="i"><use href="#undo"/></svg></span>
+    <span class="btn icon proposto"><svg class="i"><use href="#redo"/></svg></span>
+    <span class="btn primary"><svg class="i"><use href="#up"/></svg>Exportar</span>
+    <span class="assist" title="Zellon Assistant"><svg class="i"><use href="#spark"/></svg></span>
+  </header>
+</template>
+
+<div id="root"></div>
+<div class="watermark" id="wm">Protótipo — não é a interface atual</div>
+
+<script>
+const q = new URLSearchParams(location.search);
+const tela = q.get("tela") || "layout";
+const TOOLS = [["film","Vídeos"],["layout","Layout"],["crop","Enquadrar"],["cc","Legendas"],["audio","Áudio"]];
+const ic = (id, cls = "") => `<svg class="i ${cls}"><use href="#${id}"/></svg>`;
+const wave = (n, seed = 3) => Array.from({ length: n }, (_, k) => { const v = Math.abs(Math.sin(k * 0.37 + seed) * Math.cos(k * 0.11 + seed * 2)); return `<i style="height:${Math.round(18 + v * 78)}%"></i>`; }).join("");
+const strip = (src) => `<div class="film" style="background-image:url(${src})"></div>`;
+const A = "assets/video-a.jpg", B = "assets/video-b.jpg";
+
+function header(active) {
+  const h = document.getElementById("tpl-header").content.cloneNode(true);
+  h.querySelector("[data-tools]").innerHTML = TOOLS.map(([i, n]) => `<span class="tool ${n === active ? "on" : ""}">${ic(i)}${n}</span>`).join("");
+  return h;
+}
+function canvas({ ratio = 0.5, sel = null, cap = null, capY = 0.5, mark = "tudo.", safe = false, labels = true } = {}) {
+  const top = ratio * 100;
+  return `<div class="canvas">
+    <div class="slot ${sel === "a" ? "sel" : ""}" style="top:0;height:${top}%"><img src="${A}" alt="">${labels ? `<div class="lbl"><span class="badge a">A</span></div>` : ""}</div>
+    <div class="slot ${sel === "b" ? "sel" : ""}" style="top:${top}%;bottom:0"><img src="${B}" alt="">${labels ? `<div class="lbl"><span class="badge b">B</span></div>` : ""}</div>
+    <div class="div" style="top:calc(${top}% - 1px)"></div>
+    ${cap ? `<div class="cap" style="top:${capY * 100}%">${cap} <mark>${mark}</mark></div>` : ""}
+    ${safe ? `<div class="safe"></div>` : ""}
+  </div>`;
+}
+function timeline({ cues = false, compact = false, ph = 40, phLabel = "0:12" } = {}) {
+  const marks = compact ? ["0:00","0:10","0:20","0:30"] : ["0:00","0:04","0:08","0:12","0:16","0:20","0:24","0:28"];
+  const cueHtml = [["2%","24%","A consistência muda tudo.",1],["30%","25%","Disciplina, foco e processo.",0],["62%","28%","É assim que a evolução acontece.",0]]
+    .map(([l,w,t,on]) => `<div class="cuebar ${on ? "on" : ""}" style="left:${l};width:${w}">${compact ? "" : t}</div>`).join("");
+  const lbl = compact
+    ? [["film","",""],["film","",""],["type","",""],["audio","",""]]
+    : [["film","Vídeo A","sup."],["film","Vídeo B","inf."],["type","Legendas","3"],["audio","Áudio","A"]];
+  return `<div class="tl">
+    ${compact ? "" : `<div class="tl-bar">
+      <span class="btn ghost" style="height:24px">${ic("scissors","sm")}</span>
+      <span class="note">Trecho usado: <b class="tech" style="color:var(--fg)">0:00–0:30</b> · duração final <b class="tech" style="color:var(--fg)">0:30</b> · principal: A</span>
+      <span style="margin-left:auto" class="btn ghost proposto"><span class="tag-prop">proposto</span>${ic("minus","sm")}</span>
+      <span class="btn ghost">${ic("plus","sm")}</span>
+    </div>`}
+    <div class="tl-body">
+      <div class="tl-labels">${lbl.map(([i,n,s]) => `<div>${ic(i,"sm")}${n}${s ? `<small>${s}</small>` : ""}</div>`).join("")}</div>
+      <div class="tl-lanes">
+        <div class="ruler">${marks.map(m => `<span class="tech">${m}</span>`).join("")}</div>
+        <div class="lane"><div class="clip a ${compact ? "" : "proposto"}" style="left:0;right:0">${compact ? "" : `<span class="tag-prop" style="right:4px">miniaturas</span>`}${strip(A, 16)}</div></div>
+        <div class="lane"><div class="clip b" style="left:0;right:0">${strip(B, 16)}</div></div>
+        <div class="lane">${cues ? cueHtml : cueHtml}</div>
+        <div class="lane"><div class="wave">${wave(compact ? 110 : 330)}</div></div>
+        <div class="ph" style="left:calc(12px + (100% - 24px) * ${ph / 100})"><b class="tech">${phLabel}</b></div>
+      </div>
+    </div>
+  </div>`;
+}
+function sources() {
+  const src = (k, img, name, pos, sel) => `<div class="src ${sel ? "sel" : ""}">
+    <div class="thumb"><img src="${img}" alt=""><span class="dur tech">0:30</span></div>
+    <div style="min-width:0"><div class="nm"><span class="badge ${k.toLowerCase()}">${k}</span><span style="overflow:hidden;text-overflow:ellipsis">${name}</span></div>
+      <div class="meta tech">1920×1080 · 0:30 · ${pos}</div>
+      <div class="acts"><span class="btn">${ic("replace","sm")}Substituir</span>${k === "A" ? `<span class="btn ghost" title="áudio principal">${ic("vol","sm")}</span>` : `<span class="btn ghost">${ic("mute","sm")}</span>`}</div></div></div>`;
+  return `<div class="hdr"><h2>Fontes</h2><span class="btn ghost" style="height:26px">${ic("swap","sm")}</span></div>
+    <div class="body">
+      <div class="sec" style="gap:8px">${src("A", A, "podcast_episodio.mp4", "em cima", true)}${src("B", B, "bike_trilha.mp4", "embaixo", false)}</div>
+      <div class="sec">
+        <h3>Biblioteca <span class="muted" style="font-weight:400">vídeos do workspace</span></h3>
+        <div class="search">${ic("search","sm")}Buscar vídeos…</div>
+        <div class="lib">
+          ${[["podcast_episodio.mp4","0:30",A,"A"],["bike_trilha.mp4","0:30",B,"B"],["entrevista_corte_02.mp4","1:12",A,""],["gameplay_final.mp4","0:58",B,""]].map(([n,d,i,u],k) => `<div class="lib-it ${k===2?"h":""}"><div class="thumb"><img src="${i}" alt=""></div><div style="min-width:0"><div class="nm">${n}</div><div class="note tech">${d}</div></div>${u ? `<span class="badge ${u.toLowerCase()}">${u}</span>` : `<span class="btn" style="height:24px;padding:0 8px;font-size:11px">Usar</span>`}</div>`).join("")}
+        </div>
+        <span class="btn block">${ic("upload","sm")}Enviar vídeo</span>
+        <p class="note">MP4 ou MOV até 50 MB. Use só vídeos seus ou que você tem autorização para usar.</p>
+      </div>
+    </div>`;
+}
+function exportCard() {
+  return `<div class="export-card">
+    <div class="check"><i></i>Confirmo que os dois vídeos são meus ou que tenho autorização para usá-los e publicá-los.</div>
+    <span class="btn primary block" disabled>${ic("up","sm")}Gerar vídeo final · 1080×1920</span>
+  </div>`;
+}
+
+function telaLayout() {
+  const root = document.getElementById("root");
+  root.innerHTML = `<div class="ws"><div data-h></div>
+    <div class="main">
+      <aside class="pane l">${sources()}</aside>
+      <section class="stage"><div class="canvas-wrap">${canvas({ sel: "a", cap: "A consistência muda", capY: 0.5 })}</div>
+        <div class="transport"><span class="seg"><span class="on">9:16</span></span>${ic("skipb","muted")}<span class="play">${ic("play")}</span>${ic("skipf","muted")}<span class="tech">0:12 <span class="muted">/ 0:30</span></span><span class="seg proposto"><span class="tag-prop">proposto</span><span>Zona segura</span></span>${ic("max","muted")}</div></section>
+      <aside class="pane r"><div class="hdr"><h2>Layout</h2><span class="note">Vídeo A selecionado</span></div>
+        <div class="body">
+          <div class="sec"><h3>Distribuição da tela</h3>
+            <div class="ratios">
+              ${[["50/50",50,1,0],["60/40",60,0,0],["40/60",40,0,0],["70/30",70,0,1],["30/70",30,0,1]].map(([n,p,on,prop]) => `<div class="ratio ${on?"on":""} ${prop?"proposto":""}">${prop && n==="70/30" ? `<span class="tag-prop">proposto</span>` : ""}<span class="ico"><i style="height:${p}%"></i></span>${n}</div>`).join("")}
+            </div>
+            <span class="btn block" style="height:34px;border-color:rgba(120,87,237,.6)">${ic("swap")}Trocar posição <span class="muted" style="font-weight:400">A ⇅ B</span></span>
+          </div>
+          <div class="sec"><h3>Enquadrar Vídeo A <span class="btn ghost" style="height:24px;padding:0 6px">${ic("reset","sm")}Restaurar</span></h3>
+            <div class="pick"><span class="on">Preencher</span><span class="proposto"><span class="tag-prop">proposto</span>Ajustar</span></div>
+            <div class="row"><span>Zoom</span><div class="range"><b style="width:18%"></b><i style="left:18%"></i></div><span class="tech">135%</span></div>
+            <div class="row"><span>Horizontal</span><div class="range"><b style="width:50%"></b><i style="left:50%"></i></div><span>centro</span></div>
+            <div class="row"><span>Vertical</span><div class="range"><b style="width:40%"></b><i style="left:40%"></i></div><span>acima</span></div>
+            <p class="note">Altera o vídeo exportado. A prévia não tem zoom próprio.</p>
+          </div>
+          <div class="sec"><h3>Enquadrar Vídeo B</h3><p class="note">Clique na metade de baixo da prévia ou no cartão B para ajustar.</p></div>
+        </div>${exportCard()}</aside>
+    </div>${timeline()}</div>`;
+  root.querySelector("[data-h]").replaceWith(header("Layout"));
+}
+function telaLegendas() {
+  const root = document.getElementById("root");
+  root.innerHTML = `<div class="ws"><div data-h></div>
+    <div class="main">
+      <aside class="pane l">${sources()}</aside>
+      <section class="stage"><div class="canvas-wrap">${canvas({ cap: "A consistência muda", capY: 0.5, safe: true })}</div>
+        <div class="transport"><span class="seg"><span class="on">9:16</span></span>${ic("skipb","muted")}<span class="play">${ic("play")}</span>${ic("skipf","muted")}<span class="tech">0:03 <span class="muted">/ 0:30</span></span><span class="seg proposto"><span class="tag-prop">proposto</span><span class="on">Zona segura</span></span>${ic("max","muted")}</div></section>
+      <aside class="pane r"><div class="hdr"><h2>Legendas</h2><span class="note">mostrar no vídeo <b style="color:var(--fg)">ligado</b></span></div>
+        <div class="body">
+          <div class="sec"><h3>Fala de qual vídeo</h3><div class="pick"><span class="on"><span class="badge a">A</span>Vídeo A</span><span><span class="badge b">B</span>Vídeo B</span></div>
+            <div class="field">Português <span class="muted">▾</span></div>
+            <p class="status"><span class="dot"></span>Transcrição salva: 3 trechos · sem consumo de cota</p></div>
+          <div class="sec"><h3>Texto <span class="note" style="font-weight:400">toque para ir ao trecho</span></h3>
+            <div class="cues">${[["0:00–0:08","A consistência muda tudo.",1],["0:09–0:16","Disciplina, foco e processo.",0],["0:18–0:26","É assim que a evolução acontece.",0]].map(([t,x,on]) => `<div class="cue ${on?"on":""} ${on?"proposto":""}">${on?`<span class="tag-prop">editar texto: proposto</span>`:""}<span class="tech">${t}</span><span>${x}</span></div>`).join("")}</div></div>
+          <div class="sec"><h3>Estilo</h3>
+            <div class="field">Destaque <span class="muted">▾</span></div>
+            <div class="row"><span>Posição</span><div class="range"><b style="width:50%"></b><i style="left:50%"></i></div><span class="tech">50%</span></div>
+            <span class="btn block">Centralizar na divisa</span></div>
+        </div>${exportCard()}</aside>
+    </div>${timeline({ cues: true, ph: 10, phLabel: "0:03" })}</div>`;
+  root.querySelector("[data-h]").replaceWith(header("Legendas"));
+}
+function telaCelular() {
+  const root = document.getElementById("root");
+  root.innerHTML = `<div class="m">
+    <header class="hd"><span class="btn icon">${ic("back")}</span><span class="title-in"><span>Podcast + trilha</span></span><span class="saved">${ic("check","sm")}</span><span class="btn primary" style="padding:0 10px">${ic("up","sm")}Exportar</span><span class="assist">${ic("spark","sm")}</span></header>
+    <div><div class="canvas-wrap">${canvas({ cap: "A consistência muda", capY: 0.5 })}</div>
+      <div class="transport"><span class="play">${ic("play")}</span><span class="tech">0:12 <span class="muted">/ 0:30</span></span><div class="range" style="flex:1"><b style="width:40%"></b><i style="left:40%"></i></div>${ic("max","muted")}</div></div>
+    <div style="overflow:hidden">${timeline({ compact: true })}</div>
+    <div class="ctx"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">Layout</b><span class="note">distribuição da tela</span></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr) auto;gap:6px;align-items:stretch">
+        ${[["50/50",50,1],["60/40",60,0],["40/60",40,0]].map(([n,p,on]) => `<div class="ratio ${on?"on":""}"><span class="ico"><i style="height:${p}%"></i></span>${n}</div>`).join("")}
+        <span class="btn" style="height:auto;flex-direction:column;gap:3px;padding:6px 10px;font-size:11px">${ic("swap")}Trocar</span>
+      </div></div>
+    <nav class="tabbar">${TOOLS.map(([i,n]) => `<span class="${n==="Layout"?"on":""}" style="${n==="Layout"?"background:rgba(120,87,237,.18);border-radius:10px;margin:5px 2px":""}">${ic(i)}${n}</span>`).join("")}</nav>
+  </div>`;
+}
+function telaEstados() {
+  const root = document.getElementById("root");
+  const empty = (txt, both) => `<div class="canvas"><div class="ph-slot" style="top:0;height:50%"><span>${ic("film")}</span><span>${both ? "Vídeo A · em cima" : ""}</span><span class="btn">${ic("folder","sm")}Escolher</span></div>${both ? `<div class="ph-slot" style="top:50%;bottom:0"><span>${ic("film")}</span><span>Vídeo B · embaixo</span><span class="btn">${ic("folder","sm")}Escolher</span></div>` : `<div class="slot" style="top:50%;bottom:0"><img src="${B}" alt=""></div>`}<div class="div" style="top:calc(50% - 1px)"></div></div>`;
+  const cards = [
+    ["Projeto vazio", empty("", true), `<p class="muted">Escolha dois vídeos da Biblioteca ou envie arquivos. A prévia mostra onde cada um vai ficar.</p><span class="btn primary">${ic("folder","sm")}Escolher Vídeo A</span><span class="btn">${ic("upload","sm")}Enviar vídeo</span><p class="note">MP4 ou MOV até 50 MB.</p>`],
+    ["Só um vídeo escolhido", empty("", false), `<p class="muted">Falta o Vídeo A (em cima).</p><div class="alert warn">${ic("alert","sm")}Gerar vídeo final fica bloqueado até escolher os dois vídeos.</div><span class="btn primary">${ic("folder","sm")}Escolher Vídeo A</span>`],
+    ["Dois vídeos escolhidos", canvas({ labels: true }), `<div class="status"><span class="dot"></span>Pronto para exportar · 0:30 · 1080×1920</div><p class="note">Avisos reais do validador (durações diferentes, sem áudio) aparecem aqui, quando existirem.</p>`],
+    ["Exportação em andamento", canvas({ labels: false }), `<p>Renderizando no seu navegador… <b class="tech">42%</b></p><div class="prog"><b style="width:42%"></b></div><p class="note">Mantenha esta aba aberta. Os vídeos de origem não são alterados.</p><span class="btn">Cancelar</span>`],
+    ["Exportação concluída", canvas({ labels: false }), `<div class="alert ok">${ic("check","sm")}Vídeo salvo na Biblioteca como uma mídia nova. Fica pronto para agendar após a verificação automática.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn">${ic("dl","sm")}Baixar MP4</span><span class="btn">${ic("folder","sm")}Abrir na Biblioteca</span><span class="btn proposto"><span class="tag-prop">proposto</span>${ic("send","sm")}Publicação rápida</span></div><p class="note">Gerar de novo só fica disponível depois de uma alteração (evita arquivo duplicado).</p>`],
+    ["Falha na exportação", canvas({ labels: false }), `<div class="alert err">${ic("alert","sm")}Este navegador não decodifica esse vídeo (hevc). Converta para MP4 H.264.</div><span class="btn">Tentar de novo</span><p class="note">Mensagem real do motor de render. A configuração do projeto continua salva.</p>`],
+    ["Limite de armazenamento ou do plano", canvas({ labels: false }), `<div class="alert warn">${ic("alert","sm")}O armazenamento do plano está cheio. Libere espaço na Biblioteca ou mude de plano para salvar o vídeo final.</div><div style="display:flex;gap:6px"><span class="btn">Abrir Biblioteca</span><span class="btn">Ver planos</span></div><p class="note">O texto deve vir do erro real da Biblioteca. Este é um exemplo.</p>`],
+    ["Áudio", canvas({ labels: true }), `<div class="pick"><span class="on"><span class="badge a">A</span>Principal</span><span><span class="badge b">B</span>Silenciado</span></div><p class="note">Opções reais: só A · só B · misturar (volume de cada um) · silenciar. Um só áudio em 100% é copiado sem perda.</p>`],
+    ["Edição de legendas", canvas({ cap: "A consistência muda", capY: 0.5 }), `<p class="status"><span class="dot"></span>Transcrição salva · sem consumo de cota</p><p class="note">Sem transcrição: botão "Transcrever áudio do Vídeo A" mostrando quanto da cota consome. Não transcreve sozinho.</p>`],
+  ];
+  root.innerHTML = `<div class="board"><h1>Estados da interface <span class="muted" style="font-weight:400;font-size:13px">· protótipo · textos baseados nas mensagens reais do editor</span></h1>${cards.map(([t, pv, tx]) => `<div class="st"><div class="pv">${pv}</div><div class="tx"><h2>${t}</h2>${tx}</div></div>`).join("")}</div>`;
+}
+if (tela === "celular") Object.assign(document.getElementById("wm").style, { right: "8px", top: "52px", fontSize: "9px" });
+if (tela === "estados") Object.assign(document.getElementById("wm").style, { right: "24px", top: "24px" });
+({ layout: telaLayout, legendas: telaLegendas, celular: telaCelular, estados: telaEstados })[tela]();
+</script>
+</body>
+</html>
