@@ -326,3 +326,12 @@ Validação comercial ponta a ponta na homologação **não executada**: depende
 | Regressão homologação | beta-fluxos 10/10 · comercial 12/12 · fluxos completos 11/11 · landing 200 sem erro |
 | Advisors Supabase (segurança) | sem achado novo crítico: 19 INFO (RLS sem política = tabelas só do servidor, intencional); funções security definer expostas = RPCs do app com checagem interna (cobertas pelos testes de isolamento); proteção de senha vazada exige plano Pro |
 | **Não executado (bloqueio externo)** | Asaas Sandbox ponta a ponta (sem `ASAAS_API_KEY`/`SUPABASE_SERVICE_ROLE_KEY` na Vercel e sem webhook); e-mail a terceiros (domínio Resend não verificado); links de e-mail (Site URL do Supabase = localhost) |
+
+## Rodada 27/12/2026 (13) — Final release: verificação de bloqueios e limpeza
+| Item | Resultado |
+|---|---|
+| Credenciais | Vercel homologação ainda sem `ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY` e variáveis R2; Asaas Sandbox com 0 webhooks → pagamentos e R2 **não testados** |
+| Limpeza | workspace de regressão `zellon-regressao-b95fd1`: 5 exportações MP4 antigas ("Regressão — base", geradas por `fluxos-completos`, sem nenhuma referência em projetos/publicações/campanhas) movidas à lixeira por `delete_media` (purga só em 30 dias; restaurável). Backup `backup_limpeza_testes.media_assets_r13`. Mantidos: vídeo de origem e a exportação atual do projeto. No `estudio-aurora`, 3 projetos vazios e 1 cópia **não** removidos (origem não comprovada) |
+| Workspace de regressão | fluxos que gravam dados usam só `zellon-regressao-b95fd1`; `beta-fluxos` no `estudio-aurora` é somente leitura (0 mídias novas criadas) |
+| Exportação MP4 | validada na rodada 12 (fluxos completos 11/11: exportação + verificação do arquivo) |
+| Anual R$ 899,10 | segue suspenso (decisão do proprietário); validar no Sandbox exige reativação temporária com `anual_reativar.sql` na homologação, depois `anual_suspender.sql` |
