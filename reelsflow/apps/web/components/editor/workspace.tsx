@@ -261,6 +261,9 @@ export function EditorHeader({
       {title}
       {status}
       {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
+      {/* Lugar do botão do Zellon Assistant nos editores em tela cheia: o botão se posiciona aqui (assistant-widget),
+          em vez de flutuar sobre painéis e linha do tempo. */}
+      <span data-assistant-slot aria-hidden className={cn("size-9 shrink-0", !actions && "ml-auto")} />
     </header>
   );
 }

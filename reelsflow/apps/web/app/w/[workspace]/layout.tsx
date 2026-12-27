@@ -56,13 +56,13 @@ export default async function WorkspaceLayout({
         <AppSidebar {...sidebar} initialCollapsed={collapsed} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar workspaceName={workspace.name} className="hidden lg:flex" />
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:hidden">
+          <header data-app-chrome className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:hidden">
             <MobileNav {...sidebar} />
             <Logo href={`/w/${slug}/overview`} className="text-base" />
             <GlobalActions compact className="ml-auto gap-2" />
           </header>
           {workspace.is_demo && (
-            <div className="px-4 pt-3 sm:px-6 lg:pl-7 lg:pr-4">
+            <div data-app-chrome className="px-4 pt-3 sm:px-6 lg:pl-7 lg:pr-4">
               <Badge variant="warning" dot title={t.shell.demoTitle}>
                 {t.shell.demo}
               </Badge>

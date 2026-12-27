@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 /**
  * Abas dos painéis de edição (Tela dividida, Card Editorial). Padrão WAI-ARIA de abas com setas/Home/End.
  * Os painéis usam `hidden` (não desmontam): valores e estados dos controles continuam intactos ao trocar de aba.
+ * Em painéis estreitos as abas quebram linha (nunca ficam escondidas atrás de uma rolagem horizontal).
  */
 export function EditorTabs<K extends string>({
   tabs,
@@ -28,7 +29,7 @@ export function EditorTabs<K extends string>({
     refs.current[n]?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className={cn("flex min-h-10 shrink-0 gap-1 overflow-x-auto rounded-xl border bg-muted/60 p-1", className)}>
+    <div role="tablist" aria-label={label} className={cn("flex min-h-10 shrink-0 flex-wrap gap-1 rounded-xl border bg-muted/60 p-1", className)}>
       {tabs.map((t, i) => {
         const on = t.key === value;
         return (

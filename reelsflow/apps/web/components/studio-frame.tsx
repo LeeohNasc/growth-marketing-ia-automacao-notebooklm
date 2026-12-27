@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 /** Respiro inferior (px) entre o fim do workspace e a borda da janela. Igual ao padding do <main> neste modo. */
-const BOTTOM_GAP = 12;
+const BOTTOM_GAP = 0; // tela cheia: a navegação geral some e o editor vai até a borda
 
 /**
  * Moldura do Studio em modo "workspace": a partir de 768 px ocupa exatamente a altura útil da janela, medida a partir
@@ -49,7 +49,7 @@ export function StudioFrame({ className, children }: { className?: string; child
     };
   }, []);
   return (
-    <div ref={ref} data-studio-fill className={cn("md:h-[calc(100dvh-3.5rem-1.5rem)] md:min-h-[32rem] lg:h-[calc(100dvh-3.75rem-1.5rem)]", className)}>
+    <div ref={ref} data-studio-fill data-editor-fullscreen className={cn("md:h-dvh md:min-h-[32rem]", className)}>
       {children}
     </div>
   );

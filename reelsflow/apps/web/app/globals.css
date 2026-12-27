@@ -163,7 +163,9 @@
 
 /* Studio 5.0: paleta da referência aprovada, só dentro do editor de vídeo e só no tema escuro.
    O resto do app mantém os tokens globais. Texto sobre o roxo usa branco (4,8:1). */
-.dark .studio5 {
+.dark .studio5,
+.zellon-editor.dark,
+.dark .zellon-editor {
   --background: #0d101b;
   --foreground: #f1f2f7;
   --card: #161927;
@@ -181,17 +183,23 @@
   --accent-foreground: #f1f2f7;
   --border: #30344a;
 }
-/* No Studio (desktop) o botão do assistente sai de cima da linha do tempo e ocupa o espaço livre da barra de ferramentas. */
-@media (min-width: 1024px) {
-  body:has(.studio5) .assistant-fab {
-    top: 0.5rem;
-    bottom: auto;
-    right: 12.5rem;
-    width: 2.25rem;
-    height: 2.25rem;
-    transform: none !important; /* o ajuste automático de altura (lift) é para rodapés; aqui o botão fica no topo */
-  }
-  body:has(.studio5) .assistant-fab svg { width: 1.1rem; height: 1.1rem; }
+/* Editores em tela cheia (Editor de vídeo, Auto Clips, Card Editorial, Tela Dividida): enquanto a moldura existe, a
+   navegação geral (barra lateral, cabeçalhos, selo "Demonstrativo", barra inferior do celular) some e o <main> perde
+   os respiros. Sem :has() (navegador antigo), tudo continua como antes: a moldura mede a altura que sobra (studio-frame). */
+body:has([data-editor-fullscreen]) :is([data-app-chrome], [data-mobile-tabbar]) {
+  display: none !important;
+}
+#conteudo:has(> [data-editor-fullscreen]) {
+  padding: 0 !important;
+}
+/* Controles nativos (deslizantes, caixas de seleção) na cor da marca, como no Editor de vídeo. */
+.zellon-editor {
+  accent-color: var(--primary);
+}
+/* Botão do assistente encaixado no cabeçalho do editor (assistant-widget): ícone no tamanho do botão. */
+.assistant-fab[data-slotted] svg {
+  width: 1.1rem;
+  height: 1.1rem;
 }
 
 /* Escopo da sidebar: redefine os tokens para o fundo azul-marinho; tudo dentro dela (nav, menus-gatilho) se ajusta. */

@@ -46,6 +46,7 @@ export function AppSidebar({ initialCollapsed, ...p }: SidebarProps & { initialC
   const label = collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar;
   return (
     <aside
+      data-app-chrome
       data-collapsed={collapsed}
       className={cn(
         "cf-sidebar relative z-40 hidden shrink-0 transition-[width] duration-200 ease-out lg:block",
