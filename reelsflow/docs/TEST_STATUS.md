@@ -380,3 +380,26 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
 
 **Não validado:** webhook (P2), confirmação de pagamento e ativação (A2), cancelamento, conciliação e demais itens (A3–A9).
 **Pendente para vender:** um plano com preço Asaas ativo. Isso exige autorizar a ativação do Pro V3 ou outro plano: decisão do proprietário.
+
+## Rodada 17: Studio 5.0 publicado na homologação (27/12/2026)
+
+- **Código:** `claude/zellon-studio-5` integrada por fast-forward em `claude/zellon-estabilizacao` (commit `3a0831e`). Sem merge na `main`.
+- **Deploy:** `dpl_AY1ACKRhr4WBDsLnfa8bQ6WGMfDW`, alvo produção do projeto criaflow-demo, com as variáveis desse ambiente. Promovido em `criaflow-demo.vercel.app` às 15:5x UTC, fora da janela da conciliação (09:23 UTC).
+- **Rollback:** o deployment anterior `dpl_EseZS4DDmN6deLidoq5HHxSmhZKJ` continua READY. Para voltar:
+  `POST https://api.vercel.com/v10/projects/prj_sA6eWdtdbONOjoE3oijVVFKOfIH9/promote/dpl_EseZS4DDmN6deLidoq5HHxSmhZKJ?teamId=team_6C2jF5mD40rPOnoxRTpOHMju`
+  Ou, no painel da Vercel: Deployments → EseZS4DDm → Promote.
+- **Verificado sem login:**
+  - `/`, `/login`, `/signup`, `/privacy` e `/terms` respondem 200;
+  - webhook Asaas sem token e com token falso respondem 401;
+  - conciliação sem token responde 401;
+  - o Studio sem login redireciona para `/login`;
+  - o CSS publicado contém `.dark .studio5`.
+- **Banco inalterado:**
+  - 57 migrations;
+  - teste Asaas `r20261227031620152` aberto, com o plano de teste e 2 travas;
+  - assinatura de regressão com md5 `fd58f5c7…8f5b`, igual ao backup;
+  - 0 checkouts e 0 eventos de cobrança.
+- **Antes da publicação (local, mesmo commit):**
+  - e2e do Studio, tela dividida, editor de cards e layout: 72 passaram, 0 falharam;
+  - homologação longa (MP4 de 30 s a 3 min): 6 de 6.
+- **Pendente:** validação com login no domínio publicado (edição, legendas automáticas com Groq real e exportação).
