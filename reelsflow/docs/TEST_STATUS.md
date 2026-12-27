@@ -343,3 +343,11 @@ Validação comercial ponta a ponta na homologação **não executada**: depende
 | Achado durante o teste | nenhum defeito do app: falha inicial era colisão de ids do simulador com a suíte anterior (corrigido no teste) |
 | Pré-checagem somente leitura | `scripts/release/preflight-homolog.sh`: FALTA `ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, webhook Asaas; OK demais variáveis, conta Sandbox APPROVED, rotas protegidas 401, páginas públicas 200; Site URL e Resend só no painel |
 | Plano da validação real | `docs/release/PLANO_HOMOLOGACAO_FINAL.md` |
+
+## Rodada 27/12/2026 (15) — preparação assistida (Vercel ainda não configurada)
+| Item | Evidência |
+|---|---|
+| Formato da chave privada Supabase | `sb_secret_…` e JWT legado funcionam com `@supabase/supabase-js` 2.119.0 (Auth admin, RPC `billing_*`, tabelas internas) — teste local com as chaves do Supabase local |
+| `ASAAS_WEBHOOK_TOKEN` | tipo *Sensitive* na Vercel (ilegível) → precisa ser substituído pelo proprietário para poder ser repetido no Asaas |
+| Pré-checagem (somente leitura) | FALTA `ASAAS_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, webhook Asaas; OK demais variáveis, conta Sandbox APPROVED, rotas protegidas 401 |
+| Plano anual / mensal | anual suspenso (`active=false`), mensal R$ 99,90 ativo — sem alteração |

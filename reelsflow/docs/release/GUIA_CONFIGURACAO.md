@@ -40,7 +40,8 @@ Avise: "Asaas Sandbox pronto".
 | Variável | Valor |
 |---|---|
 | `ASAAS_API_KEY` | chave do passo 3.1 (Sandbox) |
-| `SUPABASE_SERVICE_ROLE_KEY` | chave do passo 2.5 (**do criaflow-demo**, nunca da produção) |
+| `SUPABASE_SERVICE_ROLE_KEY` | chave do passo 2.5 (**do criaflow-demo**, nunca da produção). Formato recomendado: **`sb_secret_…`** (Project Settings → API Keys → Secret keys); o JWT legado `eyJ…` também funciona. Comprovado em 27/12 com `@supabase/supabase-js` 2.119.0 (versão do app): Auth admin, funções `billing_*` (service_role) e tabelas internas OK nos dois formatos |
+| `ASAAS_WEBHOOK_TOKEN` | já existe como *Sensitive* (ilegível, inclusive para o dono). Para cadastrar o webhook (passo 3.2), **substituir** por um valor novo de 40+ letras/números, guardado pelo proprietário e colado no Asaas; o app recusa token com menos de 32 caracteres |
 | `BILLING_RECONCILE_TOKEN` e `CRON_SECRET` | **homologação: já criados** (aleatórios, tipo sensitive). Produção: gerar novos (32+ caracteres); `CRON_SECRET` autentica a conciliação diária do agendador da Vercel |
 Não crie `ASAAS_ALLOW_LIVE`, `BILLING_ALLOW_LIVE`, `STORAGE_DRIVER`, `NEXT_PUBLIC_STORAGE_DRIVER` nem `S3_*` agora.
 Depois: Deployments → último → Redeploy (ou me peça; eu publico com `ZELLON_LANDING_V5=1`).
