@@ -82,10 +82,13 @@ test.describe("Studio workspace — timeline avançada", () => {
     const tl = page.getByTestId("timeline");
     await tl.getByRole("button", { name: /Clipe 1:/ }).click();
     await expect(tl.getByRole("button", { name: /Clipe 1:/ })).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("navigation", { name: "Atalhos de propriedades" }).getByRole("button", { name: "Áudio" }).click();
-    await expect(page.locator("#studio-clip-audio")).toBeFocused();
-    await page.getByRole("navigation", { name: "Atalhos de propriedades" }).getByRole("button", { name: "Cor" }).click();
-    await expect(page.locator("#studio-clip-color")).toBeFocused();
+    // Studio 5.0: a barra de ferramentas troca o painel contextual da direita.
+    await page.getByRole("tab", { name: "Áudio", exact: true }).click();
+    await expect(page.locator("#studio-clip-audio")).toBeVisible();
+    await expect(page.locator("#studio-clip-color")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Vídeos", exact: true }).click();
+    await expect(page.locator("#studio-clip-color")).toBeVisible();
+    await expect(page.locator("#studio-clip-audio")).toHaveCount(0);
     const ruler = page.getByRole("slider", { name: "Posição de reprodução" });
     await ruler.focus();
     await ruler.press("Shift+ArrowRight");
@@ -135,6 +138,8 @@ test.describe("Studio workspace — timeline avançada", () => {
     await expect(page.getByRole("textbox", { name: "Buscar vídeos da Biblioteca" })).toBeVisible();
     await page.goto("/studio-workspace.html?viewer");
     await expect(page.getByRole("button", { name: "Adicionar marcador local" })).toBeDisabled();
+    // Studio 5.0: o botão Exportar do cabeçalho abre o painel de exportação.
+    await page.getByRole("button", { name: "Exportar", exact: true }).click();
     await expect(page.getByRole("button", { name: "Exportar vídeo" })).toBeDisabled();
     await expect(page.getByRole("slider", { name: "Posição de reprodução" })).toBeVisible();
   });
@@ -154,6 +159,7 @@ test("RC3 — controles de velocidade, preset e quadro-chave no editor",async ({
   await page.getByRole("combobox",{name:"Velocidade do clipe"}).selectOption("1");
   await page.getByRole("button",{name:"Aplicar ao clipe"}).click();
   await expect(page.getByRole("combobox",{name:"Velocidade do clipe"})).toHaveValue("2");
+  await page.getByRole("tab",{name:"Enquadrar",exact:true}).click(); // Studio 5.0: quadros-chave ficam em Enquadrar
   await page.getByText("Quadros-chave (0)",{exact:true}).click();
   await page.getByRole("button",{name:"Adicionar quadro-chave"}).click();
   await expect(page.getByText("Quadros-chave (1)",{exact:true})).toBeVisible();

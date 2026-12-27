@@ -89,7 +89,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
     plugins: [
       {
         name: "harness-aliases",
@@ -112,7 +112,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
     plugins: [{
       name: "studio-harness-aliases",
       setup(b) {

@@ -1,0 +1,61 @@
+# Studio 5.0 — Fase 0 (auditoria) e Fase 1 (estrutura)
+
+Branch: `claude/zellon-studio-5`. Escopo autorizado: Fases 0 e 1; tela dividida **sem alterar o motor de renderização**.
+Ambiente de verificação: app local (porta 3200) + Supabase local, projeto de QA `estudio-aurora`. Nada publicado.
+
+## Fase 0 — o que já existia (preservado)
+
+| Região da referência | Situação antes | Arquivo |
+|---|---|---|
+| Cabeçalho: nome editável, status de salvamento, desfazer/refazer, Exportar roxo | existia | `editor.tsx` (`EditorHeader`) |
+| Barra de ferramentas horizontal | **não**: trilho vertical Mídia/Áudio/Texto/Legendas | `editor.tsx` |
+| Painel de mídia: busca, enviar, miniaturas, duração, Adicionar/Sobrepor | existia (sem abas Fontes/Cortes sugeridos; sem tamanho do arquivo) | `editor.tsx` |
+| Prévia no formato do projeto, play, tempo, Dividir, tela cheia, modo foco, zonas seguras | existia | `editor.tsx` |
+| Painel direito | atalhos Vídeo/Áudio/Cor/Saída rolando um único inspector | `editor.tsx` |
+| Legendas: transcrição, idiomas, tradução, estilos, segmentos | existia (no painel esquerdo) | `captions-panel.tsx` |
+| Enquadrar: zoom/posição/rotação/opacidade, quadros-chave | existia (dentro de "Clipe") | `editor.tsx` |
+| Tela dividida no Studio | existia só 50/50 (2ª trilha, com troca de metade); 60/40 e 40/60 só no editor de tela dividida | `overlay-panel.tsx`, `create/split` |
+| Timeline: régua, playhead, miniaturas reais, ondas reais, zoom, encaixe, marcadores, faixa de legendas, altura ajustável | existia | `timeline.tsx`, `waveform.tsx` |
+| Cortes sugeridos | ferramenta própria (`create/clips`) | `auto-clips.tsx` |
+
+## Fase 1 — o que mudou (só estrutura; nenhuma função removida)
+
+- Barra horizontal **Vídeos · Cortar · Legendas · Enquadrar · Áudio · Texto** (Texto mantido: é função existente).
+  Cada ferramenta troca o **painel contextual da direita**; clicar na ativa recolhe/abre o painel.
+- Painel esquerdo fixo de mídia com abas **Fontes** (Biblioteca real) e **Cortes sugeridos** (atalho real para `create/clips`).
+- Painel direito por ferramenta:
+  - Vídeos: velocidade/transição, congelar quadro, predefinições, cor, ordem, duplicar/excluir, projeto.
+  - Cortar: início/fim no original, duração, **Dividir no cursor**, silêncios e pausas, duplicar/excluir.
+  - Legendas: painel de legendas completo (antes ficava à esquerda).
+  - Enquadrar: zoom, posição, rotação, opacidade, quadros-chave, centralizar + sobreposições (PiP / tela dividida 50/50) e atalho para o editor de tela dividida (60/40, 40/60).
+  - Áudio: música, narração, mistura/loudness + volume/mudo/fades do clipe.
+  - Texto: textos e marca d'água.
+  - Exportar (botão do cabeçalho): formato, resolução, qualidade, direitos, progresso.
+- Larguras padrão: mídia 340 px (máx. 25%), contextual 360 px (máx. 27%); ambas redimensionáveis e recolhíveis.
+- Seleções na timeline/prévia abrem a ferramenta correspondente (legenda → Legendas, texto → Texto, sobreposição → Enquadrar).
+
+## Lacunas restantes em relação à referência (Fase 2+)
+
+| Lacuna | Motivo | Proposta |
+|---|---|---|
+| Editor ainda dentro da moldura do app (barra lateral e topo globais) | exige mudança no layout do workspace | modo Studio em tela inteira por padrão, com logo "Zellon AI Studio" |
+| Cartões de mídia sem miniatura grande, resolução e tamanho do arquivo | os dados de resolução/tamanho precisam vir do banco (`media_assets`) | Fase 2, só com dados reais |
+| Faixas "Vídeo A / Vídeo B" com ícone de visibilidade | a timeline atual nomeia "Vídeo", "Sobreposição", "Música"; visibilidade por faixa não existe no motor | renomear sem fingir visibilidade; visibilidade só se o motor suportar |
+| Selo de tempo no playhead e controles anterior/próximo junto do play | ajustes visuais da prévia/timeline | Fase 2 |
+| Lista de segmentos de legenda com play individual no estilo da referência | o painel atual edita por vídeo; play individual = seek | Fase 2 |
+| Tela dividida 60/40 e 40/60 dentro do Studio | exigiria mudar o renderizador (não autorizado) | atalho para o editor de tela dividida |
+
+## Medições (app local, projeto de QA em 1:1)
+
+Lado da prévia, em px, medido pelo Playwright. Nenhum tamanho tem rolagem horizontal (`scrollWidth` = largura da janela).
+
+| Janela | Antes | Depois |
+|---|---|---|
+| 1920×1080 | 644 | 685 |
+| 1440×900 | 491 | 510 |
+| 1366×768 | 392 | 411 |
+| Tablet 1024×768 | 392 | 411 |
+| Celular 390×844 | 332 | 332 |
+
+- No desktop (≥1024 px) o Studio ocupa a janela inteira; a seta do cabeçalho volta ao app.
+- No celular a moldura do app continua; a barra de ferramentas rola na horizontal.

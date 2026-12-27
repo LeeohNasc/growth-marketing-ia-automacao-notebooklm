@@ -9,3 +9,4 @@ export async function deleteCardAction() {}
 export async function duplicateStudioAction() {}
 export async function deleteStudioAction() {}
 export async function getPlaybackUrlAction(_slug: string, id: string) { return `/fixtures/${id}`; }
+export async function getPlaybackAction(_slug: string, id: string) { return { url: `/fixtures/${id}`, reason: "ok" as const }; }
