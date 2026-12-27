@@ -231,6 +231,7 @@ const ptBR = {
       automations: { label: "Automações", description: "Regras executadas pelo sistema, com registro de cada execução." },
       settings: { label: "Configurações", description: "Nome, fuso horário padrão e zona de risco do workspace." },
       billing: { label: "Plano e faturamento", description: "Plano, uso, limites e faturas." },
+      help: { label: "Ajuda", description: "Dúvidas comuns, orientações e contato com o suporte." },
     } as Record<string, { label: string; description: string }>,
     sections: {
       overview: "Resumo",
@@ -252,6 +253,7 @@ const ptBR = {
       team: "Equipe",
       automations: "Automações",
       billing: "Plano e faturamento",
+      help: "Ajuda",
       "create/quick": "Publicação rápida",
       "create/batch": "Planejar em lote",
     } as Record<string, string>,

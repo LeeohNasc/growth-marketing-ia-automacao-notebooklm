@@ -220,3 +220,10 @@ volta testada local (suspender → reativar restaura exatamente as mesmas linhas
 função `transcribe_set_detected_language` (chave do servidor, só o job do próprio usuário, só uma vez). Backup `backup_m60`;
 rollback (`docs/rollback/m60_homologacao.sql`) ensaiado local (ida/volta/ida, esquema idêntico) e na homologação em
 transação abortada (função, checagens e permissões iguais; 5 transcrições preservadas). Funções idênticas local × homologação (md5).
+
+**27/12/2026 — 61 (`ops_health_checks`) APLICADA na homologação** (57 migrations). Só acrescenta: função
+`app.ops_health_check()` (security definer, sem acesso de anon/authenticated) e agendamento `zellon-ops-health` (*/15 min)
+que abre/resolve alertas deduplicados em `public.ops_alerts`. Nenhum dado alterado, por isso sem backup de tabela.
+Rollback (`docs/rollback/m61_homologacao.sql`: remove agendamento e função; alertas gravados ficam) ensaiado local
+(ida/volta/ida) e na homologação em transação abortada (função e agendamento removidos, os 4 agendamentos anteriores intactos).
+Testes `supabase/tests/src/ops-health.test.ts` (4).

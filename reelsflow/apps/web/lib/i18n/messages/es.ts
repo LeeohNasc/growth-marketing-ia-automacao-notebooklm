@@ -229,6 +229,7 @@ const es: Messages = {
       automations: { label: "Automatizaciones", description: "Reglas ejecutadas por el sistema, con registro de cada ejecución." },
       settings: { label: "Configuración", description: "Nombre, zona horaria predeterminada y zona de riesgo del espacio de trabajo." },
       billing: { label: "Plan y facturación", description: "Plan, uso, límites y facturas." },
+      help: { label: "Ayuda", description: "Dudas frecuentes, orientación y contacto con soporte." },
     },
     sections: {
       overview: "Resumen",
@@ -250,6 +251,7 @@ const es: Messages = {
       team: "Equipo",
       automations: "Automatizaciones",
       billing: "Plan y facturación",
+      help: "Ayuda",
       "create/quick": "Publicación rápida",
       "create/batch": "Planificar por lotes",
     },

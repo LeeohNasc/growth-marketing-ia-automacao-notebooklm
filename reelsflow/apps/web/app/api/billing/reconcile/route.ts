@@ -9,8 +9,13 @@ export const dynamic = "force-dynamic";
 
 /**
  * Reconciliação (agendador): relê na Stripe as assinaturas não sincronizadas há 24 h ou com evento que
- * falhou, e aplica o estado. Protegida por BILLING_RECONCILE_TOKEN (Bearer, ≥ 32 caracteres).
+ * falhou, e aplica o estado. Protegida por BILLING_RECONCILE_TOKEN ou CRON_SECRET (Bearer, ≥ 32 caracteres).
+ * GET = execução diária do agendador da Vercel (vercel.json); POST = execução manual. Mesma lógica, idempotente.
  */
+export async function GET(request: Request) {
+  return POST(request);
+}
+
 export async function POST(request: Request) {
   if (!reconcileTokenOk(request)) return new NextResponse("Não autorizado.", { status: 401 });
   const cfg = billingConfig();

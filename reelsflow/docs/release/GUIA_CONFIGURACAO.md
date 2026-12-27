@@ -41,7 +41,7 @@ Avise: "Asaas Sandbox pronto".
 |---|---|
 | `ASAAS_API_KEY` | chave do passo 3.1 (Sandbox) |
 | `SUPABASE_SERVICE_ROLE_KEY` | chave do passo 2.5 (**do criaflow-demo**, nunca da produção) |
-| `BILLING_RECONCILE_TOKEN` | valor aleatório de 32+ caracteres (conciliação manual) |
+| `BILLING_RECONCILE_TOKEN` e `CRON_SECRET` | **homologação: já criados** (aleatórios, tipo sensitive). Produção: gerar novos (32+ caracteres); `CRON_SECRET` autentica a conciliação diária do agendador da Vercel |
 Não crie `ASAAS_ALLOW_LIVE`, `BILLING_ALLOW_LIVE`, `STORAGE_DRIVER`, `NEXT_PUBLIC_STORAGE_DRIVER` nem `S3_*` agora.
 Depois: Deployments → último → Redeploy (ou me peça; eu publico com `ZELLON_LANDING_V5=1`).
 Avise: "chaves criadas".

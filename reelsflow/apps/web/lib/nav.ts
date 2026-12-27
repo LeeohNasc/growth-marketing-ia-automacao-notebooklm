@@ -3,6 +3,7 @@ import {
   ChartNoAxesColumn,
   Clapperboard,
   CreditCard,
+  CircleHelp,
   FolderClosed,
   House,
   Layers,
@@ -176,6 +177,14 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Plano, uso, limites e faturas.",
     group: "workspace",
     sections: [{ path: "billing", label: "Plano e faturamento" }],
+  },
+  {
+    key: "help",
+    label: "Ajuda",
+    icon: CircleHelp,
+    description: "Dúvidas comuns, orientações e contato com o suporte.",
+    group: "workspace",
+    sections: [{ path: "help", label: "Ajuda" }],
   },
 ];
 

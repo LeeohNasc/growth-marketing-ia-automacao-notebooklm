@@ -228,6 +228,7 @@ const en: Messages = {
       automations: { label: "Automations", description: "Rules run by the system, with a log of every run." },
       settings: { label: "Settings", description: "Name, default time zone and danger zone of the workspace." },
       billing: { label: "Plan and billing", description: "Plan, usage, limits and invoices." },
+      help: { label: "Help", description: "Common questions, guidance and contact with support." },
     },
     sections: {
       overview: "Summary",
@@ -249,6 +250,7 @@ const en: Messages = {
       team: "Team",
       automations: "Automations",
       billing: "Plan and billing",
+      help: "Help",
       "create/quick": "Quick post",
       "create/batch": "Batch planning",
     },

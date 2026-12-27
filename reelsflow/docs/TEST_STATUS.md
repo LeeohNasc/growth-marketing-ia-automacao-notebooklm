@@ -311,3 +311,18 @@ Validação comercial ponta a ponta na homologação **não executada**: depende
 | Segurança e custo da rota (simulado) | sem sessão/origem/entrada inválida/fora do workspace/leitor → recusado sem gasto; teto mensal esgotado → 429 antes do provedor; resposta incompleta/ inválida/ erro → nada aplicado |
 | Regressão: fluxos completos · beta-fluxos · comercial · Landing V5 | 11/11 · 10/10 · 12/12 · 200 sem erro JS |
 | Custo total do teste | transcrição 60 s (284/600 s no mês); IA US$ 0,0007 (US$ 0,054 de US$ 5 no mês); orçamento inalterado |
+
+## Rodada 27/12/2026 (12) — Missão final V1.0 (`dpl_GoVACJdjx2xsBjeK9HL6pBGPJVKe` + ajuste de texto, 57 migrations)
+| Verificação | Resultado |
+|---|---|
+| Banco (local, suíte completa) | 403/403 (inclui 4 novos de monitoramento) |
+| Rotas | 65/65 (inclui 3 novos de autenticação da conciliação: GET agendador + POST manual) |
+| Worker | 178/178 (5 pulados, como antes) |
+| Domínio | 422/422 · tsc sem erros |
+| Mig 61 na homologação | aplicada; agendamento `*/15`; execução real: 0 alertas abertos; permissão só do dono; rollback ensaiado |
+| Agendador Vercel | cron `/api/billing/reconcile` `23 9 * * *` registrado no deploy; GET/POST sem token 401; token errado 401 |
+| Segredos | `CRON_SECRET` e `BILLING_RECONCILE_TOKEN` criados (aleatórios, *sensitive*, valor nunca exibido) |
+| Central de ajuda (homologação, navegador) | 8/8: menu, 13 respostas, links internos 200, botão de suporte, sem erro JS |
+| Regressão homologação | beta-fluxos 10/10 · comercial 12/12 · fluxos completos 11/11 · landing 200 sem erro |
+| Advisors Supabase (segurança) | sem achado novo crítico: 19 INFO (RLS sem política = tabelas só do servidor, intencional); funções security definer expostas = RPCs do app com checagem interna (cobertas pelos testes de isolamento); proteção de senha vazada exige plano Pro |
+| **Não executado (bloqueio externo)** | Asaas Sandbox ponta a ponta (sem `ASAAS_API_KEY`/`SUPABASE_SERVICE_ROLE_KEY` na Vercel e sem webhook); e-mail a terceiros (domínio Resend não verificado); links de e-mail (Site URL do Supabase = localhost) |

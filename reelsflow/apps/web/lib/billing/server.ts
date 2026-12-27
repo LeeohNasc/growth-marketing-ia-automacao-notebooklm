@@ -174,9 +174,13 @@ export function sameOrigin(request: Request): boolean {
 }
 
 /** Token do agendador da reconciliação (comparação em tempo constante). */
+/**
+ * Aceita o token manual (BILLING_RECONCILE_TOKEN) ou o segredo do agendador da Vercel (CRON_SECRET, que a Vercel envia
+ * como Bearer nas execuções agendadas). Cada um precisa ter ≥ 32 caracteres; comparação em tempo constante.
+ */
 export function reconcileTokenOk(request: Request): boolean {
-  const expected = process.env.BILLING_RECONCILE_TOKEN ?? "";
   const got = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (expected.length < 32 || got.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(got), Buffer.from(expected));
+  return [process.env.BILLING_RECONCILE_TOKEN ?? "", process.env.CRON_SECRET ?? ""].some(
+    (expected) => expected.length >= 32 && got.length === expected.length && timingSafeEqual(Buffer.from(got), Buffer.from(expected)),
+  );
 }
