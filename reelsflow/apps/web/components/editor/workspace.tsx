@@ -176,7 +176,7 @@ export function SaveStatus({ state, className }: { state: "saved" | "pending" | 
       ) : (
         <Check className="size-3.5" aria-hidden />
       )}
-      {state === "pending" ? "Salvando…" : state === "error" ? "Não salvo — verifique a conexão" : "Salvo"}
+      <span data-label>{state === "pending" ? "Salvando…" : state === "error" ? "Não salvo — verifique a conexão" : "Salvo"}</span>
     </span>
   );
 }

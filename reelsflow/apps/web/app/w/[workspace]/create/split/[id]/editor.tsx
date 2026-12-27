@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, Columns2, Download, Loader2, Pause, Play, RotateCcw, Upload, VolumeX } from "lucide-react";
+import { ArrowUpDown, Columns2, Download, History, Loader2, Pause, Play, RotateCcw, Upload, VolumeX, X } from "lucide-react";
 import { EditorHeader, PanelSection, ResizeHandle, SaveStatus, TitleInput, useFitBox, usePanelSize } from "@/components/editor/workspace";
 import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
 import {
@@ -30,6 +30,7 @@ import {
   type SplitConfig,
   type SplitSlot,
   formatClock,
+  normalizeSplit,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -44,6 +45,7 @@ import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
 import { getPlaybackAction } from "../../../library/actions";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
+import { readDraft, removeDraft, useReliableSave, type PendingDraft } from "@/lib/editor/reliable-save";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string };
 type Source = { mediaId: string; name: string; blob: Blob; url: string; info: SplitSourceInfo };
@@ -51,7 +53,7 @@ type Props = {
   slug: string;
   workspaceId: string;
   canEdit: boolean;
-  project: { id: string; title: string; config: SplitConfig; topMediaId: string | null; bottomMediaId: string | null; renderStatus: CardRenderStatus; renderError: string | null; renderStartedAt: string | null };
+  project: { id: string; title: string; updatedAt: string | null; config: SplitConfig; topMediaId: string | null; bottomMediaId: string | null; renderStatus: CardRenderStatus; renderError: string | null; renderStartedAt: string | null };
   library: LibraryVideo[];
   rendered: { id: string; status: string } | null;
 };
@@ -82,7 +84,6 @@ export function SplitEditor(props: Props) {
   const [loading, setLoading] = useState<Record<SplitSlot, string | null>>({ top: null, bottom: null });
   const [slotError, setSlotError] = useState<Record<SplitSlot, string | null>>({ top: null, bottom: null });
   const [library, setLibrary] = useState(props.library);
-  const [saveState, setSaveState] = useState<"saved" | "pending" | "error">("saved");
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rights, setRights] = useState(false);
@@ -94,7 +95,6 @@ export function SplitEditor(props: Props) {
   const abortRef = useRef<AbortController | null>(null);
   // Último quadro bom de cada vídeo: durante uma busca (seek) a prévia mantém a imagem em vez de piscar.
   const lastFrame = useRef<Record<SplitSlot, HTMLCanvasElement | null>>({ top: null, bottom: null });
-  const first = useRef(true);
   // Workspace: largura do painel lateral (lembrada no navegador).
   const [panelW, resizePanel, panelLimits] = usePanelSize("zellon:split:panel-width", { min: 340, max: 560, initial: 400 });
   const stageRef = useRef<HTMLDivElement>(null);
@@ -120,6 +120,20 @@ export function SplitEditor(props: Props) {
   if (cap?.on && ready && capMedia && capCues !== undefined && !timelineCues.length)
     issues.push({ code: "captions_missing", blocking: true, message: capCues ? "Legendas ligadas, mas nenhuma fala cai no trecho escolhido." : "Legendas ligadas, mas o vídeo-fonte não tem transcrição salva (aba Legendas)." });
   const blocking = issues.filter((i) => i.blocking);
+  // ------------------------------------------------------------ evitar exportação duplicada
+  // O banco volta o projeto para "draft" quando configuração ou vídeos mudam depois de uma exportação; então, ao abrir,
+  // render em verificação/pronto = a configuração salva já foi exportada. Na sessão, compara a assinatura exportada.
+  const exportSig = JSON.stringify({ cfg, ids, cues: timelineCues.map((c) => [c.start, c.end, c.t]) });
+  const [exportedSig, setExportedSig] = useState<string | null>(null);
+  const [serverCurrent, setServerCurrent] = useState(
+    Boolean(props.rendered && props.rendered.status !== "failed" && (props.project.renderStatus === "processing" || props.project.renderStatus === "ready")),
+  );
+  const loadedKey = useRef(JSON.stringify({ cfg: props.project.config, ids: { top: props.project.topMediaId, bottom: props.project.bottomMediaId } }));
+  const contentKey = JSON.stringify({ cfg, ids });
+  useEffect(() => {
+    if (contentKey !== loadedKey.current) setServerCurrent(false);
+  }, [contentKey]);
+  const alreadyExported = serverCurrent || exportedSig === exportSig;
   const busy = render.phase === "rendering" || render.phase === "uploading";
   const edit = props.canEdit && !busy;
   const interrupted = isStaleStudioRender(props.project.renderStatus, props.project.renderStartedAt);
@@ -197,23 +211,51 @@ export function SplitEditor(props: Props) {
     }
   }
 
-  // ------------------------------------------------------------ salvamento automático (só configuração)
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (!props.canEdit) return;
-    setSaveState("pending");
-    const h = setTimeout(async () => {
-      const { error } = await supabase
+  // ------------------------------------------------------------ salvamento confiável (só configuração)
+  // Rascunho imediato no navegador + envio ao servidor; "Salvo" só com confirmação real (lib/editor/reliable-save).
+  const draftKey = `zellon:split:pendente:${props.project.id}`;
+  type Persisted = { title: string; cfg: SplitConfig; ids: Record<SplitSlot, string | null> };
+  const persisted: Persisted = { title, cfg, ids };
+  const { state: saveState, sid: saveSid, retryNow } = useReliableSave<Persisted>({
+    storageKey: draftKey,
+    enabled: props.canEdit,
+    data: persisted,
+    base: props.project.updatedAt,
+    save: async (d) => {
+      const { data, error } = await supabase
         .from("split_projects")
-        .update({ title: title.trim() || "Tela dividida sem título", config: cfg, top_media_id: ids.top, bottom_media_id: ids.bottom })
-        .eq("id", props.project.id);
-      setSaveState(error ? "error" : "saved");
-    }, 700);
-    return () => clearTimeout(h);
-  }, [cfg, ids, title, props.canEdit, props.project.id, supabase]);
+        .update({ title: d.title.trim() || "Tela dividida sem título", config: d.cfg, top_media_id: d.ids.top, bottom_media_id: d.ids.bottom })
+        .eq("id", props.project.id)
+        .select("id");
+      return !error && Array.isArray(data) && data.length === 1;
+    },
+  });
+  // Recuperação: alterações que não chegaram a ser confirmadas numa sessão anterior (recarregou, fechou, caiu a conexão).
+  const [recovery, setRecovery] = useState<PendingDraft<Persisted> | null>(null);
+  useEffect(() => {
+    if (!props.canEdit) return;
+    const d = readDraft<Persisted>(draftKey);
+    if (!d || d.sid === saveSid) return;
+    const server = JSON.stringify({ title: props.project.title, cfg: props.project.config, ids: { top: props.project.topMediaId, bottom: props.project.bottomMediaId } });
+    const pending = JSON.stringify({ title: d.data.title, cfg: normalizeSplit(d.data.cfg), ids: d.data.ids });
+    if (pending === server) removeDraft(draftKey); // já estava salvo
+    else setRecovery(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const restoreDraft = () => {
+    if (!recovery) return;
+    const d = recovery.data;
+    setRecovery(null);
+    setTitle(typeof d.title === "string" ? d.title : title);
+    setCfg(normalizeSplit(d.cfg));
+    const next = { top: d.ids?.top ?? null, bottom: d.ids?.bottom ?? null };
+    for (const s of SLOTS) if (next[s] !== ids[s]) void loadFromLibrary(s, next[s]);
+    setIds(next);
+  };
+  const discardDraft = () => {
+    removeDraft(draftKey);
+    setRecovery(null);
+  };
 
   // ------------------------------------------------------------ prévia: mesmo layout/tempo do arquivo final
   const draw = useCallback(() => {
@@ -301,6 +343,7 @@ export function SplitEditor(props: Props) {
     if (!r.ok) return r.code === "canceled" ? undefined : setCapError(r.message);
     if (!r.segments.length) return setCapError("Nenhuma fala encontrada no vídeo.");
     setCapSeg({ key, cues: segmentsToCues(r.segments, { idPrefix: "s" }) });
+    setServerCurrent(false);
   }
   const setCap = (patch: Partial<NonNullable<SplitConfig["captions"]>>) => setCfg((c) => ({ ...c, captions: { ...(c.captions ?? defaultSplitCaptions(c)), ...patch } }));
 
@@ -405,7 +448,7 @@ export function SplitEditor(props: Props) {
 
   // ------------------------------------------------------------ gerar vídeo final
   async function generate() {
-    if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights) return;
+    if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights || alreadyExported) return;
     if (!navigator.locks) return generateWithLock();
     await navigator.locks.request(`criaflow:split-render:${props.project.id}`, { ifAvailable: true }, async (lock) => {
       if (!lock) {
@@ -419,7 +462,8 @@ export function SplitEditor(props: Props) {
   }
 
   async function generateWithLock() {
-    if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights) return;
+    if (!props.canEdit || abortRef.current || !src.top || !src.bottom || blocking.length || !rights || alreadyExported) return;
+    const sig = exportSig;
     setPlaying(false);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -438,6 +482,7 @@ export function SplitEditor(props: Props) {
       const { error } = await supabase.rpc("attach_split_render", { p_project: props.project.id, p_media: mediaId });
       if (error) throw new SplitRenderError("attach", "O vídeo foi para a Biblioteca, mas não foi possível ligá-lo ao projeto.");
       setRender({ phase: "done", progress: 1, url, mediaId, audioPath: r.audioPath });
+      setExportedSig(sig);
     } catch (e) {
       const message = e instanceof SplitRenderError ? e.message : "Falha inesperada ao gerar o vídeo.";
       await supabase.rpc("set_split_render_state", { p_project: props.project.id, p_state: e instanceof SplitRenderError && e.code === "canceled" ? "draft" : "error", p_error: message });
@@ -452,7 +497,45 @@ export function SplitEditor(props: Props) {
   const radio = "relative cursor-pointer rounded-md border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
   const pct = Math.round(render.progress * 100);
   // "Exportar" (barra superior) leva ao bloco de geração, que fica sempre no rodapé do painel.
+  const [exportOpen, setExportOpen] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const on = () => setMobile(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const sheet = mobile && exportOpen;
+  useEffect(() => {
+    if (!sheet) return;
+    const prev = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    const el = document.getElementById("gerar");
+    const focusables = () => [...(el?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled]), video[controls]") ?? [])];
+    requestAnimationFrame(() => focusables()[0]?.focus());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return setExportOpen(false);
+      if (e.key !== "Tab") return;
+      const f = focusables();
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) {
+        e.preventDefault();
+        f[f.length - 1]!.focus();
+      } else if (!e.shiftKey && i === f.length - 1) {
+        e.preventDefault();
+        f[0]!.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.documentElement.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [sheet]);
   const goToExport = () => {
+    if (mobile) return setExportOpen(true);
     const el = document.getElementById("gerar");
     el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     (el?.querySelector<HTMLElement>(rights ? "[data-split-generate]" : "input[type=checkbox]") ?? el)?.focus({ preventScroll: true });
@@ -465,21 +548,51 @@ export function SplitEditor(props: Props) {
         tool="Tela Dividida"
         icon={<Columns2 />}
         title={<TitleInput id="split-title" label="Nome do projeto" value={title} placeholder="Tela dividida sem título" disabled={!edit} onChange={setTitle} />}
-        status={props.canEdit ? <SaveStatus state={saveState} className="max-sm:sr-only" /> : <span className="text-xs text-muted-foreground">Somente leitura</span>}
+        status={
+          props.canEdit ? (
+            <span className="inline-flex items-center gap-1">
+              <SaveStatus state={saveState} className="max-sm:[&_[data-label]]:sr-only" />
+              {saveState === "error" && (
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={retryNow}>
+                  Tentar agora
+                </Button>
+              )}
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">Somente leitura</span>
+          )
+        }
         actions={
           <>
             {busy && (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground max-sm:sr-only" aria-hidden>
+              <span className="inline-flex items-center gap-1 text-xs tabular-nums text-muted-foreground" aria-hidden>
                 <Loader2 className="size-3.5 animate-spin" /> {render.phase === "rendering" ? `${pct}%` : "Enviando…"}
               </span>
             )}
-            <Button type="button" size="sm" onClick={goToExport} aria-controls="gerar">
+            <Button type="button" size="sm" onClick={goToExport} aria-controls="gerar" aria-haspopup={mobile ? "dialog" : undefined} aria-expanded={mobile ? exportOpen : undefined}>
               <Download aria-hidden /> Exportar
             </Button>
           </>
         }
       />
 
+      {recovery && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-warning/10 px-3 py-2 text-xs md:px-4" data-testid="split-recovery">
+          <History className="size-4 shrink-0 text-warning" aria-hidden />
+          <p className="min-w-0 flex-1">
+            Há alterações deste projeto que não chegaram a ser salvas ({new Date(recovery.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}).
+            {recovery.base !== props.project.updatedAt && " O projeto foi salvo depois disso (talvez em outro dispositivo); restaurar substitui essa versão."}
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <Button type="button" size="sm" onClick={restoreDraft}>
+              Restaurar alterações
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={discardDraft}>
+              Descartar
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="grid md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,1fr)_min(var(--panel-w),48%)] md:grid-rows-[minmax(0,1fr)]" style={{ "--panel-w": `${panelW}px` } as React.CSSProperties}>
         {/* Palco: prévia vertical ampla e centralizada (mesmas regras do arquivo final) e controles logo abaixo */}
         <section aria-label="Prévia" className="flex min-h-0 flex-col items-center gap-3 bg-muted/30 p-3 md:p-4">
@@ -861,10 +974,26 @@ export function SplitEditor(props: Props) {
           </div>
 
           {/* Gerar vídeo final: sempre visível (rodapé do painel), com pendências compactas */}
-          <section id="gerar" aria-labelledby="gerar-title" className="scrollbar-rf grid shrink-0 gap-2 border-t bg-background px-3 py-3 md:max-h-[45%] md:overflow-y-auto md:px-4">
-            <h2 id="gerar-title" className="text-sm font-semibold">
-              Gerar vídeo final
-            </h2>
+          {sheet && <div className="fixed inset-0 z-40 bg-black/60" aria-hidden onClick={() => setExportOpen(false)} />}
+          <section
+            id="gerar"
+            aria-labelledby="gerar-title"
+            role={sheet ? "dialog" : undefined}
+            aria-modal={sheet ? true : undefined}
+            className={`scrollbar-rf grid shrink-0 gap-2 border-t bg-background px-3 py-3 md:max-h-[45%] md:overflow-y-auto md:px-4 ${
+              exportOpen ? "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-50 max-md:max-h-[85dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:border max-md:pb-[max(1rem,env(safe-area-inset-bottom))] max-md:shadow-2xl" : "max-md:hidden"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="gerar-title" className="text-sm font-semibold">
+                Gerar vídeo final
+              </h2>
+              {sheet && (
+                <Button type="button" size="icon-sm" variant="ghost" onClick={() => setExportOpen(false)} aria-label="Fechar exportação">
+                  <X />
+                </Button>
+              )}
+            </div>
             {issues.length > 0 && (
               <ul className="grid gap-0.5 text-xs" aria-label="Pendências">
                 {issues.map((i) => (
@@ -880,7 +1009,7 @@ export function SplitEditor(props: Props) {
               Confirmo que os dois vídeos são meus ou que tenho autorização para usá-los e publicá-los.
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" data-split-generate onClick={generate} disabled={!edit || !ready || blocking.length > 0 || !rights}>
+              <Button type="button" size="sm" data-split-generate onClick={generate} disabled={!edit || !ready || blocking.length > 0 || !rights || alreadyExported}>
                 {busy ? <Loader2 className="animate-spin" /> : null} Gerar vídeo final
               </Button>
               {render.phase === "rendering" && (
@@ -905,6 +1034,14 @@ export function SplitEditor(props: Props) {
                   {render.phase === "rendering" ? `Renderizando no seu navegador… ${pct}%. Mantenha esta aba aberta.` : "Enviando para a Biblioteca…"}
                 </p>
               </div>
+            )}
+            {alreadyExported && !busy && (
+              <p className="text-xs text-muted-foreground" data-testid="split-already-exported">
+                Este vídeo já foi exportado com a configuração atual. Altere algo para gerar uma nova versão.{" "}
+                <Link href={`/w/${props.slug}/library`} className="underline">
+                  Abrir Biblioteca
+                </Link>
+              </p>
             )}
             {render.phase === "error" && (
               <p role="alert" className="text-xs text-destructive">

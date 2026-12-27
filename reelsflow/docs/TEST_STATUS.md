@@ -411,3 +411,29 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
 - **Medições (app local, 4 editores × 5 tamanhos):** moldura = janela inteira; navegação geral oculta no editor e restaurada ao sair (desktop e celular); 0 rolagem horizontal; 0 botões fora da tela (antes, 1 aba escondida na Tela Dividida); o assistente não cobre nenhum controle; tokens computados idênticos (#0d101b, #161927, #7857ed, #30344a, #a6abc1, #f1f2f7); cabeçalho de 48 px nos quatro.
 - **Regressão:** tsc e eslint limpos; next build sem avisos; e2e dos editores com 74 aprovados, 0 falhas e 6 pulados (suíte longa, desligada por padrão), incluindo Auto Clips com MP4 real.
 - **Checagens pós-deploy:** páginas públicas 200; webhook sem token e com token falso 401; editor sem login 307; homologação com 57 migrations; teste Asaas aberto intacto (plano e 2 gatilhos presentes, 0 checkouts, 0 eventos, assinatura sem alteração desde 02:49 UTC).
+
+## Rodada 19: Tela Dividida, 3 correções indispensáveis (27/12/2026)
+- **Escopo:** só interface. Sem mudanças no motor de render, banco, cobrança ou produção.
+  - `lib/editor/reliable-save.ts` (novo);
+  - `create/split/[id]/{editor,page}.tsx`;
+  - `SaveStatus` com o rótulo marcado, para o celular mostrar o ícone.
+- **1. Salvamento confiável e recuperação:**
+  - cada alteração vira rascunho imediato no navegador e é enviada após 0,7 s;
+  - "Salvo" só aparece com a confirmação do servidor, quando a versão confirmada é igual à atual e o `update … select` afetou exatamente uma linha;
+  - novas tentativas automáticas (2 s até 30 s), ao voltar a conexão e ao esconder a página;
+  - aviso ao sair com algo pendente;
+  - faixa "Restaurar alterações / Descartar" na próxima abertura, que avisa quando o servidor tem versão mais nova.
+- **2. Sem exportação duplicada:** "Gerar vídeo final" fica desabilitado quando a configuração, os vídeos e as legendas são os da última exportação. Vale na sessão (assinatura) e ao reabrir (`render_status` em verificação ou pronto, que o banco volta para `draft` ao mudar a configuração).
+- **3. Exportar pelo cabeçalho:**
+  - no celular, abre um painel inferior (diálogo modal com foco preso; Esc e toque fora fecham), sem rolar;
+  - no desktop, continua levando ao bloco do painel;
+  - o progresso da exportação aparece no cabeçalho também no celular.
+- **Testes, app local:**
+  - recuperação: 8/8 (recarregar e fechar a aba com a gravação bloqueada; restaurar; descartar; aviso ao sair);
+  - salvamento: 12/12, incluindo offline, que nunca mostra "Salvo" e salva sozinho ao voltar, e resposta 200 sem linha gravada, que não mostra "Salvo";
+  - exportação real: MP4 H.264 1080×1920, 30 fps, AAC, 1,6 MB; a Biblioteca ganhou exatamente 1 mídia (16 → 17);
+  - bloqueio de duplicidade: após concluir, ao recarregar, e liberação ao mudar a divisão;
+  - celular: painel sem rolar, foco, Esc e toque fora;
+  - responsividade: 4 editores × 5 tamanhos, sem rolagem horizontal e sem botões cortados.
+- **Regressão:** e2e editorial com 74 aprovados, 0 falhas e 6 pulados (suíte longa), incluindo os 7 de `split.spec.ts` com MP4 real; tsc, eslint e build limpos.
+- **Risco residual registrado:** `docs/telasplit/RISCO_EXPORTACAO_SIMULTANEA.md`.
