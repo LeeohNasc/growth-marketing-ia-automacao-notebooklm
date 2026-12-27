@@ -133,8 +133,9 @@ export function CaptionsPanel({
 
   return (
     <div className="grid gap-3" data-testid="captions-panel">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Legendas</h2>
+      <div className="flex min-h-0 items-center justify-end gap-2 empty:hidden">
+        {/* Studio 5.0: o título visível já está no topo do painel contextual. */}
+        <h2 className="sr-only">Legendas</h2>
         <span className={cn("text-[11px]", saveState === "error" || saveState === "unavailable" ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
           {saveState === "pending" ? "Salvando…" : saveState === "saved" ? "Salvas" : saveState === "error" ? "Erro ao salvar" : saveState === "unavailable" ? "Não salvas" : ""}
         </span>
@@ -303,10 +304,18 @@ export function CaptionsPanel({
       {media && cues.length > 0 && (
         <ul className="grid gap-2" aria-label="Trechos da legenda">
           {firstIdx > 0 && <li className="text-[11px] text-muted-foreground">… {firstIdx} trechos antes (mova o cursor para vê-los)</li>}
-          {shown.map((c) => {
+          {shown.map((c, k) => {
             const tl = toTimeline(media, c.s);
+            // Studio 5.0: destaca o trecho sob o cursor e mostra número e intervalo no topo do cartão.
+            const active = Boolean(here && here.mediaId === media && here.sourceS >= c.s && here.sourceS < c.e);
             return (
-              <li key={c.id} className={cn("grid gap-1 rounded-md border p-2", tl === null && "opacity-60")}>
+              <li key={c.id} aria-current={active ? "true" : undefined}
+                className={cn("grid gap-1.5 rounded-lg border bg-card/60 p-2 transition-colors", active ? "border-primary bg-primary/10" : "border-border/70", tl === null && "opacity-60")}>
+                <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                  <span className={cn("grid h-5 min-w-5 place-items-center rounded px-1 font-semibold text-tech", active ? "bg-primary text-primary-foreground" : "bg-muted")}>{firstIdx + k + 1}</span>
+                  <span className="text-tech">{fmt(c.s)} → {fmt(c.e)}</span>
+                  <span className="text-tech">· {(c.e - c.s).toFixed(1)} s</span>
+                </div>
                 <textarea
                   defaultValue={c.t}
                   key={`${c.id}:${c.t}`}
@@ -314,7 +323,7 @@ export function CaptionsPanel({
                   maxLength={200}
                   disabled={!edit}
                   aria-label="Texto do trecho"
-                  className="w-full resize-none rounded border bg-background px-2 py-1 text-xs"
+                  className="w-full resize-none rounded-md border bg-background px-2 py-1.5 text-xs leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onBlur={(e) => {
                     const v = e.target.value.trim();
                     if (v && v !== c.t) onChange(updateCue(caps, media, c.id, { t: v }));
@@ -354,7 +363,7 @@ export function CaptionsPanel({
                     />
                   </label>
                   {tl !== null ? (
-                    <button type="button" className="underline" onClick={() => onSeek(tl)}>
+                    <button type="button" className="rounded px-1 font-medium text-primary-on-tint underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onSeek(tl)}>
                       Ir ({fmt(tl)})
                     </button>
                   ) : (

@@ -40,6 +40,7 @@ import {
   ZoomIn,
   ZoomOut,
   PictureInPicture2,
+  VolumeX,
 } from "lucide-react";
 import {
   adjacentTimelinePoint,
@@ -183,12 +184,12 @@ const COLOR_LABELS: Record<(typeof COLOR_ADJUST_KEYS)[number], string> = {
 };
 const TL_MIN = 152;
 const TL_MAX = 360;
-const TL_DEFAULT = 230;
+const TL_DEFAULT = 300;
 /** A linha do tempo nunca toma mais que esta fração da altura do editor: a prévia continua sendo a área principal. */
 const TL_MAX_FRACTION = 0.42;
-/** Sem preferência salva, a linha do tempo começa com esta fração da altura do editor (até TL_DEFAULT): em telas
- *  baixas (ex.: 1440×900) a prévia 9:16 continua com pelo menos metade da altura da janela. */
-const TL_DEFAULT_FRACTION = 0.25;
+/** Sem preferência salva, a linha do tempo começa com esta fração da altura do editor (até TL_DEFAULT). Studio 5.0:
+ *  30%, o piso da referência (30–35%); em 1440×900 a prévia 9:16 continua com mais da metade da altura da janela. */
+const TL_DEFAULT_FRACTION = 0.3;
 const store = (k: string, v: string) => {
   try {
     localStorage.setItem(k, v);
@@ -1554,12 +1555,13 @@ export function StudioEditor(props: Props) {
         }
       }}
       className={cn(
-        "inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        // Studio 5.0: no celular, ícone sobre o rótulo para as seis ferramentas caberem sem rolagem.
+        "inline-flex h-12 min-w-0 flex-1 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:flex-none sm:flex-row sm:gap-2 sm:px-3 sm:text-sm",
         tool === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
       )}
     >
-      <Icon className="size-[18px]" aria-hidden />
-      {label}
+      <Icon className="size-[18px] shrink-0" aria-hidden />
+      <span className="max-w-full truncate">{label}</span>
     </button>
   );
   const selectedSourceS = sel ? sourceAt(sel, Math.max(0, t - starts[selIndex]!)) : 0;
@@ -1597,7 +1599,7 @@ export function StudioEditor(props: Props) {
       ref={rootRef}
       data-studio-focus={focus ? "on" : undefined}
       className={cn(
-        "flex h-full min-h-0 flex-col",
+        "studio5 flex h-full min-h-0 flex-col",
         // Modo foco: o editor cobre a janela inteira (acima da barra lateral, do topo e do assistente).
         // Studio 5.0: no desktop o editor ocupa a janela (como na referência aprovada); a seta do cabeçalho volta ao app.
         focus ? "fixed inset-0 z-50 gap-2 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto lg:fixed lg:inset-0 lg:z-40 lg:overflow-hidden lg:bg-background",
@@ -1633,7 +1635,7 @@ export function StudioEditor(props: Props) {
       {!props.canEdit && !focus && <p className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">Você tem acesso de leitura: pode ver, mas não editar.</p>}
       {/* Barra de ferramentas (Studio 5.0): cada ferramenta troca o painel contextual da direita. */}
       <nav aria-label="Ferramentas" className={cn("scrollbar-rf flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1", focus && "max-lg:hidden")}>
-        <div role="tablist" aria-label="Ferramentas" className="flex items-center gap-1">
+        <div role="tablist" aria-label="Ferramentas" className="flex min-w-0 flex-1 items-center gap-0.5 sm:flex-none sm:gap-1">
           {toolBtn("media", Film, "Vídeos")}
           {toolBtn("trim", Scissors, "Cortar")}
           {toolBtn("captions", Captions, "Legendas")}
@@ -1716,23 +1718,29 @@ export function StudioEditor(props: Props) {
               ) : (
                 <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5" aria-label="Vídeos da Biblioteca">
                   {visibleVideos.map((m) => (
-                    <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-md border border-border/70 px-2 py-2 hover:bg-muted/20">
-                      {posters[m.id] ? (
-                        <span aria-hidden className="h-8 w-10 shrink-0 rounded bg-cover bg-center" style={{ backgroundImage: `url(${posters[m.id]})` }} />
-                      ) : (
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-muted/40 text-muted-foreground" aria-hidden><Film size={15} /></span>
-                      )}
+                    <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-2 rounded-lg border border-border/70 bg-card/60 p-2 transition-colors hover:border-primary/50 hover:bg-card">
+                      {/* Studio 5.0: miniatura 16:9 com a duração real sobreposta. */}
+                      <span aria-hidden className="relative grid h-12 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-md bg-muted/50 text-muted-foreground">
+                        {posters[m.id] ? <span className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${posters[m.id]})` }} /> : <Film size={18} />}
+                        {(m.durationS || sources[m.id]) && (
+                          <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 text-[10px] font-medium leading-4 text-white text-tech">
+                            {fmtS(m.durationS ?? sources[m.id]!.info.durationS)}
+                          </span>
+                        )}
+                      </span>
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-xs font-medium" title={m.name}>{m.name}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {m.durationS ? fmtS(m.durationS) : sources[m.id] ? fmtS(sources[m.id]!.info.durationS) : "—"}
-                          {m.hasAudio === false ? " · sem áudio" : ""}
-                          {loading[m.id] ? " · carregando…" : ""}
+                        <p className="line-clamp-2 text-xs font-medium leading-snug" title={m.name}>{m.name}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                          {m.size && <span className="rounded border border-border/70 px-1 leading-4 text-tech" title="Resolução do arquivo">{m.size}</span>}
+                          {m.hasAudio === false && <span className="inline-flex items-center gap-0.5 rounded border border-border/70 px-1 leading-4"><VolumeX size={10} aria-hidden />sem áudio</span>}
+                          {cfg.clips.some((c) => c.mediaId === m.id) && <span className="rounded bg-primary/20 px-1 leading-4 text-primary-on-tint">na linha do tempo</span>}
+                          {!m.durationS && !sources[m.id] && !m.size && <span>—</span>}
+                          {loading[m.id] && <span>carregando…</span>}
                         </p>
                         {loadError[m.id] && <p className="text-[11px] text-destructive">{loadError[m.id]}</p>}
                       </div>
                       <div className="col-span-2 flex gap-1">
-                        <Button type="button" size="sm" variant="outline" className="h-8 min-w-0 flex-1 px-1 text-xs" onClick={() => void addFromLibrary(m.id)} disabled={!edit || Boolean(loading[m.id])} aria-label={`Adicionar ${m.name} à linha do tempo`}>
+                        <Button type="button" size="sm" variant="outline" className="h-7 min-w-0 flex-1 px-1 text-xs" onClick={() => void addFromLibrary(m.id)} disabled={!edit || Boolean(loading[m.id])} aria-label={`Adicionar ${m.name} à linha do tempo`}>
                           {loading[m.id] ? <Loader2 className="animate-spin" /> : <Plus />} Adicionar
                         </Button>
                         {m.kind !== "audio" && (
@@ -1740,7 +1748,7 @@ export function StudioEditor(props: Props) {
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-8 min-w-0 flex-1 px-1 text-xs"
+                            className="h-7 min-w-0 flex-1 px-1 text-xs"
                             onClick={() => void overlayFromLibrary(m.id)}
                             disabled={!edit || Boolean(loading[m.id]) || cfg.clips.length === 0}
                             aria-label={`Sobrepor ${m.name} (2ª trilha, a partir do cursor)`}
@@ -1750,7 +1758,7 @@ export function StudioEditor(props: Props) {
                             <PictureInPicture2 /> Sobrepor
                           </Button>
                         )}
-                        {m.kind !== "audio" && Boolean(cfg.overlays?.length) && <Button type="button" size="sm" variant="ghost" className="h-8 px-1" disabled={!edit||Boolean(loading[m.id])} aria-label={`Sobrepor ${m.name} na 3ª trilha`} title="Adicionar na 3ª trilha (PiP)" onClick={()=>void overlayFromLibrary(m.id,3)}>+3</Button>}
+                        {m.kind !== "audio" && Boolean(cfg.overlays?.length) && <Button type="button" size="sm" variant="ghost" className="h-7 px-1" disabled={!edit||Boolean(loading[m.id])} aria-label={`Sobrepor ${m.name} na 3ª trilha`} title="Adicionar na 3ª trilha (PiP)" onClick={()=>void overlayFromLibrary(m.id,3)}>+3</Button>}
                       </div>
                     </li>
                   ))}

@@ -161,6 +161,39 @@
   --sidebar-border: #1f2443;
 }
 
+/* Studio 5.0: paleta da referência aprovada, só dentro do editor de vídeo e só no tema escuro.
+   O resto do app mantém os tokens globais. Texto sobre o roxo usa branco (4,8:1). */
+.dark .studio5 {
+  --background: #0d101b;
+  --foreground: #f1f2f7;
+  --card: #161927;
+  --card-foreground: #f1f2f7;
+  --popover: #202333;
+  --popover-foreground: #f1f2f7;
+  --primary: #7857ed;
+  --primary-hover: #6745d6;
+  --primary-foreground: #ffffff;
+  --secondary: #202333;
+  --secondary-foreground: #f1f2f7;
+  --muted: #202333;
+  --muted-foreground: #a6abc1;
+  --accent: #202333;
+  --accent-foreground: #f1f2f7;
+  --border: #30344a;
+}
+/* No Studio (desktop) o botão do assistente sai de cima da linha do tempo e ocupa o espaço livre da barra de ferramentas. */
+@media (min-width: 1024px) {
+  body:has(.studio5) .assistant-fab {
+    top: 0.5rem;
+    bottom: auto;
+    right: 12.5rem;
+    width: 2.25rem;
+    height: 2.25rem;
+    transform: none !important; /* o ajuste automático de altura (lift) é para rodapés; aqui o botão fica no topo */
+  }
+  body:has(.studio5) .assistant-fab svg { width: 1.1rem; height: 1.1rem; }
+}
+
 /* Escopo da sidebar: redefine os tokens para o fundo azul-marinho; tudo dentro dela (nav, menus-gatilho) se ajusta. */
 .cf-sidebar {
   --foreground: var(--sidebar-foreground);

@@ -278,7 +278,7 @@ export function AssistantWidget({ slug, workspaceId, userId, canEdit }: Props) {
           aria-label="Abrir o Zellon Assistant"
           data-testid="assistant-launcher"
           style={lift ? { transform: `translateY(-${lift}px)` } : undefined}
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[45] flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-black/5 transition-[transform,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:size-14"
+          className="assistant-fab fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[45] flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-black/5 transition-[transform,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:size-14"
         >
           <Sparkles className="size-5 lg:size-6" aria-hidden />
         </button>

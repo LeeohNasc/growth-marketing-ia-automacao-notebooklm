@@ -59,3 +59,46 @@ Lado da prévia, em px, medido pelo Playwright. Nenhum tamanho tem rolagem horiz
 
 - No desktop (≥1024 px) o Studio ocupa a janela inteira; a seta do cabeçalho volta ao app.
 - No celular a moldura do app continua; a barra de ferramentas rola na horizontal.
+
+---
+
+# Fase 2: refinamento visual
+
+Nenhuma mudança em banco, cobrança, APIs ou motor de renderização. Nenhuma função removida.
+
+## Linha do tempo
+- **Trilhas nomeadas pelo conteúdo real.** Cada rótulo tem um ícone na cor da faixa e um resumo:
+  - Vídeo A: "N clipes";
+  - Vídeo B / Vídeo C: "N sobreposições";
+  - Texto: "N textos";
+  - Legenda: "N segmentos";
+  - Áudio: nome da música, ou "Sem música".
+- **Cursor:** linha com brilho, cabeça em losango e indicador do tempo atual em décimos (`playhead-time`).
+- **Cores das faixas:** as sobreposições usavam `chart-4`, que não existe no tema, e ficavam sem cor. Agora são azul-claro. A música é turquesa; as legendas, âmbar com cantos arredondados.
+- **Altura padrão:** 30% da altura do editor (era 25%), o piso da referência (30–35%). Continua redimensionável.
+- **Coluna de rótulos:** 124 px no desktop e 88 px no celular.
+
+## Forma de onda
+- Barras turquesa espelhadas com linha central.
+- Desenhada na largura real do elemento, com densidade de pixels até 3x. Antes era um canvas fixo de 240 px esticado.
+
+## Biblioteca de mídia
+- Miniatura 16:9 com a duração sobreposta.
+- Resolução real do arquivo, vinda de `media_assets.width/height`, que já era carregada e não aparecia.
+- Selos "sem áudio" e "na linha do tempo".
+- Botões mais compactos.
+- O tamanho em bytes não aparece: exigiria mudar a consulta.
+
+## Legendas
+- Cada trecho mostra número, intervalo (início → fim) e duração.
+- O trecho sob o cursor fica destacado (`aria-current`).
+- O título duplicado "Legendas" foi removido do painel.
+
+## Paleta e layout
+- Tokens da referência (#0D101B, #161927, #202333, #7857ED, #6745D6, #F1F2F7, #A6ABC1, #30344A) aplicados só dentro do Studio e só no tema escuro (`.dark .studio5`). O resto do app não muda.
+- Texto sobre o roxo é branco (contraste 4,8:1).
+- No celular, a barra de ferramentas mostra ícone sobre rótulo, e as seis ferramentas cabem sem rolagem.
+- No Studio desktop, o botão do assistente sai de cima da linha do tempo e vai para o topo.
+
+## Ambiente de testes
+- O stub `getPlaybackAction` resolve o id da Biblioteca para o `storage_path`, como a action real faz. Isso corrigiu o teste "vídeo da Biblioteca no card".
