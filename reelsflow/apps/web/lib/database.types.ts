@@ -461,6 +461,10 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { workspace_id: string; workspace_name: string; reason: "active_subscription" | "subscription_unconfirmed" }[];
       };
+      platform_admin_details: {
+        Args: { p_days?: number };
+        Returns: Json;
+      };
       platform_admin_gate: {
         Args: Record<string, never>;
         Returns: string;

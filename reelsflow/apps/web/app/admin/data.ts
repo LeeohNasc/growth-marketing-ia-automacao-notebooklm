@@ -1,0 +1,46 @@
+import "server-only";
+import { cache } from "react";
+import { notFound } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import type { Details, Overview } from "./overview";
+
+/**
+ * Leituras do painel. A autorização é SEMPRE do banco: as funções recusam (42501) quem não for o administrador
+ * ativo em sessão aal2 — aqui qualquer recusa vira 404. `cache` evita repetir a mesma chamada num render.
+ */
+export const getGate = cache(async () => {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("platform_admin_gate");
+  return (data ?? "none") as "none" | "mfa_required" | "ok";
+});
+
+export const getOverview = cache(async (): Promise<Overview> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_admin_overview");
+  if (error || !data) notFound();
+  return data as unknown as Overview;
+});
+
+export const getDetails = cache(async (days: 1 | 7 | 30): Promise<Details> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_admin_details", { p_days: days });
+  if (error || !data) notFound();
+  return data as unknown as Details;
+});
+
+/** ?periodo=1|7|30 (padrão 7). Qualquer outro valor vira 7 — o banco faz a mesma normalização. */
+export function periodOf(v: string | string[] | undefined): 1 | 7 | 30 {
+  const n = Number(Array.isArray(v) ? v[0] : v);
+  return n === 1 || n === 30 ? n : 7;
+}
+
+/** Deployment atual, lido das variáveis de sistema da Vercel (sem chamada externa). */
+export function deployment() {
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA;
+  return {
+    env: process.env.VERCEL_ENV ?? null,
+    commit: sha ? sha.slice(0, 7) : null,
+    branch: process.env.VERCEL_GIT_COMMIT_REF ?? null,
+    region: process.env.VERCEL_REGION ?? null,
+  };
+}

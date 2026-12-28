@@ -266,3 +266,124 @@ describe("painel da plataforma — sem segredos e somente leitura", () => {
     expect(rows[0]).toEqual({ anon: false, auth: true });
   });
 });
+
+/** Mig 68 — detalhes por área do painel V2. Mesma porta, mesmo sigilo, somente leitura. */
+const details = (uid: string | null, days: number, aal: "aal1" | "aal2" = "aal2") =>
+  asUser(uid, async (db) => {
+    if (uid) await claims(db, uid, aal);
+    return (await db.query("select public.platform_admin_details($1) d", [days])).rows[0].d;
+  });
+
+describe("painel V2 — detalhes por área", () => {
+  it("mesma porta: anônimo, cliente, revogado e administrador sem segundo fator recusados", async () => {
+    for (const [uid, aal] of [[null, "aal2"], [client, "aal2"], [revoked, "aal2"], [admin, "aal1"]] as const) {
+      expect(isDenied(await details(uid, 7, aal).catch((x: unknown) => x))).toBe(true);
+    }
+    const { rows } = await pool.query(
+      `select has_function_privilege('anon', 'public.platform_admin_details(integer)', 'execute') anon,
+              has_function_privilege('authenticated', 'public.platform_admin_details(integer)', 'execute') auth`,
+    );
+    expect(rows[0]).toEqual({ anon: false, auth: true });
+  });
+
+  it("administrador recebe as seções; período inválido vira 7 dias; histórico diário cobre o período", async () => {
+    const d = await details(admin, 30);
+    for (const k of ["publications", "clients", "storage", "worker", "email"]) expect(d).toHaveProperty(k);
+    expect(d.period_days).toBe(30);
+    expect(d.publications.daily).toHaveLength(30);
+    expect(d.clients.signups_weekly).toHaveLength(12);
+    expect(d.publications.all_by_status.queued).toBeGreaterThanOrEqual(1);
+    const bad = await details(admin, 999);
+    expect(bad.period_days).toBe(7);
+  });
+
+  it("sem segredos e sem escrita em dados de clientes", async () => {
+    const snap = async () =>
+      (await pool.query(`select (select md5(string_agg(id::text || status || updated_at::text, ',' order by id)) from public.publication_jobs) j,
+                                (select md5(string_agg(id::text || status, ',' order by id)) from public.social_accounts) a,
+                                (select md5(string_agg(workspace_id::text || plan || status, ',' order by workspace_id)) from public.subscriptions) s`)).rows[0];
+    const before = await snap();
+    const s = JSON.stringify(await details(admin, 7));
+    const after = await snap();
+    expect(after).toEqual(before);
+    for (const secret of [SECRET_EXT, SECRET_PATH, SECRET_CAPTION, SECRET_TOKEN, tag]) expect(s).not.toContain(secret);
+    expect(s).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+    expect(s).not.toMatch(/@example\.com/);
+  });
+
+  it("contagem por status é igual à consulta direta (inclui publicações de contas removidas)", async () => {
+    const d = await details(admin, 7);
+    const { rows } = await pool.query(
+      `select coalesce(jsonb_object_agg(status, n), '{}'::jsonb) m from (select j.status::text status, count(*)::int n from public.publication_jobs j
+         join public.workspaces w on w.id = j.workspace_id and not w.is_demo group by 1) t`,
+    );
+    expect(d.publications.all_by_status).toEqual(rows[0].m);
+  });
+
+  it("cota por workspace calculada em lote é igual à de app.workspace_limits", async () => {
+    const d = await details(admin, 7);
+    const { rows } = await pool.query(`
+      with u as (select m.workspace_id id, sum(m.size_bytes) used from public.media_assets m join public.workspaces w on w.id = m.workspace_id and not w.is_demo
+                  where m.deleted_at is null group by 1),
+           q as (select u.used, least(coalesce((app.workspace_limits(u.id) ->> 'storage_bytes')::bigint, i.workspace_storage_bytes), i.workspace_storage_bytes) cap
+                   from u cross join app.infra_settings i)
+      select count(*) filter (where cap > 0 and used >= cap * 0.8)::int over80, count(*) filter (where cap > 0 and used >= cap)::int full,
+             round(coalesce(sum(least(used::numeric / nullif(cap, 0), 1)), 0) / nullif((select count(*) from public.workspaces where not is_demo), 0) * 100, 1)::float avg
+        from q`);
+    expect(d.storage.workspaces_over_80).toBe(rows[0].over80);
+    expect(d.storage.workspaces_full).toBe(rows[0].full);
+    expect(d.storage.quota_used_pct_avg).toBe(rows[0].avg);
+  });
+
+  it("assinatura de sandbox nunca conta como paga; só preço oficial com livemode = true", async () => {
+    const pv = (await pool.query("select id from public.billing_plan_versions limit 1")).rows[0]?.id;
+    expect(pv).toBeTruthy();
+    const c = await pool.connect();
+    try {
+      // Tudo numa transação desfeita: nada persiste.
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      const price = async (live: boolean) =>
+        (await c.query(
+          `insert into public.billing_prices (plan_version_id, billing_interval, currency, unit_amount, provider, livemode, market, active)
+           values ($1, 'month', 'brl', 4990, 'asaas', $2, 'br', false) returning id`,
+          [pv, live],
+        )).rows[0].id as string;
+      const sandbox = await price(false), real = await price(true);
+      const up = (ws: string, p: string) =>
+        c.query(
+          `insert into public.subscriptions (workspace_id, plan, status, provider, asaas_price_row_id) values ($1, 'starter', 'active', 'asaas', $2)
+           on conflict (workspace_id) do update set plan = 'starter', status = 'active', provider = 'asaas', asaas_price_row_id = $2`,
+          [ws, p],
+        );
+      await c.query("set local session_replication_role = origin");
+      const run = async () => {
+        await c.query("savepoint s");
+        await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: admin, role: "authenticated", aal: "aal2" })]);
+        await c.query("set local role authenticated");
+        const d = (await c.query("select public.platform_admin_details(7) d")).rows[0].d;
+        await c.query("rollback to savepoint s");
+        await c.query("reset role");
+        return d;
+      };
+      await c.query("set local session_replication_role = replica");
+      await up(wsA, sandbox);
+      await up(wsB, sandbox);
+      await c.query("set local session_replication_role = origin");
+      const d1 = await run();
+      await c.query("set local session_replication_role = replica");
+      await up(wsB, real);
+      await c.query("set local session_replication_role = origin");
+      const d2 = await run();
+      expect(d2.clients.subs_paying).toBe(d1.clients.subs_paying + 1);
+      expect(d2.clients.subs_test).toBe(d1.clients.subs_test - 1);
+      // workspace marcado como demonstração sai das contas, mesmo pagante
+      await c.query("update public.workspaces set is_demo = true where id = $1", [wsB]);
+      const d3 = await run();
+      expect(d3.clients.subs_paying).toBe(d2.clients.subs_paying - 1);
+    } finally {
+      await c.query("rollback").catch(() => undefined);
+      c.release();
+    }
+  });
+});

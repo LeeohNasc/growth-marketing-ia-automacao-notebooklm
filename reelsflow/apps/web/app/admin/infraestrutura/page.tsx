@@ -1,0 +1,155 @@
+import { formatBytes } from "@reelsflow/domain";
+import { deployment, getDetails, getOverview } from "../data";
+import { type Level, brt, healthChecks, money, rel } from "../overview";
+import { LevelChip, PageHead, Panel, Rows, n, pct } from "../ui";
+
+const NA = <span className="text-muted-foreground">Não disponível</span>;
+const usd = (micros: number) => money(Math.round(micros / 10_000), "USD");
+
+/** Supervisão técnica e financeira: só indicadores com fonte confiável; o resto aparece como "Não disponível". */
+export default async function AdminInfraPage() {
+  const [o, d] = await Promise.all([getOverview(), getDetails(30)]);
+  const dep = deployment();
+  const s = d.storage;
+  const capPct = s.global_cap_bytes ? (s.bucket_bytes / s.global_cap_bytes) * 100 : null;
+  const r2 = o.storage.by_backend.find((b) => b.backend === "s3");
+  const sent = d.email.sent ?? 0, failed = d.email.failed ?? 0, skipped = d.email.skipped ?? 0, pending = d.email.pending ?? 0;
+  const zernio = healthChecks(o).find((c) => c.label === "Zernio")!;
+  const billingLevel: Level = o.integrations.billing_events_stuck > 0 ? "crit" : o.integrations.billing_events_failed_24h > 0 ? "warn" : "ok";
+  const aiLevel: Level = o.integrations.ai_errors_24h + o.integrations.transcribe_errors_24h > 0 ? "warn" : "ok";
+  const emailLevel: Level = failed > 0 ? "warn" : sent > 0 ? "ok" : "unknown";
+  const variable = o.costs.ai_cost_micros_month + o.costs.transcribe_cost_micros_month;
+
+  const integrations: { name: string; level: Level; detail: string }[] = [
+    { name: "Zernio (redes sociais)", level: zernio.level, detail: zernio.detail },
+    {
+      name: "Cloudflare R2",
+      level: r2 ? "ok" : "unknown",
+      detail: r2 ? `${n(r2.workspaces)} workspace(s) · ${formatBytes(r2.bytes)}` : `não ativado · armazenamento atual: ${s.driver === "s3" ? "R2" : "Supabase"}`,
+    },
+    { name: "Asaas (cobrança)", level: billingLevel, detail: `${n(o.integrations.billing_events_failed_24h)} evento(s) com falha em 24 h · ${n(o.integrations.billing_events_stuck)} preso(s)` },
+    { name: "Inteligência artificial", level: aiLevel, detail: `${n(o.costs.ai_requests_month)} pedido(s) no mês · ${n(o.integrations.ai_errors_24h + o.integrations.transcribe_errors_24h)} erro(s) em 24 h` },
+    {
+      name: "E-mail",
+      level: emailLevel,
+      detail: sent || failed ? `${n(sent)} enviado(s), ${n(failed)} com falha em 30 dias` : `sem envios em 30 dias (${n(skipped)} não enviado(s), ${n(pending)} pendente(s)) — serviço de e-mail não confirmado`,
+    },
+  ];
+
+  return (
+    <>
+      <PageHead title="Infraestrutura e custos" subtitle="Supervisão técnica e financeira · só fontes confiáveis" updated={brt(d.generated_at)} />
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="Supabase" hint="Banco e armazenamento de mídias">
+          <Rows
+            rows={[
+              ["Banco de dados", <span key="db">respondeu · {formatBytes(o.storage.database_bytes)}</span>],
+              ["Mídias no bucket", formatBytes(s.bucket_bytes)],
+              ["Teto de proteção configurado", s.global_cap_bytes ? `${formatBytes(s.global_cap_bytes)} · ${pct(capPct)} em uso` : "Não configurado"],
+              ["Tráfego de saída no mês (medido pelo app)", formatBytes(o.storage.egress_month_bytes)],
+              ["Teto de tráfego configurado", s.egress_cap_bytes ? formatBytes(s.egress_cap_bytes) : "Não configurado"],
+              ["Limites e consumo faturados pelo fornecedor", NA],
+            ]}
+          />
+          {capPct !== null && (
+            <div className="mt-3" aria-hidden>
+              <div className="h-2 rounded-full bg-secondary">
+                <div className={capPct >= 90 ? "h-full rounded-full bg-destructive" : capPct >= 75 ? "h-full rounded-full bg-warning" : "h-full rounded-full bg-primary"} style={{ width: `${Math.min(100, capPct)}%` }} />
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">O teto de proteção é um limite da própria operação, abaixo do plano contratado; o volume faturado pelo Supabase pode ser diferente.</p>
+        </Panel>
+
+        <Panel title="Vercel" hint="Aplicação web">
+          <Rows
+            rows={[
+              ["Aplicação", "respondendo (esta página foi gerada agora)"],
+              ["Deployment atual", dep.commit ? `${dep.commit}${dep.branch ? ` · ${dep.branch}` : ""}` : NA],
+              ["Ambiente", dep.env ?? NA],
+              ["Região", dep.region ?? NA],
+              ["Erros reportados pelo navegador (24 h)", n(o.security.client_errors_24h)],
+              ["Consumo e limites do plano", NA],
+            ]}
+          />
+        </Panel>
+
+        <Panel title="Worker de publicação">
+          <Rows
+            rows={[
+              ["Último sinal", o.worker.last_seen_at ? `${rel(o.worker.last_seen_at)} · ${brt(o.worker.last_seen_at)}` : NA],
+              ["Instâncias ativas (5 min)", n(o.worker.instances_5min)],
+              ...d.worker.kinds.map((k): [string, string] => [`Versão em uso (${k.kind})`, `${k.version ?? "—"} · ${n(k.instances)} instância(s) em 7 dias`]),
+              ["Publicações na fila agora", n(Object.values(o.publications.by_status).reduce((a, b) => a + b, 0))],
+              ["Atrasadas / presas", `${n(o.publications.overdue)} / ${n(o.publications.stuck_in_flight)}`],
+            ]}
+          />
+          {o.worker.cron.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-1 text-xs font-medium text-muted-foreground">Rotinas automáticas (24 h)</div>
+              <Rows rows={o.worker.cron.map((c) => [c.job, `${c.last_run ? rel(c.last_run) : "nunca"} · ${n(c.runs_24h)} exec. · ${n(c.failures_24h)} falha(s)`])} />
+            </div>
+          )}
+        </Panel>
+
+        <Panel title="Integrações">
+          <ul className="grid gap-2">
+            {integrations.map((i) => (
+              <li key={i.name} className="flex items-start justify-between gap-3 rounded-lg border p-3 text-sm">
+                <div className="min-w-0">
+                  <div className="font-medium">{i.name}</div>
+                  <div className="text-xs text-muted-foreground">{i.detail}</div>
+                </div>
+                <LevelChip level={i.level} label={i.level === "ok" ? "OK" : i.level === "warn" ? "Atenção" : i.level === "crit" ? "Crítico" : "Indisponível"} />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Custos do mês" hint="Separados por grau de confirmação">
+          <Rows
+            rows={[
+              ["Custos fixos confirmados (fornecedores)", NA],
+              ["Variável confirmado: inteligência artificial", `${usd(o.costs.ai_cost_micros_month)} · ${n(o.costs.ai_requests_month)} pedido(s)`],
+              ["Variável confirmado: transcrição", `${usd(o.costs.transcribe_cost_micros_month)} · ${n(Math.round(o.costs.transcribe_seconds_month / 60))} min`],
+              ["Total variável confirmado", usd(variable)],
+              ["Teto mensal de IA configurado", o.costs.ai_monthly_cap_micros ? `${usd(o.costs.ai_monthly_cap_micros)} · ${pct((o.costs.ai_cost_micros_month / o.costs.ai_monthly_cap_micros) * 100)} usado` : "Não configurado"],
+              ["Custos estimados", <span key="est" className="text-muted-foreground">Nenhum exibido (sem base confirmada)</span>],
+              ["Custo médio por cliente pagante", d.clients.subs_paying ? usd(variable / d.clients.subs_paying) + " (só variáveis)" : <span key="cpp" className="text-muted-foreground">Não calculável: nenhum cliente pagante real</span>],
+            ]}
+          />
+          <p className="mt-2 text-xs text-muted-foreground">Os variáveis vêm do registro de cada chamada. Custos fixos de Supabase, Vercel, Zernio e domínio não estão integrados ao banco.</p>
+        </Panel>
+
+        <Panel title="Segurança e alertas">
+          <Rows
+            rows={[
+              ["Administradores da plataforma", n(o.security.platform_admins)],
+              ["Acessos a este painel (24 h)", n(o.security.admin_views_24h)],
+              ...Object.entries(o.security.auth_rate_hits_24h).map(([k, v]): [string, string] => [`Tentativas de acesso limitadas (${k}, 24 h)`, n(v)]),
+              ["Cadastro de novos usuários", o.security.beta_invite_only ? "somente com convite" : "aberto"],
+              ["Limites dos planos", o.security.plan_quotas_enforced ? "aplicados" : "desligados"],
+              ["Alertas abertos / resolvidos sozinhos (24 h)", `${n(o.alerts.open.length)} / ${n(o.alerts.resolved_24h)}`],
+            ]}
+          />
+          {o.alerts.open.length > 0 && (
+            <ul className="mt-3 grid gap-2">
+              {o.alerts.open.slice(0, 8).map((a, i) => (
+                <li key={i} className="rounded-lg border p-2.5 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-medium">{a.message}</span>
+                    <LevelChip level={a.severity === "warning" ? "warn" : "crit"} label={a.severity === "critical" ? "Crítico" : a.severity === "error" ? "Erro" : "Aviso"} />
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {a.kind} · {n(a.occurrences)} ocorrência(s) · última {rel(a.last_seen_at)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+    </>
+  );
+}

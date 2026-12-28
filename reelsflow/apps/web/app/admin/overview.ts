@@ -62,7 +62,47 @@ export type Overview = {
   };
 };
 
-export type Check = { label: string; level: "ok" | "warn" | "crit"; detail: string };
+export type Level = "ok" | "warn" | "crit" | "unknown";
+export type Check = { label: string; level: Level; detail: string; area: "publicacoes" | "infraestrutura" | "clientes" };
+
+/** Formato devolvido por public.platform_admin_details(p_days) (mig 68). */
+export type Details = {
+  generated_at: string;
+  period_days: 1 | 7 | 30;
+  publications: {
+    all_by_status: Record<string, number>;
+    period: { created: number; published: number; failed_permanent: number };
+    by_platform: { platform: string; published: number; failed: number; pending: number }[];
+    daily: { day: string; published: number; failed: number }[];
+    attempts: { total: number; retries: number; uncertain: number; duplicates: number };
+  };
+  clients: {
+    signups_weekly: { week: string; n: number }[];
+    subs_paying: number;
+    subs_test: number;
+    by_plan: { plan: string; paying: number; test: number; n: number }[];
+    workspaces_with_accounts: number;
+  };
+  storage: {
+    bucket_bytes: number;
+    global_cap_bytes: number | null;
+    workspace_cap_bytes: number | null;
+    egress_cap_bytes: number | null;
+    driver: string | null;
+    workspaces_over_80: number;
+    workspaces_full: number;
+    quota_used_pct_avg: number | null;
+  };
+  worker: { kinds: { kind: string; version: string | null; last_seen_at: string; instances: number }[] };
+  email: Record<string, number>;
+};
+
+const RANK: Record<Level, number> = { ok: 0, unknown: 1, warn: 2, crit: 3 };
+/** Situação geral = o pior indicador. Nunca "saudável" só por não haver alertas abertos. */
+export function overall(checks: Check[]): Level {
+  return checks.reduce<Level>((w, c) => (RANK[c.level] > RANK[w] ? c.level : w), "ok");
+}
+export const LEVEL_LABEL: Record<Level, string> = { ok: "Operacional", warn: "Atenção necessária", crit: "Problema crítico", unknown: "Informação indisponível" };
 
 const minutesSince = (iso: string | null, now: number) => (iso ? (now - Date.parse(iso)) / 60_000 : Infinity);
 
@@ -76,11 +116,13 @@ export function healthChecks(o: Overview, now = Date.parse(o.generated_at)): Che
   return [
     {
       label: "Worker de publicação",
-      level: worker <= 5 ? "ok" : worker <= 15 ? "warn" : "crit",
+      area: "infraestrutura",
+      level: !Number.isFinite(worker) ? "unknown" : worker <= 5 ? "ok" : worker <= 15 ? "warn" : "crit",
       detail: Number.isFinite(worker) ? `último sinal há ${Math.max(0, Math.round(worker))} min` : "sem sinal registrado",
     },
     {
       label: "Fila de publicações",
+      area: "publicacoes",
       level: o.publications.overdue === 0 ? "ok" : (o.publications.oldest_overdue_seconds ?? 0) > 1800 ? "crit" : "warn",
       detail: o.publications.overdue
         ? `${o.publications.overdue} atrasada(s) · mais antiga ${duration(o.publications.oldest_overdue_seconds ?? 0)}`
@@ -88,21 +130,25 @@ export function healthChecks(o: Overview, now = Date.parse(o.generated_at)): Che
     },
     {
       label: "Envios em andamento",
+      area: "publicacoes",
       level: o.publications.stuck_in_flight === 0 ? "ok" : "warn",
       detail: o.publications.stuck_in_flight ? `${o.publications.stuck_in_flight} sem progresso há mais de 30 min` : "sem travamentos",
     },
     {
       label: "Falhas de publicação (24 h)",
+      area: "publicacoes",
       level: o.publications.failed_24h === 0 ? "ok" : o.publications.failed_24h < 5 ? "warn" : "crit",
       detail: `${o.publications.failed_24h} falha(s) definitiva(s)`,
     },
     {
       label: "Rotinas automáticas",
-      level: o.worker.cron.length === 0 ? "warn" : cronFail === 0 ? "ok" : "warn",
+      area: "infraestrutura",
+      level: o.worker.cron.length === 0 ? "unknown" : cronFail === 0 ? "ok" : "warn",
       detail: o.worker.cron.length === 0 ? "sem histórico disponível" : `${cronFail} falha(s) nas últimas 24 h`,
     },
     {
       label: "Zernio",
+      area: "infraestrutura",
       level: !hasZernio ? "ok" : zernioAge <= 30 ? (o.integrations.zernio_needs_reauth ? "warn" : "ok") : "crit",
       detail: !hasZernio
         ? "nenhuma conta conectada"
@@ -110,11 +156,13 @@ export function healthChecks(o: Overview, now = Date.parse(o.generated_at)): Che
     },
     {
       label: "Cobrança",
+      area: "clientes",
       level: o.integrations.billing_events_stuck > 0 ? "crit" : o.integrations.billing_events_failed_24h > 0 || o.subscriptions.past_due > 0 ? "warn" : "ok",
       detail: `${o.integrations.billing_events_failed_24h} evento(s) com falha · ${o.subscriptions.past_due} inadimplente(s)`,
     },
     {
-      label: "Alertas críticos",
+      label: "Alertas operacionais",
+      area: "infraestrutura",
       level: crit ? "crit" : o.alerts.open.length ? "warn" : "ok",
       detail: `${crit} crítico(s) · ${o.alerts.open.length} aberto(s)`,
     },
@@ -150,3 +198,12 @@ export function rel(iso: string, now = Date.now()) {
   if (h < 48) return `há ${h} h`;
   return `há ${Math.round(h / 24)} dias`;
 }
+
+const BRT = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+/** "28/12/2026, 16:12" no horário de Brasília. */
+export const brt = (iso: string) => BRT.format(new Date(iso));
+export const dayLabel = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", day: "2-digit", month: "2-digit" }).format(new Date(iso));
+
+export const PLATFORM: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook", linkedin: "LinkedIn", x: "X", threads: "Threads", pinterest: "Pinterest", mock: "Teste (simulada)" };
+export const IN_FLIGHT = ["preparing", "uploading", "processing_remote", "publishing"] as const;
+export const sum = (r: Record<string, number>, keys: readonly string[]) => keys.reduce((s, k) => s + Number(r[k] ?? 0), 0);
