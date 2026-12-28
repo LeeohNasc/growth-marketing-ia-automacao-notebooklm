@@ -35,6 +35,13 @@ const PUB_STATUS: Record<string, string> = {
   needs_review: "Precisam de revisão",
 };
 
+const MEDIA_STATUS: Record<string, string> = {
+  queued: "Na fila ou agendadas (inclui exclusões programadas)",
+  running: "Processando",
+  failed: "Falharam",
+  succeeded: "Concluídas nas últimas 24 h",
+};
+
 function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: React.ReactNode }) {
   return (
     <div className="rounded-lg border bg-background/40 p-3">
@@ -86,7 +93,7 @@ export default async function PlatformAdminPage() {
       <header className="flex items-center justify-between px-4 py-4 sm:px-6">
         <Logo href="/w" />
         <div className="flex items-center gap-2">
-          <Badge variant="outline">Somente leitura</Badge>
+          <Badge variant="outline" className="hidden sm:inline-flex">Somente leitura</Badge>
           <ThemeToggle />
           <Button asChild variant="ghost" size="sm">
             <Link href="/w">Voltar ao app</Link>
@@ -195,7 +202,7 @@ export default async function PlatformAdminPage() {
               </>
             )}
             <div className="text-xs font-medium text-muted-foreground">Processamento de mídia</div>
-            <Rows rows={Object.entries(o.media_jobs).map(([k, v]) => [k, n(v)])} empty="Fila de mídia vazia." />
+            <Rows rows={Object.entries(o.media_jobs).map(([k, v]) => [MEDIA_STATUS[k] ?? k, n(v)])} empty="Fila de mídia vazia." />
           </Section>
 
           <Section title="Contas conectadas">
