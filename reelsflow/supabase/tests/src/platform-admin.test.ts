@@ -135,6 +135,35 @@ describe("painel da plataforma — sem segredos e somente leitura", () => {
     }
   });
 
+  it("atrasadas seguem a elegibilidade do worker: conta pausada vira 'aguardando o cliente', não pane", async () => {
+    const o1 = await overview(admin);
+    await pool.query("set session_replication_role = replica");
+    let acc = "";
+    try {
+      acc = (
+        await pool.query(
+          `insert into public.social_accounts (workspace_id, platform, external_account_id, display_name, status, paused)
+           values ($1, 'tiktok', $2, 'Pausada', 'active', true) returning id`,
+          [wsB, `pausada-${tag}`],
+        )
+      ).rows[0].id;
+      await pool.query(
+        `insert into public.publication_jobs (workspace_id, social_account_id, media_asset_id, local_date, local_time, timezone, scheduled_at, next_attempt_at, status, updated_at)
+         select $1, $2, m.id, current_date, '09:00', 'America/Sao_Paulo', now() - interval '3 days', now() - interval '3 days', s::public.job_status, now() - interval '2 hours'
+           from public.media_assets m, unnest(array['failed_retryable', 'publishing']) s where m.workspace_id = $1 limit 2`,
+        [wsB, acc],
+      );
+      const o2 = await overview(admin);
+      expect(o2.publications.overdue).toBe(o1.publications.overdue);
+      expect(o2.publications.waiting_client.conta_pausada ?? 0).toBe((o1.publications.waiting_client.conta_pausada ?? 0) + 1);
+      expect(o2.publications.stuck_in_flight).toBe(o1.publications.stuck_in_flight + 1);
+    } finally {
+      await pool.query("delete from public.publication_jobs where social_account_id = $1", [acc]);
+      await pool.query("delete from public.social_accounts where id = $1", [acc]);
+      await pool.query("set session_replication_role = origin");
+    }
+  });
+
   it("função executável só por autenticados; anon sem permissão de execução", async () => {
     const { rows } = await pool.query(
       `select has_function_privilege('anon', 'public.platform_admin_overview()', 'execute') anon,

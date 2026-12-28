@@ -26,6 +26,9 @@ export type Overview = {
     failed_24h: number;
     overdue: number;
     oldest_overdue_seconds: number | null;
+    /** Pendentes bloqueadas por decisão do cliente (conta pausada, a reconectar, fila pausada, campanha inativa). */
+    waiting_client: Record<string, number>;
+    stuck_in_flight: number;
     top_errors_24h: { code: string; n: number }[];
   };
   media_jobs: Record<string, number>;
@@ -79,7 +82,14 @@ export function healthChecks(o: Overview, now = Date.parse(o.generated_at)): Che
     {
       label: "Fila de publicações",
       level: o.publications.overdue === 0 ? "ok" : (o.publications.oldest_overdue_seconds ?? 0) > 1800 ? "crit" : "warn",
-      detail: o.publications.overdue ? `${o.publications.overdue} atrasada(s)` : "sem atrasos",
+      detail: o.publications.overdue
+        ? `${o.publications.overdue} atrasada(s) · mais antiga ${duration(o.publications.oldest_overdue_seconds ?? 0)}`
+        : "sem atrasos",
+    },
+    {
+      label: "Envios em andamento",
+      level: o.publications.stuck_in_flight === 0 ? "ok" : "warn",
+      detail: o.publications.stuck_in_flight ? `${o.publications.stuck_in_flight} sem progresso há mais de 30 min` : "sem travamentos",
     },
     {
       label: "Falhas de publicação (24 h)",
@@ -110,6 +120,22 @@ export function healthChecks(o: Overview, now = Date.parse(o.generated_at)): Che
     },
   ];
 }
+
+/** 90 → "1 min", 7200 → "2 h", 1887708 → "22 dias". */
+export function duration(seconds: number) {
+  const m = Math.round(seconds / 60);
+  if (m < 60) return `${Math.max(1, m)} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} dias`;
+}
+
+export const WAITING_REASON: Record<string, string> = {
+  conta_pausada: "conta pausada pelo cliente",
+  conta_reconectar: "conta precisa ser reconectada",
+  fila_pausada: "fila pausada pelo cliente",
+  campanha_inativa: "campanha encerrada ou pausada",
+};
 
 export function money(cents: number, currency: string) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: currency || "BRL" }).format((cents ?? 0) / 100);

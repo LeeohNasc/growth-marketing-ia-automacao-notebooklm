@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
-import { type Overview, healthChecks, money, rel } from "./overview";
+import { type Overview, WAITING_REASON, duration, healthChecks, money, rel } from "./overview";
 
 /**
  * Supervisão da plataforma (somente leitura). A autorização é do banco: `platform_admin_overview()`
@@ -177,10 +177,17 @@ export default async function PlatformAdminPage() {
               <Stat
                 label="Atrasadas na fila"
                 value={n(o.publications.overdue)}
-                hint={o.publications.oldest_overdue_seconds ? `mais antiga há ${Math.round(o.publications.oldest_overdue_seconds / 60)} min` : undefined}
+                hint={o.publications.oldest_overdue_seconds ? `mais antiga há ${duration(o.publications.oldest_overdue_seconds)}` : "nenhuma"}
               />
+              <Stat label="Sem progresso (30 min+)" value={n(o.publications.stuck_in_flight)} />
             </div>
             <Rows rows={Object.entries(o.publications.by_status).map(([k, v]) => [PUB_STATUS[k] ?? k, n(v)])} empty="Nenhuma publicação pendente." />
+            {Object.keys(o.publications.waiting_client).length > 0 && (
+              <>
+                <div className="text-xs font-medium text-muted-foreground">Aguardando o cliente (não é falha do sistema)</div>
+                <Rows rows={Object.entries(o.publications.waiting_client).map(([k, v]) => [WAITING_REASON[k] ?? k, n(v)])} />
+              </>
+            )}
             {o.publications.top_errors_24h.length > 0 && (
               <>
                 <div className="text-xs font-medium text-muted-foreground">Erros mais frequentes (24 h)</div>
