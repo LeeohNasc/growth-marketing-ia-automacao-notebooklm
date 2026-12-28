@@ -609,6 +609,7 @@ var ZernioApiError = class extends Error {
     return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500;
   }
 };
+var budgets = /* @__PURE__ */ new Map();
 var ZernioClient = class _ZernioClient {
   apiKey;
   baseUrl;
@@ -620,6 +621,57 @@ var ZernioClient = class _ZernioClient {
     this.baseUrl = (opts.baseUrl ?? ZERNIO_BASE_URL).replace(/\/$/, "");
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.timeoutMs = opts.timeoutMs ?? 3e4;
+    this.rate = opts.rateLimit === false ? null : {
+      maxWaitMs: opts.rateLimit?.maxWaitMs ?? 3e3,
+      writeReserve: opts.rateLimit?.writeReserve ?? 0.1,
+      now: opts.rateLimit?.now ?? Date.now,
+      sleep: opts.rateLimit?.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
+    };
+    this.budgetKey = `${this.baseUrl}|${this.apiKey.slice(-6)}`;
+  }
+  rate;
+  budgetKey;
+  /** Saldo atual conhecido (diagnóstico/logs; nunca contém a chave). */
+  rateBudget() {
+    const b = budgets.get(this.budgetKey);
+    return b ? { ...b } : null;
+  }
+  /** Antes de enviar: se o saldo acabou, espera a janela liberar (curto) ou recusa localmente com 429. */
+  async gate(method) {
+    if (!this.rate) return;
+    const b = budgets.get(this.budgetKey);
+    if (!b) return;
+    const now = this.rate.now();
+    if (now >= b.resetAt) return;
+    const reserve = method === "GET" ? 0 : Math.max(1, Math.ceil(b.limit * this.rate.writeReserve));
+    if (b.remaining > reserve) {
+      b.remaining -= 1;
+      return;
+    }
+    const wait = b.resetAt - now;
+    if (wait <= this.rate.maxWaitMs) {
+      await this.rate.sleep(wait);
+      return;
+    }
+    throw new ZernioApiError(
+      `Limite de ${b.limit} requisi\xE7\xF5es/min da Zernio quase atingido; nova tentativa ap\xF3s a janela liberar.`,
+      429,
+      "rate_limit_error",
+      "rate_limited_local",
+      { scope: "local", limit: b.limit, remaining: b.remaining },
+      null,
+      Math.ceil(wait / 1e3)
+    );
+  }
+  observe(res) {
+    if (!this.rate) return;
+    const h = (n) => res.headers.get(`x-ratelimit-${n}`) ?? res.headers.get(`ratelimit-${n}`);
+    const limit = Number(h("limit"));
+    const remaining = Number(h("remaining"));
+    const reset = Number(h("reset"));
+    if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(remaining) || h("remaining") === null) return;
+    const resetAt = Number.isFinite(reset) && reset > 0 ? reset > 1e9 ? reset * 1e3 : this.rate.now() + reset * 1e3 : this.rate.now() + 6e4;
+    budgets.set(this.budgetKey, { limit, remaining: Math.max(0, remaining), resetAt });
   }
   /** Lê a chave de ZERNIO_API_KEY (somente servidor). */
   static fromEnv(env = process.env, opts = {}) {
@@ -633,6 +685,7 @@ var ZernioClient = class _ZernioClient {
     const headers = { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json" };
     if (opts.body !== void 0) headers["Content-Type"] = "application/json";
     if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+    await this.gate(method);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     let res;
@@ -644,6 +697,7 @@ var ZernioClient = class _ZernioClient {
     } finally {
       clearTimeout(timer);
     }
+    this.observe(res);
     const text2 = await res.text();
     let json = null;
     try {
@@ -651,18 +705,27 @@ var ZernioClient = class _ZernioClient {
     } catch {
     }
     if (!res.ok) {
-      const e = json && typeof json === "object" ? json : {};
-      const nested = e.error && typeof e.error === "object" ? e.error.message : void 0;
-      const message = typeof e.error === "string" ? e.error : typeof nested === "string" ? nested : typeof e.message === "string" ? e.message : `HTTP ${res.status}`;
-      const retryAfter = Number(res.headers.get("retry-after"));
+      const top = json && typeof json === "object" ? json : {};
+      const inner = top.error && typeof top.error === "object" ? top.error : {};
+      const pick = (k) => inner[k] !== void 0 ? inner[k] : top[k];
+      const msg = typeof top.error === "string" ? top.error : pick("message");
+      const message = typeof msg === "string" ? msg : `HTTP ${res.status}`;
+      const details = pick("details");
+      const detailsObj = details && typeof details === "object" ? details : null;
+      const headerRetry = Number(res.headers.get("retry-after"));
+      const bodyRetry = Number(detailsObj?.retryAfterSeconds);
+      const retryAfter = Number.isFinite(headerRetry) && headerRetry > 0 ? headerRetry : Number.isFinite(bodyRetry) && bodyRetry > 0 ? bodyRetry : null;
+      const type = pick("type");
+      const code = pick("code");
+      const reqId = pick("requestId");
       throw new ZernioApiError(
         redact(message, this.apiKey),
         res.status,
-        typeof e.type === "string" ? e.type : null,
-        typeof e.code === "string" ? e.code : null,
-        e.details && typeof e.details === "object" ? e.details : null,
-        res.headers.get("x-request-id"),
-        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null
+        typeof type === "string" ? type : null,
+        typeof code === "string" ? code : null,
+        detailsObj,
+        res.headers.get("x-request-id") ?? (typeof reqId === "string" ? reqId : null),
+        retryAfter
       );
     }
     return json;
@@ -818,7 +881,7 @@ var ZernioConnector = class {
       cp = { ...cp, requested_at: cp.requested_at ?? this.now() };
       await io.save("publishing", cp);
       post = await this.call(
-        () => this.client.createPost(
+        () => this.createOrAdopt(key, () => this.client.createPost(
           {
             content: input.caption || void 0,
             // Imagem (ex.: Card Editorial) vira post de feed; vídeo vira Reel (shareToFeed só vale para Reels).
@@ -835,7 +898,7 @@ var ZernioConnector = class {
             externalId: key
           },
           key
-        ),
+        )),
         true
       );
       cp = { ...cp, zernio_post_id: post._id };
@@ -902,6 +965,23 @@ var ZernioConnector = class {
     }
     if (PENDING_STATES.has(st) || post.status === "partial") return { kind: "pending" };
     return { kind: "pending" };
+  }
+  /**
+   * 409 duplicate_content aponta o post já existente. Se ele carrega o NOSSO externalId, é a mesma publicação
+   * (ex.: a resposta do pedido anterior se perdeu e a chave de idempotência expirou): adota em vez de falhar.
+   * Se é de outra publicação, segue como erro permanente (nunca marca um post alheio como nosso).
+   */
+  async createOrAdopt(key, create) {
+    try {
+      return await create();
+    } catch (e) {
+      const existing = e instanceof ZernioApiError && e.status === 409 && e.code === "duplicate_content" ? e.details?.existingPostId : void 0;
+      if (typeof existing === "string" && existing) {
+        const found = await this.client.getPost(existing).catch(() => null);
+        if (found && found.externalId === key) return found;
+      }
+      throw e;
+    }
   }
   /** Converte erros HTTP da Zernio. `sideEffect`: a chamada pode ter criado o post. */
   async call(fn, sideEffect) {
@@ -2782,9 +2862,9 @@ async function handleFailure(claimed, ctx, err, a, deps) {
     });
     return rule2.enabled ? "failed_retryable" : "failed_permanent";
   }
-  if (err.code && NO_ATTEMPT_WAIT_CODES.has(err.code)) {
+  if (err.code && NO_ATTEMPT_WAIT_CODES.has(err.code) || err.errorClass === "rate_limited") {
     const delay = Math.max(30, err.retryAfterSeconds ?? 60);
-    if (SERVER_CONFIG_CODES[err.code]) {
+    if (err.code && SERVER_CONFIG_CODES[err.code]) {
       await db.query("select app.raise_ops_alert($1, 'critical', null, $2, $3::jsonb, $1)", [
         err.code,
         SERVER_CONFIG_CODES[err.code],
@@ -2797,7 +2877,7 @@ async function handleFailure(claimed, ctx, err, a, deps) {
     log.info("publication waiting for remote processing", { job_id: claimed.id, delay_s: delay });
     return "failed_retryable";
   }
-  const retryable = err.errorClass === "transient" || err.errorClass === "rate_limited" || err.errorClass === "timeout" || err.errorClass === "unknown";
+  const retryable = err.errorClass === "transient" || err.errorClass === "timeout" || err.errorClass === "unknown";
   const rule = await getRule(db, claimed.workspace_id, "retry_transient");
   const maxAttempts = rule.enabled ? Math.min(claimed.max_attempts, Number(rule.params.max_attempts) || claimed.max_attempts) : 1;
   if (retryable && claimed.attempt_count < maxAttempts) {

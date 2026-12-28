@@ -132,6 +132,22 @@ describe("worker + Zernio (API simulada)", () => {
     expect((await q("select status from public.social_accounts where id = $1", [accId]))[0].status).toBe("active");
   });
 
+  it("limite de requisições da Zernio (429, formato oficial): espera o Retry-After SEM gastar tentativa e sem criar post", async () => {
+    const { id: accId, acc } = await zernioAccount();
+    const jobId = await dueJob(accId);
+    const z = fakeZernio((r) =>
+      r.path === `accounts/${acc}` ? { body: account(acc) }
+      : r.method === "POST" && r.path === "posts" ? { status: 429, body: { error: { code: "rate_limited", type: "rate_limit_error", message: "Limit of 60 requests per minute reached.", details: { scope: "minute", retryAfterSeconds: 45 } } } }
+      : undefined);
+    for (let i = 0; i < 6; i++) {
+      await tick(depsWith(z), opts, { lastMaintenance: Date.now() });
+      await q("update public.publication_jobs set next_attempt_at = now() where id = $1", [jobId]);
+    }
+    const j = await job(jobId);
+    expect(j).toMatchObject({ status: "failed_retryable", attempt_count: 0 }); // 6 recusas, nenhuma tentativa gasta
+    expect((await q("select error_code from public.publication_attempts where job_id = $1 order by started_at desc limit 1", [jobId]))[0].error_code).toBe("zernio_rate_limited");
+  });
+
   it("Zernio ainda publicando: tentativas seguintes só consultam o MESMO post, sem gastar tentativas, até publicar", async () => {
     const { id: accId, acc } = await zernioAccount();
     let jobId = "";

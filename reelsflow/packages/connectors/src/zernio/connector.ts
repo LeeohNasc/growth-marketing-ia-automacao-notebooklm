@@ -80,7 +80,7 @@ export class ZernioConnector implements PublishConnector {
       await io.save("publishing", cp);
       post = await this.call(
         () =>
-          this.client.createPost(
+          this.createOrAdopt(key, () => this.client.createPost(
             {
               content: input.caption || undefined,
               // Imagem (ex.: Card Editorial) vira post de feed; vídeo vira Reel (shareToFeed só vale para Reels).
@@ -97,7 +97,7 @@ export class ZernioConnector implements PublishConnector {
               externalId: key,
             },
             key,
-          ),
+          )),
         true,
       );
       cp = { ...cp, zernio_post_id: post._id };
@@ -176,6 +176,24 @@ export class ZernioConnector implements PublishConnector {
     }
     if (PENDING_STATES.has(st) || post.status === "partial") return { kind: "pending" };
     return { kind: "pending" };
+  }
+
+  /**
+   * 409 duplicate_content aponta o post já existente. Se ele carrega o NOSSO externalId, é a mesma publicação
+   * (ex.: a resposta do pedido anterior se perdeu e a chave de idempotência expirou): adota em vez de falhar.
+   * Se é de outra publicação, segue como erro permanente (nunca marca um post alheio como nosso).
+   */
+  private async createOrAdopt(key: string, create: () => Promise<ZernioPost>): Promise<ZernioPost> {
+    try {
+      return await create();
+    } catch (e) {
+      const existing = e instanceof ZernioApiError && e.status === 409 && e.code === "duplicate_content" ? e.details?.existingPostId : undefined;
+      if (typeof existing === "string" && existing) {
+        const found = await this.client.getPost(existing).catch(() => null);
+        if (found && found.externalId === key) return found;
+      }
+      throw e;
+    }
   }
 
   /** Converte erros HTTP da Zernio. `sideEffect`: a chamada pode ter criado o post. */

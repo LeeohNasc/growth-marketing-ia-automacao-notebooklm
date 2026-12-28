@@ -123,7 +123,20 @@ export type ZernioClientOptions = {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Controle preventivo do limite por minuto (cabeçalhos X-RateLimit-* / RateLimit-*). `false` desliga. */
+  rateLimit?: false | { maxWaitMs?: number; writeReserve?: number; now?: () => number; sleep?: (ms: number) => Promise<void> };
 };
+
+/**
+ * Orçamento de requisições observado. A Zernio conta o limite POR WORKSPACE (não por chave nem por conta
+ * conectada), em janela deslizante de 1 min, e devolve o saldo em cada resposta. Como todos os executores
+ * leem o mesmo contador remoto, cada processo se ajusta pelo último saldo visto, sem coordenação extra.
+ * Escritas (criar post) param antes das leituras: uma reserva de 10% fica para acompanhar o que já foi enviado.
+ */
+type Budget = { limit: number; remaining: number; resetAt: number };
+const budgets = new Map<string, Budget>();
+/** Só para testes. */
+export const __resetZernioBudgets = () => budgets.clear();
 
 type Query = Record<string, string | number | boolean | undefined | null>;
 
@@ -139,6 +152,57 @@ export class ZernioClient {
     this.baseUrl = (opts.baseUrl ?? ZERNIO_BASE_URL).replace(/\/$/, "");
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.timeoutMs = opts.timeoutMs ?? 30_000;
+    this.rate = opts.rateLimit === false ? null : {
+      maxWaitMs: opts.rateLimit?.maxWaitMs ?? 3_000,
+      writeReserve: opts.rateLimit?.writeReserve ?? 0.1,
+      now: opts.rateLimit?.now ?? Date.now,
+      sleep: opts.rateLimit?.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))),
+    };
+    this.budgetKey = `${this.baseUrl}|${this.apiKey.slice(-6)}`;
+  }
+
+  private readonly rate: { maxWaitMs: number; writeReserve: number; now: () => number; sleep: (ms: number) => Promise<void> } | null;
+  private readonly budgetKey: string;
+
+  /** Saldo atual conhecido (diagnóstico/logs; nunca contém a chave). */
+  rateBudget(): Budget | null {
+    const b = budgets.get(this.budgetKey);
+    return b ? { ...b } : null;
+  }
+
+  /** Antes de enviar: se o saldo acabou, espera a janela liberar (curto) ou recusa localmente com 429. */
+  private async gate(method: string): Promise<void> {
+    if (!this.rate) return;
+    const b = budgets.get(this.budgetKey);
+    if (!b) return;
+    const now = this.rate.now();
+    if (now >= b.resetAt) return;
+    const reserve = method === "GET" ? 0 : Math.max(1, Math.ceil(b.limit * this.rate.writeReserve));
+    if (b.remaining > reserve) {
+      b.remaining -= 1; // reserva otimista: pedidos simultâneos do mesmo processo não estouram o saldo
+      return;
+    }
+    const wait = b.resetAt - now;
+    if (wait <= this.rate.maxWaitMs) {
+      await this.rate.sleep(wait);
+      return;
+    }
+    throw new ZernioApiError(
+      `Limite de ${b.limit} requisições/min da Zernio quase atingido; nova tentativa após a janela liberar.`,
+      429, "rate_limit_error", "rate_limited_local", { scope: "local", limit: b.limit, remaining: b.remaining }, null, Math.ceil(wait / 1000),
+    );
+  }
+
+  private observe(res: Response) {
+    if (!this.rate) return;
+    const h = (n: string) => res.headers.get(`x-ratelimit-${n}`) ?? res.headers.get(`ratelimit-${n}`);
+    const limit = Number(h("limit"));
+    const remaining = Number(h("remaining"));
+    const reset = Number(h("reset"));
+    if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(remaining) || h("remaining") === null) return;
+    // Reset vem em segundos Unix; valores pequenos (< 1e9) seriam "segundos a partir de agora".
+    const resetAt = Number.isFinite(reset) && reset > 0 ? (reset > 1e9 ? reset * 1000 : this.rate.now() + reset * 1000) : this.rate.now() + 60_000;
+    budgets.set(this.budgetKey, { limit, remaining: Math.max(0, remaining), resetAt });
   }
 
   /** Lê a chave de ZERNIO_API_KEY (somente servidor). */
@@ -155,6 +219,7 @@ export class ZernioClient {
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
 
+    await this.gate(method);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     let res: Response;
@@ -167,6 +232,7 @@ export class ZernioClient {
       clearTimeout(timer);
     }
 
+    this.observe(res);
     const text = await res.text();
     let json: unknown = null;
     try {
@@ -175,19 +241,30 @@ export class ZernioClient {
       /* corpo não-JSON */
     }
     if (!res.ok) {
-      const e = (json && typeof json === "object" ? json : {}) as { error?: unknown; message?: unknown; type?: unknown; code?: unknown; details?: unknown };
-      // Formato documentado: { error: "texto" }. Tolera { error: { message } } e { message } sem quebrar.
-      const nested = e.error && typeof e.error === "object" ? (e.error as { message?: unknown }).message : undefined;
-      const message = typeof e.error === "string" ? e.error : typeof nested === "string" ? nested : typeof e.message === "string" ? e.message : `HTTP ${res.status}`;
-      const retryAfter = Number(res.headers.get("retry-after"));
+      type Body = { error?: unknown; message?: unknown; type?: unknown; code?: unknown; details?: unknown; requestId?: unknown };
+      const top = (json && typeof json === "object" ? json : {}) as Body;
+      // Dois formatos: { error: "texto", code, details } e o documentado na v2/guias
+      // { error: { code, type, message, details, requestId } }. Campos do objeto aninhado têm prioridade.
+      const inner = (top.error && typeof top.error === "object" ? top.error : {}) as Body;
+      const pick = (k: keyof Body) => (inner[k] !== undefined ? inner[k] : top[k]);
+      const msg = typeof top.error === "string" ? top.error : pick("message");
+      const message = typeof msg === "string" ? msg : `HTTP ${res.status}`;
+      const details = pick("details");
+      const detailsObj = details && typeof details === "object" ? (details as Record<string, unknown>) : null;
+      const headerRetry = Number(res.headers.get("retry-after"));
+      const bodyRetry = Number(detailsObj?.retryAfterSeconds);
+      const retryAfter = Number.isFinite(headerRetry) && headerRetry > 0 ? headerRetry : Number.isFinite(bodyRetry) && bodyRetry > 0 ? bodyRetry : null;
+      const type = pick("type");
+      const code = pick("code");
+      const reqId = pick("requestId");
       throw new ZernioApiError(
         redact(message, this.apiKey),
         res.status,
-        typeof e.type === "string" ? e.type : null,
-        typeof e.code === "string" ? e.code : null,
-        e.details && typeof e.details === "object" ? (e.details as Record<string, unknown>) : null,
-        res.headers.get("x-request-id"),
-        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+        typeof type === "string" ? type : null,
+        typeof code === "string" ? code : null,
+        detailsObj,
+        res.headers.get("x-request-id") ?? (typeof reqId === "string" ? reqId : null),
+        retryAfter,
       );
     }
     return json as T;

@@ -290,13 +290,15 @@ async function handleFailure(
 
   // A plataforma ainda processa o vídeo (container criado e salvo no checkpoint): volta em
   // ~1 min para o MESMO container sem gastar tentativa. O conector impõe o prazo total.
-  if (err.code && NO_ATTEMPT_WAIT_CODES.has(err.code)) {
+  // Limite de requisições (429 do provedor ou recusa local do orçamento) também espera sem gastar tentativa:
+  // é capacidade do Zellon AI, não defeito da publicação — num pico, gastar tentativas viraria falha definitiva.
+  if ((err.code && NO_ATTEMPT_WAIT_CODES.has(err.code)) || err.errorClass === "rate_limited") {
     const delay = Math.max(30, err.retryAfterSeconds ?? 60);
-    if (SERVER_CONFIG_CODES[err.code]) {
+    if (err.code && SERVER_CONFIG_CODES[err.code]) {
       // Um alerta por problema (repetições só incrementam o contador); o cliente não é culpado.
       await db.query("select app.raise_ops_alert($1, 'critical', null, $2, $3::jsonb, $1)", [
         err.code,
-        SERVER_CONFIG_CODES[err.code],
+        SERVER_CONFIG_CODES[err.code]!,
         JSON.stringify({ last_job_id: claimed.id, provider_message: err.message.slice(0, 200) }),
       ]);
       log.error("server configuration problem; publication waiting", { job_id: claimed.id, code: err.code });
@@ -307,7 +309,8 @@ async function handleFailure(
     return "failed_retryable";
   }
 
-  const retryable = err.errorClass === "transient" || err.errorClass === "rate_limited" || err.errorClass === "timeout" || err.errorClass === "unknown";
+  // (rate_limited já saiu acima, sem gastar tentativa)
+  const retryable = err.errorClass === "transient" || err.errorClass === "timeout" || err.errorClass === "unknown";
   const rule = await getRule(db, claimed.workspace_id, "retry_transient");
   const maxAttempts = rule.enabled ? Math.min(claimed.max_attempts, Number(rule.params.max_attempts) || claimed.max_attempts) : 1;
 
