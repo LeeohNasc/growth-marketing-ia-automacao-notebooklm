@@ -98,7 +98,9 @@ const INVOICE_STATUS: Record<string, string> = { paid: "Paga", open: "Em aberto"
 
 // Datas de cobrança sempre no horário de Brasília (o servidor roda em UTC: sem isso, "27/01 23:59" virava "28/01").
 const BR_TZ = "America/Sao_Paulo";
-const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: BR_TZ });
+// Data pura (AAAA-MM-DD, ex.: início do mês de uso) é o próprio dia: meio-dia em Brasília, sem deslocar o fuso.
+const asInstant = (iso: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00-03:00` : iso);
+const fmtDate = (iso: string) => asInstant(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: BR_TZ });
 
 export default async function BillingPage({
   params,
