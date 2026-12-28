@@ -91,3 +91,40 @@ testadas (0 duplicados em todos os cenários). Reavaliar só se o worker contín
 - Zernio: limites **não documentados**; o cliente respeita 429 + Retry-After sem consumir tentativas. Testado com 3% de 429.
 - Meta (direto): limite diário de publicações por conta via API existe (consultável em `content_publishing_limit`); valor exato **não reconferido nesta rodada** — a confirmar na documentação da Meta antes do lançamento. Com 4/dia por cliente a folga é provável, não garantida.
 - Regra estrutural: no máximo 1 publicação em andamento por conta (índice único) + espaçamento mínimo por conta.
+
+## 8. Limites oficiais da Zernio e controle automático (rodada 25, 28/12/2026)
+
+Fonte: docs.zernio.com/guides/rate-limits, /guides/idempotency e /webhooks (lidas em 28/12/2026).
+
+- O orçamento é **do workspace Zernio**, não da chave nem de cada cliente: uma única integração central atende todos.
+  Faixa por contas conectadas: 0–2 → 60 req/min; 3–1.000 → 600; 2.000 → 1.200; 5.000 → 3.000; **10.000 → 6.000**.
+- **Medido na nossa conta hoje (GET /v1/profiles):** `X-RateLimit-Limit: 60` → faixa gratuita.
+- Cadência por conta: 25 posts/hora; Instagram 100/dia; Facebook 250; TikTok 15. Com 4/dia por cliente, folga ampla.
+- **Risco a confirmar:** workspaces **sem faturamento** recebem `402 workspace_billing_required` em escritas via chave.
+  Se a nossa conta Zernio não tiver faturamento ativo, a primeira publicação real falhará com 402
+  (o worker já espera sem gastar tentativa e abre alerta crítico `zernio_payment_required`).
+
+Requisições por publicação (configuração v11: espera de 5 s por ciclo): conferir conta (1) + criar (1) + 1 consulta
+por ciclo até concluir (≈ 2–3) → **≈ 4–5 por publicação**.
+
+| Contas conectadas | Limite | Publicações/min teóricas (÷5) | 40.000/dia exige (média) |
+|---|---|---|---|
+| 0–2 | 60 | ≈ 12 | — (faixa só vale até 2 contas) |
+| 3–1.000 | 600 | ≈ 120 | 28/min ≈ 140 req/min |
+| 10.000 | 6.000 | ≈ 1.200 | idem — folga de ~40× |
+
+Implementado e testado (commit 879effd, worker-tick v11):
+1. Leitura do saldo (`X-RateLimit-*` da v1 e `RateLimit-*` da v2) em toda resposta; com o saldo esgotado o cliente
+   espera até 3 s ou recusa **localmente** com 429 antes de enviar. Escritas param com 10% de reserva,
+   para que as consultas de posts já enviados continuem. Como todos os executores leem o mesmo contador remoto,
+   o ajuste é coletivo sem coordenação extra.
+2. Erro no formato oficial aninhado `{ error: { code, details, requestId } }` agora é lido
+   (antes `duplicate_content` e `idempotency_conflict` caíam como erro genérico); espera do corpo
+   (`details.retryAfterSeconds`) quando falta o cabeçalho.
+3. `409 duplicate_content` que aponta post com o **nosso** `externalId` é adotado; o de outra publicação nunca.
+4. **429 não gasta mais tentativa** (antes, num pico, publicações sadias virariam falha definitiva).
+
+Rollback do worker: carregador fixado em `e6f67e3` (v10) ou `271792a` (v9).
+Pendência de baixo risco: `zernio-connect` segue na v1 (cliente sem as melhorias 1–2); atualização exige
+republicar o conteúdo completo da função.
+Melhoria futura (fora do escopo atual): webhooks `post.published/post.failed` reduziriam as consultas a ≈ 2 req/publicação.
