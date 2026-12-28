@@ -8,6 +8,28 @@ Status: **implementado atrás de interruptor, desligado por padrão**. Nada muda
 3. O navegador autoriza na rede e volta para `/w/<slug>/accounts?zernio=retorno`.
 4. A tela chama `action: finalize`. A função lista na Zernio **as contas do perfil deste workspace** e vincula via `link_zernio_account` (função de banco revogada de usuários). Parâmetros da URL de volta (profileId, accountId, username, error_message) **nunca** decidem o vínculo nem são exibidos.
 
+## Tentativas sem bloqueio (migration 71)
+Antes: uma única reserva por workspace por 15 min. Fechar a janela de autorização travava **todas** as redes
+("Já existe uma conexão em andamento…") até expirar. Agora:
+- **Várias tentativas convivem** (redes diferentes, administradores diferentes). Não há espera obrigatória.
+- **Nova tentativa substitui a anterior** do mesmo usuário para a mesma rede/reconexão (`superseded`). O retorno
+  da tentativa antiga é recusado (`invalid_attempt`): "Esta tentativa não vale mais. Clique em Conectar…".
+- **Janela própria**: a autorização abre numa janela; fechar sem concluir mostra "Conexão cancelada." e avisa o
+  servidor (`action: end`, `abandoned`). Esse aviso **não** é definitivo: se a janela só pareceu fechada (provedores
+  com COOP), o retorno legítimo ainda conclui. Sem janela (bloqueador), segue na mesma aba; o botão Voltar também
+  é reconhecido. Mesmo sem nenhum aviso do navegador, a próxima tentativa substitui a anterior no servidor.
+- **Conclusão pela janela**: a janela de autorização conclui sozinha e avisa a aba original por `BroadcastChannel`
+  (não depende de `window.opener`).
+- **Limite do plano**: aviso antecipado no início; a garantia é o gatilho `enforce_account_limits` no vínculo,
+  serializado por workspace. Tentativas simultâneas nunca passam do contratado (a excedente recebe `plan_limit`).
+- **Proteção contra abuso**: até 30 inícios por workspace por hora (`rate_limited`).
+- **Expiração (15 min)**: só proteção e limpeza.
+- **Limpeza assíncrona** (`app.claim_zernio_cleanup`/`finish_zernio_cleanup`, via `EdgeRuntime.waitUntil` depois da
+  resposta): apaga só o perfil **vazio** criado pela tentativa (externalId = id da tentativa) e **não referenciado**
+  por nenhuma conta do Zellon. Perfil com conta é preservado (`kept`, revisão manual). Falha temporária: até 5 novas
+  tentativas com espera crescente. Itens arrendados por 10 min (duas execuções nunca pegam o mesmo).
+- Reversão: `docs/rollback/20270111000071_down.sql` + função `docs/rollback/zernio-connect-v2`.
+
 ## Segurança (verificado em teste)
 - Desligada → 404; sem token/token inválido → 401; fora do workspace ou editor → 403.
 - Conta devolvida pela Zernio com outro `profileId` é ignorada; outro workspace não alcança as contas.
@@ -19,7 +41,7 @@ Status: **implementado atrás de interruptor, desligado por padrão**. Nada muda
 |---|---|
 | `connect-flow.test.ts` (vitest) | 5/5 |
 | `client.test.ts` (corpos de erro) | 33/33 na suíte do cliente |
-| `zernio-connect/index.test.ts` (Deno + Zernio falsa + Postgres local) | 3/3 (15/12) |
+| `zernio-connect/index.test.ts` (Deno + Zernio falsa + Postgres local) | 5/5 (inclui 4 redes: janela fechada, cancelamento, troca de rede, reconexão imediata, simultâneas, callback antigo, duplicidade, limite, isolamento, limpeza) |
 | UI (Playwright, interruptor ligado/desligado, axe, 390 px) | 9/9 |
 | E2E CI | 72/72 |
 

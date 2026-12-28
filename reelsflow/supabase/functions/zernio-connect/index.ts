@@ -1,6 +1,7 @@
 import postgres from "npm:postgres@3.4.9";
 import { isZernioPlatform, ZernioApiError, ZernioClient } from "./connect.bundle.js";
 
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 type Env = (name: string) => string | undefined;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const externalId = /^[0-9a-f]{24}$/;
@@ -34,24 +35,60 @@ function identity(a: Account): string | null {
 }
 type Sql = ReturnType<typeof postgres>;
 
+type CleanupZernio = {
+  listProfiles: (f: { externalId: string }) => Promise<Array<{ _id: string; externalId?: string | null }>>;
+  listAccounts: (profileId: string) => Promise<unknown[]>;
+  deleteProfile: (id: string, key: string) => Promise<void>;
+};
+export type CleanupResult = "done" | "kept" | "retry";
+
 /**
- * Limpeza segura do perfil criado por UMA tentativa (R1): só apaga se o perfil foi criado para esta tentativa
- * (externalId = id da tentativa) e continua sem nenhuma conta. Falha na limpeza nunca quebra o fluxo.
+ * Limpeza segura do perfil criado por UMA tentativa: só apaga se o perfil foi criado para esta tentativa
+ * (externalId = id da tentativa), não está vinculado a nenhuma conta do Zellon (`inUse`) e continua sem contas
+ * na Zernio. Qualquer dúvida preserva o perfil ("kept"); falha temporária pede nova tentativa ("retry").
  */
 export async function discardAttemptProfile(
-  zernio: { listProfiles: (f: { externalId: string }) => Promise<Array<{ _id: string; externalId?: string | null }>>;
-    listAccounts: (profileId: string) => Promise<unknown[]>; deleteProfile: (id: string, key: string) => Promise<void> },
-  attempt: string, profileId: string | null | undefined,
-): Promise<boolean> {
+  zernio: CleanupZernio, attempt: string, profileId: string | null | undefined, inUse: (profile: string) => Promise<boolean>,
+): Promise<CleanupResult> {
   try {
-    if (!profileId || !externalId.test(profileId)) return false;
-    const own = (await zernio.listProfiles({ externalId: attempt })).some(p => p._id === profileId && p.externalId === attempt);
-    if (!own || (await zernio.listAccounts(profileId)).length !== 0) return false;
+    if (!profileId) return "done";
+    if (!externalId.test(profileId)) return "kept";
+    const mine = (await zernio.listProfiles({ externalId: attempt })).find(p => p._id === profileId);
+    if (!mine) return "done"; // já não existe
+    if (mine.externalId !== attempt || await inUse(profileId)) return "kept";
+    if ((await zernio.listAccounts(profileId)).length !== 0) return "kept";
     await zernio.deleteProfile(profileId, `zellon-discard-${attempt}`);
-    return true;
+    return "done";
   } catch (e) {
-    console.error(JSON.stringify({ level: "warn", msg: "zernio profile cleanup skipped", status: (e as { status?: number }).status }));
-    return false;
+    console.error(JSON.stringify({ level: "warn", msg: "zernio profile cleanup deferred", status: (e as { status?: number }).status }));
+    return "retry";
+  }
+}
+
+/**
+ * Fila de limpeza (fora da requisição do usuário): tentativas substituídas, canceladas, expiradas ou com falha.
+ * Cada item é arrendado no banco (duas execuções nunca pegam o mesmo); nunca bloqueia uma nova conexão.
+ */
+export async function runCleanup(deps: Pick<Deps, "sql" | "zernio">, limit = 3): Promise<Record<CleanupResult, number>> {
+  const out: Record<CleanupResult, number> = { done: 0, kept: 0, retry: 0 };
+  const sql = deps.sql();
+  try {
+    const items = await sql<{ id: string; profile_id: string | null }[]>`select id, profile_id from app.claim_zernio_cleanup(${limit})`;
+    if (!items.length) return out;
+    const zernio = deps.zernio();
+    const inUse = async (profile: string) =>
+      (await sql`select 1 from public.social_accounts where provider_profile_id = ${profile} limit 1`).length > 0;
+    for (const item of items) {
+      const result = await discardAttemptProfile(zernio, item.id, item.profile_id, inUse);
+      await sql`select app.finish_zernio_cleanup(${item.id}, ${result})`;
+      out[result]++;
+    }
+    return out;
+  } catch (e) {
+    console.error(JSON.stringify({ level: "warn", msg: "zernio cleanup run failed", code: (e as { code?: string }).code }));
+    return out;
+  } finally {
+    await sql.end({ timeout: 2 });
   }
 }
 export type Deps = {
@@ -59,6 +96,8 @@ export type Deps = {
   sql: () => Sql;
   getUserId: (token: string) => Promise<string | null>;
   zernio: () => InstanceType<typeof ZernioClient>;
+  /** Executa trabalho depois da resposta (EdgeRuntime.waitUntil). Sem ele, a limpeza fica para a próxima chamada. */
+  background?: (work: Promise<unknown>) => void;
 };
 
 /** Volta do OAuth só para o próprio app: https, ou http apenas em localhost (desenvolvimento). */
@@ -79,7 +118,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if ((deps.env("ZERNIO_SELF_CONNECT") ?? "").trim().toLowerCase() !== "true") return json(404, { error: "disabled" });
   if (!deps.env("ZERNIO_API_KEY")) return json(503, { error: "not_configured" });
 
-  let body: { action?: unknown; workspace_id?: unknown; platform?: unknown; reconnect_id?: unknown; attempt?: unknown; account_id?: unknown; canceled?: unknown };
+  let body: { action?: unknown; workspace_id?: unknown; platform?: unknown; reconnect_id?: unknown; attempt?: unknown; account_id?: unknown; canceled?: unknown; reason?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -97,9 +136,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   const session = userId ? sessionId(token) : null;
   if (!userId || !session) return json(401, { error: "unauthorized" });
   const workspaceId = typeof body.workspace_id === "string" && uuid.test(body.workspace_id) ? body.workspace_id : null;
-  if (!workspaceId || (body.action !== "start" && body.action !== "finalize")) return json(400, { error: "invalid_request" });
+  if (!workspaceId || !["start", "finalize", "end"].includes(body.action as string)) return json(400, { error: "invalid_request" });
 
   const sql = deps.sql();
+  let cleanup = false;
   try {
     const rows = await sql<{ role: string; name: string; slug: string }[]>`
       select m.role::text as role, w.name, w.slug from public.workspace_members m join public.workspaces w on w.id = m.workspace_id
@@ -121,15 +161,18 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         select app.reserve_zernio_oauth(${workspaceId}, ${userId}, ${session},
           ${platform}::public.social_platform, ${reconnectId}) as id`;
       const attempt = reservation?.id;
-      if (!attempt) return json(409, { error: "connection_in_progress" });
-      let createdProfile: string | null = null;
+      if (!attempt) return json(500, { error: "internal_error" });
+      cleanup = true; // a tentativa anterior desta rede (se havia) foi substituída e entra na fila de limpeza
       try {
         // A unique, empty profile prevents an authorization from replacing an existing account at the provider.
-        const { profile, created } = await zernio.ensureProfile({
+        const { profile } = await zernio.ensureProfile({
           externalId: attempt, name: `${member.name.slice(0, 78)} · ${attempt.slice(0, 8)}`,
           description: "Conexão Zellon AI",
         });
-        if (created) createdProfile = profile._id;
+        // Registra o perfil já: se algo falhar daqui em diante, a limpeza sabe o que remover.
+        if (externalId.test(profile._id)) {
+          await sql`update app.zernio_oauth_reservations set profile_id = ${profile._id} where id = ${attempt}`;
+        }
         if (!externalId.test(profile._id) || (profile.externalId && profile.externalId !== attempt) ||
             (await zernio.listAccounts(profile._id)).length !== 0) {
           throw new Error("invalid_reserved_profile");
@@ -137,30 +180,33 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         const redirectUrl = `${appUrl}/w/${encodeURIComponent(member.slug)}/accounts?zernio=retorno&attempt=${attempt}`;
         const { authUrl } = await zernio.getConnectUrl(platform, profile._id, { redirectUrl });
         if (new URL(authUrl).protocol !== "https:") throw new Error("insecure_auth_url");
-        const updated = await sql`update app.zernio_oauth_reservations set profile_id = ${profile._id}
-          where id = ${attempt} and expires_at > now() returning id`;
-        if (!updated.length) return json(409, { error: "invalid_attempt" });
-        return json(200, { authUrl });
+        const live = await sql`select id from app.zernio_oauth_reservations
+          where id = ${attempt} and status = 'pending' and expires_at > now()`;
+        if (!live.length) return json(409, { error: "invalid_attempt" });
+        return json(200, { authUrl, attempt });
       } catch (error) {
-        await sql`delete from app.zernio_oauth_reservations where id = ${attempt}`;
-        await discardAttemptProfile(zernio, attempt, createdProfile);
+        await sql`update app.zernio_oauth_reservations set status = 'failed', ended_at = now(), cleanup = 'pending',
+          cleanup_next_at = now() where id = ${attempt} and status in ('pending', 'abandoned')`;
         throw error;
       }
     }
 
     const attempt = typeof body.attempt === "string" && uuid.test(body.attempt) ? body.attempt : null;
     if (!attempt) return json(409, { error: "invalid_attempt" });
-    if (body.canceled === true) {
-      const gone = await sql<{ profile_id: string | null }[]>`delete from app.zernio_oauth_reservations where id = ${attempt}
-        and workspace_id = ${workspaceId} and user_id = ${userId} and session_id = ${session} returning profile_id`;
-      if (gone[0]) await discardAttemptProfile(zernio, attempt, gone[0].profile_id);
-      return json(200, { linked: [] });
+    // Encerramento pelo navegador: "canceled" (definitivo; o perfil vazio entra na limpeza) ou "abandoned"
+    // (janela fechada: libera a tela, mas um retorno legítimo ainda conclui até expirar ou ser substituído).
+    if (body.action === "end" || body.canceled === true) {
+      const reason = body.action === "end" && body.reason === "abandoned" ? "abandoned" : "canceled";
+      await sql`select app.end_zernio_oauth(${attempt}, ${workspaceId}, ${userId}, ${session}, ${reason})`;
+      cleanup = reason === "canceled";
+      return json(200, { linked: [], ended: reason });
     }
     const accountId = body.account_id;
     if (typeof accountId !== "string" || !externalId.test(accountId)) return json(400, { error: "invalid_account" });
     const [reservation] = await sql<Reservation[]>`select id, platform, profile_id, reconnect_id
       from app.zernio_oauth_reservations where id = ${attempt} and workspace_id = ${workspaceId}
-      and user_id = ${userId} and session_id = ${session} and expires_at > now() and profile_id is not null`;
+      and user_id = ${userId} and session_id = ${session} and expires_at > now() and profile_id is not null
+      and status in ('pending', 'abandoned')`;
     if (!reservation) return json(409, { error: "invalid_attempt" });
 
     const seen = (await zernio.listAccounts(reservation.profile_id)) as Account[];
@@ -188,7 +234,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       const [current] = await tx<Reservation[]>`select id, platform, profile_id, reconnect_id
         from app.zernio_oauth_reservations where id = ${attempt} and workspace_id = ${workspaceId}
         and user_id = ${userId} and session_id = ${session} and expires_at > now()
-        and profile_id = ${reservation.profile_id} for update`;
+        and profile_id = ${reservation.profile_id} and status in ('pending', 'abandoned') for update`;
       if (!current) return null;
       const [admin] = await tx`select role from public.workspace_members where workspace_id = ${workspaceId}
         and user_id = ${userId} and role in ('owner','admin') for share`;
@@ -239,6 +285,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       return json(502, { error: "provider_error", retryable: e.retryable });
     }
     const error = e as { message?: string; code?: string };
+    const definitive = error.message?.includes("plan limit") || error.code === "23505" || error.message === "account_conflict";
+    if (definitive && body.action === "finalize" && typeof body.attempt === "string" && uuid.test(body.attempt)) {
+      // Recusa definitiva: invalida a tentativa (um retorno repetido não tenta de novo) e agenda a revisão do perfil.
+      await sql`update app.zernio_oauth_reservations set status = 'failed', ended_at = now(), cleanup = 'pending',
+        cleanup_next_at = now() where id = ${body.attempt} and user_id = ${userId} and status in ('pending', 'abandoned')`
+        .catch(() => undefined);
+      cleanup = true;
+    }
+    if (error.code === "54000" && error.message?.includes("rate limited")) return json(429, { error: "rate_limited" });
     if (error.message?.includes("plan limit")) return json(409, { error: "plan_limit" });
     if (error.code === "23505" || error.message === "account_conflict") return json(409, { error: "account_conflict" });
     if (error.message === "legacy_identity_unverified") return json(409, { error: "legacy_identity_unverified" });
@@ -246,6 +301,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json(500, { error: "internal_error" });
   } finally {
     await sql.end({ timeout: 2 });
+    // Limpeza assíncrona: depois da resposta, nunca no caminho do usuário. Também roda de carona em qualquer
+    // chamada autenticada, para que tentativas expiradas não acumulem perfis vazios.
+    if (deps.background) deps.background(runCleanup(deps, cleanup ? 3 : 1));
   }
 }
 
@@ -274,6 +332,9 @@ if (import.meta.main) {
       sql: () => postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 1 }),
       getUserId: authUser,
       zernio: () => new ZernioClient({ apiKey: Deno.env.get("ZERNIO_API_KEY")!, baseUrl: Deno.env.get("ZERNIO_BASE_URL") || undefined }),
+      background: work => {
+        if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(work);
+      },
     }),
   );
 }
