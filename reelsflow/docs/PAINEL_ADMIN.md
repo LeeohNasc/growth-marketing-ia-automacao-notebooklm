@@ -1,0 +1,80 @@
+# Painel de supervisão da plataforma (`/admin`), somente leitura
+
+## O que é
+Visão agregada da operação para o fundador. Cobre:
+- saúde operacional e alertas;
+- clientes e assinaturas: MRR e receita, com teste separado de real;
+- publicações e filas;
+- contas conectadas;
+- armazenamento;
+- integrações, rotinas e worker;
+- custos variáveis reais (IA e transcrição);
+- segurança.
+
+O painel **não executa ações**. Ele não altera contas, publicações, assinaturas, preços, planos nem limites. A operação dos clientes não depende dele: cadastro, contratação, conexão, processamento e publicação seguem automáticos.
+
+## Segurança
+| Garantia | Como é feita | Prova |
+|---|---|---|
+| Acesso só para administradores, validado no backend | `public.platform_admin_overview()` (SECURITY DEFINER) verifica `app.is_platform_admin()` a cada chamada. Exige que o usuário não tenha papel revogado, tenha e-mail confirmado e não esteja banido nem excluído. A página só renderiza o que a função devolve. | testes `platform-admin.test.ts`; na homologação, cliente → 404 e anônimo → login |
+| Ninguém descobre quem é administrador | `app.platform_admins` e o log de acesso ficam sem permissão para `anon` e `authenticated`. Anônimo, cliente comum e administrador revogado recebem a mesma resposta. | testes e homologação: 42501 em select, insert e autoconcessão |
+| Sem segredos | Só agregados. Nunca devolve tokens, e-mails, IDs, caminhos de arquivo, legendas ou conteúdo. O único texto livre é o nome do workspace, e só entre os 10 maiores consumidores e nos alertas. | teste de marcadores secretos; varredura do JSON e do HTML real: 0 e-mails, 0 UUIDs, 0 tokens |
+| Somente leitura | A única escrita é a auditoria em `app.platform_admin_access_log`. | teste com md5 das tabelas de clientes antes e depois: idênticas |
+| Demonstrações fora das métricas | CTE `real_ws` (`not is_demo`) | teste dedicado |
+
+## Conceder acesso ao fundador (operador, no SQL Editor do Supabase)
+O acesso nunca é concedido pelo app. Para conceder:
+
+1. Descubra o `id` do seu usuário em Authentication → Users.
+2. Execute:
+```sql
+insert into app.platform_admins (user_id, granted_by, note) values ('<seu-user-id>', 'operador', 'fundador');
+```
+
+Para revogar:
+```sql
+update app.platform_admins set revoked_at = now() where user_id = '<id>';
+```
+
+A conta precisa ter o e-mail confirmado. Recomenda-se ativar MFA nessa conta.
+
+## Indicadores de saúde
+Os limiares ficam em `apps/web/app/admin/overview.ts`.
+
+| Indicador | OK | Atenção | Crítico |
+|---|---|---|---|
+| Worker | último sinal há até 5 min | até 15 min | mais de 15 min ou sem sinal |
+| Fila | 0 atrasadas | atrasadas há até 30 min | atrasadas há mais de 30 min |
+| Envios em andamento | 0 parados | 1 ou mais sem progresso há 30 min | — |
+| Falhas definitivas (24 h) | 0 | 1 a 4 | 5 ou mais |
+| Rotinas pg_cron | 0 falhas | falhas, ou sem histórico | — |
+| Zernio | verificada há até 30 min, sem contas para reconectar | contas para reconectar | sem verificação há mais de 30 min |
+| Cobrança | — | eventos com falha ou inadimplência | eventos presos há mais de 30 min |
+| Alertas | nenhum aberto | algum aberto | algum crítico |
+
+**Atrasadas** segue o mesmo critério de elegibilidade do worker (`scheduler.ts`): conta ativa e não pausada, fila ligada, campanha ausente ou ativa (mig 66). Publicações bloqueadas por decisão do cliente aparecem em "Aguardando o cliente", com o motivo, e não contam como pane.
+
+Os alertas automáticos vêm de `ops_alerts`. Eles são abertos e resolvidos sozinhos pelas rotinas `zellon-ops-health` e watchdog, sem ação do fundador.
+
+## Desempenho medido
+| Base | Tempo da função |
+|---|---|
+| Homologação real (14 workspaces) | 66 ms |
+| Sintética, 10.000 clientes (200 mil arquivos, 300 mil publicações, 20 mil contas) | mediana ~0,8 s; amostras de 0,6 a 1,5 s |
+
+O JIT do Postgres custava ~2,4 s por chamada. A função usa `jit = off` (3,0 s → 0,5 s na versão 65).
+
+O resultado é sintético. Com dezenas de milhares de clientes, avaliar um cache de 1 minuto ou tabelas de resumo.
+
+## Migrations e reversão
+- **65** `platform_admin_panel`: tabelas `app.platform_admins` e `app.platform_admin_access_log`, e as funções.
+  - Rollback: `drop function public.platform_admin_overview(); drop function app.is_platform_admin(); drop table app.platform_admin_access_log; drop table app.platform_admins;`
+- **66** `platform_admin_overdue_eligibility`: só redefine a função.
+  - Rollback: reaplicar o bloco da função da 65.
+
+As duas foram aplicadas na homologação (`oejdfucnvrsusdbjkfmm`) em 28/12/2026. Não foram aplicadas em produção.
+
+## Limitações conhecidas
+- **Custos fixos de infraestrutura** (Supabase, Vercel, Zernio, domínio) não estão no banco. O painel não os mostra para não exibir números estimados como se fossem reais.
+- **MRR** vem do preço oficial vinculado à assinatura. Assinaturas sem preço vinculado, como as manuais da homologação, aparecem nas contagens, mas não no MRR.
+- **Atualização** acontece a cada visita. Não há atualização automática em tempo real.
