@@ -285,7 +285,11 @@ export async function cancelAsaas(deps: AsaasDeps, a: { workspaceId: string; use
   return "canceled";
 }
 
-export async function reconcileAsaas(deps: AsaasDeps, limit = 50): Promise<{ checked: number; failed: number }> {
+export async function reconcileAsaas(
+  deps: AsaasDeps,
+  limit = 50,
+  opts: { abandon?: AbandonMode } = {},
+): Promise<{ checked: number; failed: number; abandon?: AbandonSummary }> {
   const list = (await deps.rpc("billing_asaas_reconcile_candidates", { p_age: "24 hours", p_limit: limit })) as { workspace_id: string; subscription_id: string }[];
   let failed = 0;
   for (const c of list) {
@@ -295,7 +299,96 @@ export async function reconcileAsaas(deps: AsaasDeps, limit = 50): Promise<{ che
       failed++;
     }
   }
-  return { checked: list.length, failed };
+  if (!opts.abandon || opts.abandon === "off") return { checked: list.length, failed };
+  const abandon = await abandonAsaasCheckouts(deps, { mode: opts.abandon, limit });
+  return { checked: list.length + abandon.candidates, failed: failed + abandon.failed, abandon };
+}
+
+// ── Checkouts abandonados (defeito D1) ──────────────────────────────────────
+/** Cobranças que ainda podem ser pagas: só elas permitem considerar a assinatura abandonada. */
+const OPEN_PAYMENT = new Set(["PENDING", "OVERDUE"]);
+/**
+ * Prazo a partir do qual uma assinatura que nunca foi paga é considerada abandonada: fim do dia (Brasília) do
+ * vencimento da 1ª cobrança + 1 dia; boleto + 3 dias úteis de compensação (sábado e domingo não contam) + 1 dia.
+ */
+export function abandonDeadline(billingType: string, dueDate: string): Date {
+  let d = dueDate;
+  if (billingType === "BOLETO") {
+    let added = 0;
+    while (added < 3) {
+      const next = new Date(`${d}T12:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      d = next.toISOString().slice(0, 10);
+      const wd = next.getUTCDay();
+      if (wd !== 0 && wd !== 6) added++;
+    }
+  }
+  return new Date(endOfDayBr(d).getTime() + DAY);
+}
+export type AbandonDecision =
+  | { action: "abandon"; deadline: string; firstDue: string; open: number }
+  | { action: "ended" }
+  | { action: "keep"; reason: "payment_activity" | "no_payments" | "within_window"; deadline?: string };
+/** Decide com o estado RELIDO no Asaas. Qualquer cobrança fora de PENDING/OVERDUE (paga, em análise, estornada…) preserva. */
+export function abandonDecision(sub: AsaasSubscription, payments: AsaasPayment[], now: Date = new Date()): AbandonDecision {
+  if (sub.deleted || sub.status !== "ACTIVE") return { action: "ended" };
+  const live = payments.filter((p) => !p.deleted).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  if (live.some((p) => !OPEN_PAYMENT.has(p.status))) return { action: "keep", reason: "payment_activity" };
+  const first = live[0];
+  if (!first) return { action: "keep", reason: "no_payments" };
+  const deadline = abandonDeadline(first.billingType || sub.billingType, first.dueDate);
+  if (now < deadline) return { action: "keep", reason: "within_window", deadline: deadline.toISOString() };
+  return { action: "abandon", deadline: deadline.toISOString(), firstDue: first.dueDate, open: live.length };
+}
+export type AbandonMode = "off" | "dry_run" | "cancel";
+export type AbandonSummary = { mode: AbandonMode; candidates: number; abandoned: number; alreadyEnded: number; kept: number; wouldAbandon: number; conflicts: number; failed: number };
+/**
+ * Para cada candidato: reserva no banco → relê assinatura e cobranças no Asaas → decide → (cancel) remove a assinatura
+ * → relê de novo. Pagamento confirmado no meio do caminho = conflito: ressincroniza (o período pago é mantido) e audita.
+ * "dry_run" só conta o que seria removido, sem alterar nada no Asaas nem no banco.
+ */
+export async function abandonAsaasCheckouts(deps: AsaasDeps, a: { mode: Exclude<AbandonMode, "off">; limit?: number }): Promise<AbandonSummary> {
+  const out: AbandonSummary = { mode: a.mode, candidates: 0, abandoned: 0, alreadyEnded: 0, kept: 0, wouldAbandon: 0, conflicts: 0, failed: 0 };
+  const list = (await deps.rpc("billing_asaas_abandon_candidates", { p_min_age: "24 hours", p_limit: a.limit ?? 50 })) as {
+    checkout_id: string; workspace_id: string; subscription_id: string;
+  }[];
+  out.candidates = list.length;
+  for (const c of list) {
+    if (!(await deps.rpc("billing_asaas_abandon_claim", { p_checkout: c.checkout_id }))) continue;
+    const finish = (result: string, detail: Record<string, unknown> = {}) =>
+      deps.rpc("billing_asaas_abandon_finish", { p_checkout: c.checkout_id, p_result: result, p_detail: detail });
+    try {
+      const now = deps.now?.() ?? new Date();
+      const d = abandonDecision(await deps.asaas.getSubscription(c.subscription_id), await deps.asaas.listSubscriptionPayments(c.subscription_id), now);
+      if (d.action === "keep") {
+        out.kept++;
+        await finish("kept");
+      } else if (d.action === "ended") {
+        if (a.mode === "dry_run") { out.wouldAbandon++; await finish("dry_run"); continue; }
+        out.alreadyEnded++;
+        await finish("already_ended");
+      } else if (a.mode === "dry_run") {
+        out.wouldAbandon++;
+        await finish("dry_run");
+      } else {
+        await deps.asaas.deleteSubscription(c.subscription_id);
+        const after = await deps.asaas.listSubscriptionPayments(c.subscription_id);
+        const paid = after.find((p) => PAID.has(p.status) || REVERSED.has(p.status));
+        if (paid) {
+          out.conflicts++;
+          await finish("conflict_paid", { payment_id: paid.id, payment_status: paid.status });
+          await syncAsaasSubscription(deps, c.workspace_id, c.subscription_id);
+        } else {
+          out.abandoned++;
+          await finish("abandoned", { first_due: d.firstDue, deadline: d.deadline, open_payments: d.open });
+        }
+      }
+    } catch (err) {
+      out.failed++;
+      await finish("error", { error: String(err).slice(0, 200) }).catch(() => undefined);
+    }
+  }
+  return out;
 }
 
 // ── Cliente HTTP (servidor) ─────────────────────────────────────────────────

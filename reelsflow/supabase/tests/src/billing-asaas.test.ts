@@ -7,6 +7,9 @@ import {
   handleAsaasEvent,
   reconcileAsaas,
   startAsaasCheckout,
+  abandonAsaasCheckouts,
+  abandonDeadline,
+  abandonDecision,
   validCpfCnpj,
   type AsaasGateway,
   type AsaasPayment,
@@ -276,5 +279,160 @@ describe("Asaas — checkout, webhook, renovação, inadimplência, cancelamento
     const { owner, ws } = await setup("grants");
     await expectPgError(asUser(owner, (db) => db.query("select public.billing_asaas_apply($1, 'cus_x', 'sub_x', 'active', 9990, 'MONTHLY', 'PIX', now(), false, now())", [ws])), DENIED);
     await expectPgError(asUser(owner, (db) => db.query("select public.billing_payment_upsert('pay_x', $1, 'sub_x', 'PIX', 'RECEIVED', 1, 1, current_date, current_date, null, false, now())", [ws])), DENIED);
+  });
+});
+
+describe("Asaas — checkouts abandonados (D1)", () => {
+  const S: AsaasSubscription = { id: "sub_d", customer: "cus_d", status: "ACTIVE", value: 99.9, cycle: "MONTHLY", billingType: "PIX" };
+  const P = (status: string, dueDate: string, billingType = "PIX"): AsaasPayment => ({ id: `pay_${status}_${dueDate}`, status, billingType, value: 99.9, dueDate });
+
+  it("prazo por forma de pagamento: PIX/cartão vencimento + 1 dia; boleto + 3 dias úteis + 1 dia", () => {
+    // 2027-01-10 é domingo, fim do dia em Brasília = 2027-01-11T02:59:59.999Z
+    expect(abandonDeadline("PIX", "2027-01-10").toISOString()).toBe("2027-01-12T02:59:59.999Z");
+    expect(abandonDeadline("CREDIT_CARD", "2027-01-10").toISOString()).toBe("2027-01-12T02:59:59.999Z");
+    // boleto vencendo na sexta 2027-01-15: seg 18, ter 19, qua 20 → +1 dia
+    expect(abandonDeadline("BOLETO", "2027-01-15").toISOString()).toBe("2027-01-22T02:59:59.999Z");
+  });
+
+  it("decisão: só abandona assinatura ativa, nunca paga, com todas as cobranças em aberto e prazo vencido", () => {
+    const due = "2027-01-10";
+    expect(abandonDecision(S, [P("PENDING", due)], new Date("2027-01-11T12:00:00Z"))).toMatchObject({ action: "keep", reason: "within_window" });
+    expect(abandonDecision(S, [P("PENDING", due)], new Date("2027-01-13T12:00:00Z"))).toMatchObject({ action: "abandon", firstDue: due });
+    expect(abandonDecision(S, [P("OVERDUE", due), P("PENDING", "2027-02-10")], new Date("2027-02-01T12:00:00Z"))).toMatchObject({ action: "abandon", open: 2 });
+    for (const st of ["RECEIVED", "CONFIRMED", "AWAITING_RISK_ANALYSIS", "REFUNDED", "CHARGEBACK_REQUESTED"])
+      expect(abandonDecision(S, [P(st, due), P("PENDING", "2027-02-10")], new Date("2027-03-01T12:00:00Z"))).toMatchObject({ action: "keep", reason: "payment_activity" });
+    expect(abandonDecision(S, [P("PENDING", "2027-01-15", "BOLETO")], new Date("2027-01-20T12:00:00Z"))).toMatchObject({ action: "keep", reason: "within_window" });
+    expect(abandonDecision({ ...S, deleted: true }, [P("PENDING", due)], new Date("2027-03-01T12:00:00Z"))).toEqual({ action: "ended" });
+    expect(abandonDecision({ ...S, status: "INACTIVE" }, [], new Date("2027-03-01T12:00:00Z"))).toEqual({ action: "ended" });
+    expect(abandonDecision(S, [], new Date("2027-03-01T12:00:00Z"))).toMatchObject({ action: "keep", reason: "no_payments" });
+  });
+
+  const LATER = at("2027-01-20T12:00:00Z");
+  async function abandoned(name: string, billingType: "PIX" | "BOLETO" | "CREDIT_CARD" = "PIX", fake = new FakeAsaas()) {
+    const { owner, ws } = await setup(name);
+    const deps = { asaas: fake, rpc, livemode: false, now: at("2027-01-10T13:00:00Z") };
+    await startAsaasCheckout(deps, { userId: owner, workspaceId: ws, plan: "tasaas", interval: "month", billingType, name: "Cliente", cpfCnpj: CPF });
+    const s = [...fake.subs.values()].at(-1)!;
+    await handleAsaasEvent(deps, event(s.id, s.customer, "PAYMENT_CREATED")); // workspace passa a "incomplete"
+    // checkout criado há 3 dias (o banco usa o relógio real para a idade mínima de 24 h)
+    await pool.query("update public.billing_checkout_sessions set created_at = now() - interval '3 days' where provider_ref = $1", [s.id]);
+    return { owner, ws, fake, s, deps };
+  }
+  const checkout = async (subId: string) => (await pool.query("select status, abandoned_at, abandon_claimed_at from public.billing_checkout_sessions where provider_ref = $1", [subId])).rows[0];
+  const audits = async (ws: string) => (await pool.query("select action, entity_id, diff from public.audit_logs where workspace_id = $1 and action like 'billing.checkout_abandon%' order by created_at", [ws])).rows;
+
+  it("abandono: remove no Asaas, expira o checkout, audita e permite contratar de novo sem duplicar", async () => {
+    const { owner, ws, fake, s, deps } = await abandoned("abandono");
+    const r = await abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" });
+    expect(r).toMatchObject({ abandoned: 1, failed: 0, conflicts: 0 });
+    expect(fake.deleted).toEqual([s.id]);
+    expect(fake.pays.get(s.id)!.every((p) => p.deleted)).toBe(true); // cobranças futuras canceladas
+    expect(await checkout(s.id)).toMatchObject({ status: "expired", abandon_claimed_at: null });
+    expect((await checkout(s.id)).abandoned_at).not.toBeNull();
+    expect(await sub(ws)).toMatchObject({ provider_status: "canceled", plan: expect.not.stringMatching(/^tasaas$/) });
+    const a = await audits(ws);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ action: "billing.checkout_abandoned", entity_id: s.id, diff: expect.objectContaining({ result: "abandoned", billing_type: "PIX", first_due: "2027-01-10" }) });
+    // segunda execução: nada a fazer (idempotente)
+    expect(await abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" })).toMatchObject({ abandoned: 0 });
+    expect(fake.deleted).toHaveLength(1);
+    // nova contratação: mesmo cliente Asaas, uma única assinatura nova, pagamento libera o plano
+    await startAsaasCheckout({ ...deps, now: LATER }, { userId: owner, workspaceId: ws, plan: "tasaas", interval: "month", billingType: "PIX", name: "", cpfCnpj: "" });
+    expect(fake.customers).toHaveLength(1);
+    const s2 = [...fake.subs.values()].at(-1)!;
+    expect(s2.id).not.toBe(s.id);
+    expect((await pool.query("select count(*)::int n from public.billing_checkout_sessions where workspace_id = $1 and status in ('creating','open')", [ws])).rows[0].n).toBe(1);
+    fake.setPay(s2.id, fake.first(s2.id).id, { status: "RECEIVED", paymentDate: "2027-01-20" });
+    await handleAsaasEvent({ ...deps, now: LATER }, event(s2.id, s2.customer));
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", provider_status: "active", asaas_subscription_id: s2.id });
+    // a assinatura antiga, abandonada, não é mais candidata e um evento tardio dela não derruba a nova
+    await handleAsaasEvent({ ...deps, now: LATER }, event(s.id, s.customer, "SUBSCRIPTION_DELETED"));
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", provider_status: "active", asaas_subscription_id: s2.id });
+  });
+
+  it("dentro do prazo (boleto em compensação) e simulação: nada é removido", async () => {
+    const { fake, s, deps } = await abandoned("prazo", "BOLETO");
+    // vencimento 2027-01-10 (domingo): seg 11, ter 12, qua 13 → prazo até o fim de 14/01
+    expect(await abandonAsaasCheckouts({ ...deps, now: at("2027-01-14T12:00:00Z") }, { mode: "cancel" })).toMatchObject({ kept: 1, abandoned: 0 });
+    expect(fake.deleted).toEqual([]);
+    expect(await checkout(s.id)).toMatchObject({ status: "open", abandoned_at: null, abandon_claimed_at: null });
+    expect(await abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "dry_run" })).toMatchObject({ wouldAbandon: 1, abandoned: 0 });
+    expect(fake.deleted).toEqual([]);
+    expect(await checkout(s.id)).toMatchObject({ status: "open", abandoned_at: null });
+  });
+
+  it("pagamento tardio antes da conciliação: preserva; com webhook já processado nem vira candidato", async () => {
+    const { ws, fake, s, deps } = await abandoned("tardio");
+    // pago no Asaas, webhook ainda não chegou: a releitura enxerga o pagamento e preserva
+    fake.setPay(s.id, fake.first(s.id).id, { status: "RECEIVED", paymentDate: "2027-01-19" });
+    expect(await abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" })).toMatchObject({ kept: 1, abandoned: 0 });
+    expect(fake.deleted).toEqual([]);
+    await handleAsaasEvent({ ...deps, now: LATER }, event(s.id, s.customer));
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", provider_status: "active" });
+    const cands = (await rpc("billing_asaas_abandon_candidates", { p_min_age: "24 hours", p_limit: 500 })) as { subscription_id: string }[];
+    expect(cands.map((c) => c.subscription_id)).not.toContain(s.id);
+    // renovação seguinte vencida (em atraso, na carência): continua intocada
+    fake.addPay(s.id, { dueDate: "2027-02-10", status: "OVERDUE" });
+    expect(await abandonAsaasCheckouts({ ...deps, now: at("2027-02-13T12:00:00Z") }, { mode: "cancel" })).toMatchObject({ abandoned: 0 });
+    expect(fake.deleted).toEqual([]);
+  });
+
+  it("pagamento confirmado durante a remoção: registra conflito e mantém o período pago", async () => {
+    class RacyAsaas extends FakeAsaas {
+      override async deleteSubscription(id: string) {
+        this.setPay(id, this.first(id).id, { status: "CONFIRMED", paymentDate: "2027-01-20" }); // pagou no mesmo instante
+        await super.deleteSubscription(id);
+      }
+    }
+    const { ws, s, deps } = await abandoned("conflito", "CREDIT_CARD", new RacyAsaas());
+    const r = await abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" });
+    expect(r).toMatchObject({ conflicts: 1, abandoned: 0 });
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", provider_status: "active", cancel_at_period_end: true });
+    expect(await audits(ws)).toEqual([expect.objectContaining({ action: "billing.checkout_abandon_conflict_paid", diff: expect.objectContaining({ payment_status: "CONFIRMED" }) })]);
+    expect((await checkout(s.id)).abandoned_at).toBeNull();
+  });
+
+  it("concorrência: duas conciliações simultâneas removem uma vez só; já removida no Asaas = already_ended", async () => {
+    const { fake, s, deps } = await abandoned("concorrencia");
+    const [a, b] = await Promise.all([
+      abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" }),
+      abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" }),
+    ]);
+    expect(a.abandoned + b.abandoned).toBe(1);
+    expect(fake.deleted).toEqual([s.id]);
+    const o = await abandoned("jaremovida");
+    o.fake.subs.get(o.s.id)!.deleted = true; // cliente/operador removeu no painel do Asaas
+    expect(await abandonAsaasCheckouts({ ...o.deps, now: LATER }, { mode: "cancel" })).toMatchObject({ alreadyEnded: 1 });
+    expect(o.fake.deleted).toEqual([]);
+    expect(await audits(o.ws)).toEqual([expect.objectContaining({ diff: expect.objectContaining({ result: "already_ended" }) })]);
+  });
+
+  it("erro do Asaas libera a reserva para a próxima execução; conciliação integra o modo", async () => {
+    class DownAsaas extends FakeAsaas {
+      down = false;
+      override async getSubscription(id: string) {
+        if (this.down) throw new Error("asaas indisponível");
+        return super.getSubscription(id);
+      }
+    }
+    const fake = new DownAsaas();
+    const { ws, s, deps } = await abandoned("erro", "PIX", fake);
+    fake.down = true;
+    // (outros testes deste arquivo deixam checkouts de outro Asaas falso: conta-se só o deste workspace)
+    expect((await abandonAsaasCheckouts({ ...deps, now: LATER }, { mode: "cancel" })).failed).toBeGreaterThanOrEqual(1);
+    expect(await checkout(s.id)).toMatchObject({ abandon_claimed_at: null, abandoned_at: null });
+    expect((await audits(ws)).map((x) => x.action)).toContain("billing.checkout_abandon_error");
+    fake.down = false;
+    const r = await reconcileAsaas({ ...deps, now: LATER }, 500, { abandon: "cancel" });
+    expect(r.abandon!.abandoned).toBeGreaterThanOrEqual(1);
+    expect(fake.deleted).toEqual([s.id]);
+    // sem o modo, a conciliação continua como antes (só sincroniza)
+    expect((await reconcileAsaas({ ...deps, now: LATER }, 5)).abandon).toBeUndefined();
+  });
+
+  it("funções novas não são executáveis pelo navegador", async () => {
+    const u = await createUser({ email: uniqueEmail("abn") });
+    for (const q of ["select public.billing_asaas_abandon_candidates()", "select public.billing_asaas_abandon_claim(gen_random_uuid())", "select public.billing_asaas_abandon_finish(gen_random_uuid(), 'kept')"])
+      await expectPgError(asUser(u, (db) => db.query(q)), DENIED);
   });
 });
