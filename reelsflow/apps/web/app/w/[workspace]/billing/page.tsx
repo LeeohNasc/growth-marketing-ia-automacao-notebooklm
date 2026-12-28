@@ -96,7 +96,9 @@ function StorageRow({ label, cap, planLimit }: { label: string; cap: StorageCapa
 
 const INVOICE_STATUS: Record<string, string> = { paid: "Paga", open: "Em aberto", void: "Anulada", uncollectible: "Não cobrável", draft: "Rascunho" };
 
-const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+// Datas de cobrança sempre no horário de Brasília (o servidor roda em UTC: sem isso, "27/01 23:59" virava "28/01").
+const BR_TZ = "America/Sao_Paulo";
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: BR_TZ });
 
 export default async function BillingPage({
   params,
@@ -318,12 +320,12 @@ export default async function BillingPage({
                 <ul className="divide-y rounded-lg border text-sm">
                   {invoices.map((i) => (
                     <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <span>{new Date(i.created * 1000).toLocaleDateString("pt-BR")}</span>
+                      <span>{new Date(i.created * 1000).toLocaleDateString("pt-BR", { timeZone: BR_TZ })}</span>
                       <span className="tabular-nums">{formatMoney(i.total, i.currency)}</span>
                       <span className="text-muted-foreground">{INVOICE_STATUS[i.status ?? ""] ?? i.status ?? "—"}</span>
                       {i.hosted_invoice_url ? (
                         <a className="underline" href={i.hosted_invoice_url} target="_blank" rel="noopener noreferrer">
-                          Ver fatura<span className="sr-only"> de {new Date(i.created * 1000).toLocaleDateString("pt-BR")}</span>
+                          Ver fatura<span className="sr-only"> de {new Date(i.created * 1000).toLocaleDateString("pt-BR", { timeZone: BR_TZ })}</span>
                         </a>
                       ) : (
                         <span />
@@ -398,10 +400,10 @@ const PAY_STATUS: Record<string, string> = {
   REFUNDED: "Estornado", REFUND_REQUESTED: "Estorno solicitado", REFUND_IN_PROGRESS: "Estorno em andamento", CHARGEBACK_REQUESTED: "Contestação",
   CHARGEBACK_DISPUTE: "Contestação em disputa", AWAITING_CHARGEBACK_REVERSAL: "Contestação", DELETED: "Cancelado", AWAITING_RISK_ANALYSIS: "Em análise",
 };
-const brDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00-03:00`).toLocaleDateString("pt-BR");
+const brDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00-03:00`).toLocaleDateString("pt-BR", { timeZone: BR_TZ });
 
 function AsaasManage({ workspaceId, sub, payments }: { workspaceId: string; sub: { current_period_end: string | null; cancel_at_period_end: boolean; asaas_billing_type?: string | null } | null; payments: AsaasPaymentRow[] }) {
-  const until = sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString("pt-BR") : "o fim do período pago";
+  const until = sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString("pt-BR", { timeZone: BR_TZ }) : "o fim do período pago";
   return (
     <Card>
       <CardHeader>
@@ -466,7 +468,7 @@ function AsaasChoosePlan({ workspaceId, plans, reactivation, periodEnd }: { work
         <CardTitle>{reactivation ? "Continuar assinando" : "Escolher um plano"}</CardTitle>
         <CardDescription>
           Pagamento em reais pelo Asaas: Pix, boleto ou cartão de crédito. O plano só é liberado depois que o pagamento é confirmado ao nosso servidor.
-          {reactivation && periodEnd ? ` A primeira cobrança vence em ${new Date(periodEnd).toLocaleDateString("pt-BR")}, quando o período atual termina.` : ""}
+          {reactivation && periodEnd ? ` A primeira cobrança vence em ${new Date(periodEnd).toLocaleDateString("pt-BR", { timeZone: BR_TZ })}, quando o período atual termina.` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent>

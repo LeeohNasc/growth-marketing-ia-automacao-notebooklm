@@ -236,6 +236,9 @@ export async function syncAsaasSubscription(deps: AsaasDeps, workspaceId: string
       p_invoice_url: p.invoiceUrl && /^https:\/\//.test(p.invoiceUrl) ? p.invoiceUrl : null, p_livemode: deps.livemode, p_observed_at: observedAt,
     });
   }
+  // A listagem do Asaas omite cobranças excluídas (ex.: pendentes removidas ao cancelar a assinatura): as que ainda
+  // constam abertas no histórico e sumiram da listagem passam a "DELETED" (D3).
+  await deps.rpc("billing_payments_mark_missing", { p_subscription: subscriptionId, p_present: payments.map((p) => p.id), p_observed_at: observedAt });
   const d = deriveAsaasState(sub, payments, now);
   return (await deps.rpc("billing_asaas_apply", {
     p_workspace: workspaceId, p_customer: sub.customer, p_subscription: sub.id, p_state: d.state, p_value_cents: d.valueCents, p_cycle: d.cycle,

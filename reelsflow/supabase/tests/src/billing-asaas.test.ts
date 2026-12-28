@@ -436,3 +436,41 @@ describe("Asaas — checkouts abandonados (D1)", () => {
       await expectPgError(asUser(u, (db) => db.query(q)), DENIED);
   });
 });
+
+describe("Asaas — histórico de cobranças excluídas (D3)", () => {
+  /** Como o Asaas real: a listagem da assinatura não devolve cobranças excluídas. */
+  class RealisticAsaas extends FakeAsaas {
+    override async listSubscriptionPayments(id: string) {
+      return (await super.listSubscriptionPayments(id)).filter((p) => !p.deleted);
+    }
+  }
+  const hist = async (ws: string) =>
+    Object.fromEntries((await pool.query("select id, status from public.billing_payments where workspace_id = $1", [ws])).rows.map((r) => [r.id, r.status]));
+
+  it("cancelar remove a cobrança futura também no histórico; paga e estornada ficam intactas", async () => {
+    const { owner, ws } = await setup("d3");
+    const fake = new RealisticAsaas();
+    const deps = { asaas: fake, rpc, livemode: false, now: at("2027-01-10T13:00:00Z") };
+    await startAsaasCheckout(deps, { userId: owner, workspaceId: ws, plan: "tasaas", interval: "month", billingType: "CREDIT_CARD", name: "C", cpfCnpj: CPF });
+    const s = [...fake.subs.values()].at(-1)!;
+    const first = fake.first(s.id).id;
+    fake.setPay(s.id, first, { status: "CONFIRMED", paymentDate: "2027-01-10" });
+    const next = fake.addPay(s.id, { dueDate: "2027-02-10", status: "PENDING" });
+    await handleAsaasEvent(deps, event(s.id, s.customer, "PAYMENT_CONFIRMED"));
+    expect(await hist(ws)).toEqual({ [first]: "CONFIRMED", [next]: "PENDING" });
+    await cancelAsaas({ ...deps, now: at("2027-01-11T13:00:00Z") }, { workspaceId: ws, userId: owner });
+    expect(await hist(ws)).toEqual({ [first]: "CONFIRMED", [next]: "DELETED" });
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", cancel_at_period_end: true });
+    // estorno depois: a paga vira REFUNDED, a excluída continua excluída
+    fake.setPay(s.id, first, { status: "REFUNDED" });
+    await handleAsaasEvent({ ...deps, now: at("2027-01-12T13:00:00Z") }, event(s.id, s.customer, "PAYMENT_REFUNDED"));
+    expect(await hist(ws)).toEqual({ [first]: "REFUNDED", [next]: "DELETED" });
+    // leitura antiga fora de ordem não reabre nada
+    expect(await rpc("billing_payments_mark_missing", { p_subscription: s.id, p_present: [], p_observed_at: "2027-01-01T00:00:00Z" })).toBe(0);
+  });
+
+  it("função não executável pelo navegador", async () => {
+    const u = await createUser({ email: uniqueEmail("d3n") });
+    await expectPgError(asUser(u, (db) => db.query("select public.billing_payments_mark_missing('sub_x', '{}', now())")), DENIED);
+  });
+});
