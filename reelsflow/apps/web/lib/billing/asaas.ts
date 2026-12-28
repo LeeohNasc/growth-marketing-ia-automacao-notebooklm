@@ -196,6 +196,16 @@ export async function startAsaasCheckout(
   }
   if (b.action !== "create") throw new AsaasBillingError("busy");
   try {
+    // Recontratação (D4): assinatura Asaas anterior estornada, inadimplente, cancelada ou nunca paga continua viva no
+    // Asaas em alguns casos (ex.: estorno sem cancelar). Encerra antes de criar a nova, para não cobrar em dobro.
+    // Assinatura paga e vigente nunca chega aqui (billing_asaas_begin devolve "manage" ou agenda a reativação).
+    const prev = (await deps.rpc("billing_asaas_manage_context", { p_workspace: a.workspaceId, p_user: a.userId })) as {
+      provider: string | null; subscription_id: string | null; provider_status: string | null;
+    };
+    if (prev?.provider === "asaas" && prev.subscription_id && ["unpaid", "canceled", "incomplete"].includes(prev.provider_status ?? "")) {
+      const old = await deps.asaas.getSubscription(prev.subscription_id);
+      if (!old.deleted && old.status === "ACTIVE") await deps.asaas.deleteSubscription(prev.subscription_id);
+    }
     let customer = b.customer_id;
     if (!customer) {
       if (!a.name.trim() || !validCpfCnpj(a.cpfCnpj)) throw new AsaasBillingError("invalid_document");

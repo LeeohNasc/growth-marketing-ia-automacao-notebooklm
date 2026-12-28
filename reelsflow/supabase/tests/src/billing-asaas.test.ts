@@ -474,3 +474,58 @@ describe("Asaas — histórico de cobranças excluídas (D3)", () => {
     await expectPgError(asUser(u, (db) => db.query("select public.billing_payments_mark_missing('sub_x', '{}', now())")), DENIED);
   });
 });
+
+describe("Asaas — recontratação sem cobrança em dobro (D4)", () => {
+  const activeSubs = (fake: FakeAsaas, customer: string) => [...fake.subs.values()].filter((s) => s.customer === customer && !s.deleted && s.status === "ACTIVE");
+  async function paid(name: string) {
+    const { owner, ws } = await setup(name);
+    const fake = new FakeAsaas();
+    const deps = { asaas: fake, rpc, livemode: false, now: at("2027-01-10T13:00:00Z") };
+    const base = { userId: owner, workspaceId: ws, plan: "tasaas", interval: "month" as const, billingType: "CREDIT_CARD" as const, name: "C", cpfCnpj: CPF };
+    await startAsaasCheckout(deps, base);
+    const s = [...fake.subs.values()].at(-1)!;
+    fake.setPay(s.id, fake.first(s.id).id, { status: "CONFIRMED", paymentDate: "2027-01-10" });
+    await handleAsaasEvent(deps, event(s.id, s.customer, "PAYMENT_CONFIRMED"));
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", provider_status: "active" });
+    return { owner, ws, fake, s, deps, base };
+  }
+
+  it("estorno sem cancelar: a assinatura antiga é encerrada no Asaas antes da nova; pagamento libera o plano", async () => {
+    const { ws, fake, s, deps, base } = await paid("d4estorno");
+    fake.setPay(s.id, fake.first(s.id).id, { status: "REFUNDED" });
+    await handleAsaasEvent({ ...deps, now: at("2027-01-11T13:00:00Z") }, event(s.id, s.customer, "PAYMENT_REFUNDED"));
+    expect(await sub(ws)).toMatchObject({ plan: expect.not.stringMatching(/^tasaas$/), provider_status: "unpaid" });
+    expect(activeSubs(fake, s.customer)).toHaveLength(1); // a antiga ainda ativa no Asaas (cobraria em fevereiro)
+    await startAsaasCheckout({ ...deps, now: at("2027-01-12T13:00:00Z") }, base);
+    expect(fake.deleted).toEqual([s.id]);
+    const live = activeSubs(fake, s.customer);
+    expect(live).toHaveLength(1);
+    expect(live[0]!.id).not.toBe(s.id);
+    expect(fake.customers).toHaveLength(1);
+    fake.setPay(live[0]!.id, fake.first(live[0]!.id).id, { status: "CONFIRMED", paymentDate: "2027-01-12" });
+    await handleAsaasEvent({ ...deps, now: at("2027-01-12T14:00:00Z") }, event(live[0]!.id, s.customer, "PAYMENT_CONFIRMED"));
+    expect(await sub(ws)).toMatchObject({ plan: "tasaas", provider_status: "active", asaas_subscription_id: live[0]!.id });
+  });
+
+  it("inadimplente além da carência: recontratar remove a assinatura com a renovação vencida", async () => {
+    const { ws, fake, s, deps, base } = await paid("d4inad");
+    fake.addPay(s.id, { dueDate: "2027-02-10", status: "OVERDUE" });
+    await handleAsaasEvent({ ...deps, now: at("2027-02-25T12:00:00Z") }, event(s.id, s.customer, "PAYMENT_OVERDUE"));
+    expect(await sub(ws)).toMatchObject({ provider_status: "unpaid" });
+    await startAsaasCheckout({ ...deps, now: at("2027-02-25T13:00:00Z") }, base);
+    expect(fake.deleted).toEqual([s.id]);
+    expect(activeSubs(fake, s.customer)).toHaveLength(1);
+  });
+
+  it("assinatura anterior já encerrada: não tenta remover de novo; assinatura paga e vigente não recontrata", async () => {
+    const { owner, ws, fake, s, deps, base } = await paid("d4encerrada");
+    await expect(startAsaasCheckout(deps, base)).resolves.toEqual({ kind: "manage", provider: "asaas" });
+    await cancelAsaas(deps, { workspaceId: ws, userId: owner });
+    expect(fake.deleted).toEqual([s.id]);
+    await handleAsaasEvent({ ...deps, now: at("2027-02-15T12:00:00Z") }, event(s.id, s.customer, "SUBSCRIPTION_DELETED")); // período acabou → canceled
+    expect(await sub(ws)).toMatchObject({ provider_status: "canceled" });
+    await startAsaasCheckout({ ...deps, now: at("2027-02-15T13:00:00Z") }, base);
+    expect(fake.deleted).toEqual([s.id]); // nenhuma remoção extra
+    expect(activeSubs(fake, s.customer)).toHaveLength(1);
+  });
+});

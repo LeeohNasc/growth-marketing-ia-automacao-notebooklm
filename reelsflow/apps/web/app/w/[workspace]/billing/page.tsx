@@ -140,6 +140,9 @@ export default async function BillingPage({
   const canManage = role === "owner" || role === "admin";
   const status = sub?.provider_status ? PROVIDER_STATUS[sub.provider_status] : null;
   const hasPaid = Boolean(sub?.provider_status && PAID.includes(sub.provider_status));
+  // Asaas "unpaid" = estornada ou inadimplente além da carência: o plano já voltou ao Starter e o cliente precisa
+  // poder contratar de novo sozinho (a assinatura antiga é encerrada no Asaas ao iniciar o novo checkout).
+  const asaasUnpaid = isAsaasSub && sub?.provider_status === "unpaid";
   const labels = Object.fromEntries([...(catalog as CatalogPlan[] | null ?? []).map((p) => [p.plan, p.name]), [e?.plan ?? "", e?.plan_name ?? ""]]);
 
   const limitRows = e
@@ -262,7 +265,7 @@ export default async function BillingPage({
       )}
 
       {canManage && isAsaasSub && hasPaid && (
-        <AsaasManage workspaceId={workspace.id} sub={subRow} payments={payments ?? []} />
+        <AsaasManage workspaceId={workspace.id} sub={subRow} payments={payments ?? []} suspended={asaasUnpaid} />
       )}
       {canManage && cfg.configured && hasPaid && !isAsaasSub && (
         <Card>
@@ -341,8 +344,8 @@ export default async function BillingPage({
         </Card>
       )}
 
-      {canManage && asaasOn && (!hasPaid || (isAsaasSub && sub?.cancel_at_period_end)) && (
-        <AsaasChoosePlan workspaceId={workspace.id} plans={plans} reactivation={Boolean(hasPaid && sub?.cancel_at_period_end)} periodEnd={sub?.current_period_end ?? null} />
+      {canManage && asaasOn && (!hasPaid || asaasUnpaid || (isAsaasSub && sub?.cancel_at_period_end)) && (
+        <AsaasChoosePlan workspaceId={workspace.id} plans={plans} reactivation={Boolean(hasPaid && !asaasUnpaid && sub?.cancel_at_period_end)} periodEnd={asaasUnpaid ? null : sub?.current_period_end ?? null} />
       )}
       {canManage && cfg.configured && !asaasOn && !hasPaid && (
         <Card>
@@ -404,7 +407,7 @@ const PAY_STATUS: Record<string, string> = {
 };
 const brDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00-03:00`).toLocaleDateString("pt-BR", { timeZone: BR_TZ });
 
-function AsaasManage({ workspaceId, sub, payments }: { workspaceId: string; sub: { current_period_end: string | null; cancel_at_period_end: boolean; asaas_billing_type?: string | null } | null; payments: AsaasPaymentRow[] }) {
+function AsaasManage({ workspaceId, sub, payments, suspended = false }: { workspaceId: string; sub: { current_period_end: string | null; cancel_at_period_end: boolean; asaas_billing_type?: string | null } | null; payments: AsaasPaymentRow[]; suspended?: boolean }) {
   const until = sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString("pt-BR", { timeZone: BR_TZ }) : "o fim do período pago";
   return (
     <Card>
@@ -416,7 +419,12 @@ function AsaasManage({ workspaceId, sub, payments }: { workspaceId: string; sub:
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {sub?.cancel_at_period_end ? (
+        {suspended ? (
+          <p className="text-sm text-muted-foreground" data-testid="asaas-suspended">
+            Plano suspenso por falta de pagamento ou estorno. Para regularizar, pague a cobrança em aberto no histórico ou contrate
+            novamente abaixo (a assinatura anterior é encerrada, sem cobrança em dobro).
+          </p>
+        ) : sub?.cancel_at_period_end ? (
           <p className="text-sm text-muted-foreground" data-testid="asaas-cancel-scheduled">
             Cancelamento agendado: o plano vale até {until}. Para continuar depois disso, escolha uma forma de pagamento abaixo.
           </p>
@@ -445,7 +453,7 @@ function AsaasManage({ workspaceId, sub, payments }: { workspaceId: string; sub:
                   <span className="tabular-nums">{formatMoney(p.value_cents, "brl")}</span>
                   <span>{PAY_METHOD[p.billing_type ?? ""] ?? p.billing_type ?? "—"}</span>
                   <span className="text-muted-foreground">{PAY_STATUS[p.status] ?? p.status}</span>
-                  {p.invoice_url ? (
+                  {p.invoice_url && p.status !== "DELETED" ? (
                     <a className="underline" href={p.invoice_url} target="_blank" rel="noopener noreferrer">
                       {p.status === "PENDING" || p.status === "OVERDUE" ? "Pagar" : "Ver comprovante"}
                       <span className="sr-only"> de {p.due_date ? brDate(p.due_date) : ""}</span>
