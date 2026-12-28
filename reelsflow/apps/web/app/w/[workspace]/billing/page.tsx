@@ -82,8 +82,8 @@ function StorageRow({ label, cap, planLimit }: { label: string; cap: StorageCapa
       <p className="text-xs text-muted-foreground">
         {reduced ? (
           <>
-            Limite operacional atual: {formatBytes(cap.limit_bytes)} por workspace (fase beta, infraestrutura gratuita). Contratado no plano:{" "}
-            {formatBytes(contracted)}. Até {formatBytes(cap.max_file_bytes)} por arquivo.
+            Disponível hoje: até {formatBytes(cap.limit_bytes)} por workspace (fase beta). O plano prevê {formatBytes(contracted)}, que ainda
+            não está disponível: será liberado quando a ampliação do armazenamento entrar em operação. Até {formatBytes(cap.max_file_bytes)} por arquivo.
           </>
         ) : (
           <>Limite do plano. Até {formatBytes(cap.max_file_bytes)} por arquivo.</>
@@ -345,7 +345,13 @@ export default async function BillingPage({
       )}
 
       {canManage && asaasOn && (!hasPaid || asaasUnpaid || (isAsaasSub && sub?.cancel_at_period_end)) && (
-        <AsaasChoosePlan workspaceId={workspace.id} plans={plans} reactivation={Boolean(hasPaid && !asaasUnpaid && sub?.cancel_at_period_end)} periodEnd={asaasUnpaid ? null : sub?.current_period_end ?? null} />
+        <AsaasChoosePlan
+          workspaceId={workspace.id}
+          plans={plans}
+          reactivation={Boolean(hasPaid && !asaasUnpaid && sub?.cancel_at_period_end)}
+          periodEnd={asaasUnpaid ? null : sub?.current_period_end ?? null}
+          storageNow={cap && typeof cap.plan_limit_bytes === "number" && cap.limit_bytes < cap.plan_limit_bytes ? cap : null}
+        />
       )}
       {canManage && cfg.configured && !asaasOn && !hasPaid && (
         <Card>
@@ -471,13 +477,16 @@ function AsaasManage({ workspaceId, sub, payments, suspended = false }: { worksp
   );
 }
 
-function AsaasChoosePlan({ workspaceId, plans, reactivation, periodEnd }: { workspaceId: string; plans: CatalogPlan[]; reactivation: boolean; periodEnd: string | null }) {
+function AsaasChoosePlan({ workspaceId, plans, reactivation, periodEnd, storageNow = null }: { workspaceId: string; plans: CatalogPlan[]; reactivation: boolean; periodEnd: string | null; storageNow?: StorageCapacity | null }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>{reactivation ? "Continuar assinando" : "Escolher um plano"}</CardTitle>
         <CardDescription>
           Pagamento em reais pelo Asaas: Pix, boleto ou cartão de crédito. O plano só é liberado depois que o pagamento é confirmado ao nosso servidor.
+          {storageNow
+            ? ` Armazenamento disponível hoje: até ${formatBytes(storageNow.limit_bytes)} por workspace e ${formatBytes(storageNow.max_file_bytes)} por arquivo (fase beta), em qualquer plano.`
+            : ""}
           {reactivation && periodEnd ? ` A primeira cobrança vence em ${new Date(periodEnd).toLocaleDateString("pt-BR", { timeZone: BR_TZ })}, quando o período atual termina.` : ""}
         </CardDescription>
       </CardHeader>
