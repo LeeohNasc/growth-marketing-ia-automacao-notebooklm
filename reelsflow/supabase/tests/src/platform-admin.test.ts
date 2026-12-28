@@ -13,11 +13,44 @@ const SECRET_TOKEN = `tok_${tag}_naoexibir`;
 let admin: string, client: string, revoked: string, unconfirmedAdmin: string, banned: string;
 let wsA: string, wsB: string;
 
-const overview = (uid: string | null) => asUser(uid, async (db) => (await db.query("select public.platform_admin_overview() o")).rows[0].o);
-const denied = async (uid: string | null) => {
-  const e = (await overview(uid).catch((x: unknown) => x)) as { code?: string; message?: string };
-  return e && (e.code === "42501" || /permission denied/.test(String(e.message)));
+type Db = Parameters<Parameters<typeof asUser>[1]>[0];
+/** Claims como o Supabase Auth emite: aal2 só depois do segundo fator (TOTP) verificado na sessão. */
+const claims = (db: Db, uid: string, aal: "aal1" | "aal2") =>
+  db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: uid, role: "authenticated", aal })]);
+const overview = (uid: string | null, aal: "aal1" | "aal2" = "aal2", opts: { commit?: boolean } = {}) =>
+  asUser(
+    uid,
+    async (db) => {
+      if (uid) await claims(db, uid, aal);
+      return (await db.query("select public.platform_admin_overview() o")).rows[0].o;
+    },
+    opts,
+  );
+const gate = (uid: string, aal: "aal1" | "aal2") =>
+  asUser(uid, async (db) => {
+    await claims(db, uid, aal);
+    return (await db.query("select public.platform_admin_gate() g")).rows[0].g as string;
+  });
+const isDenied = (e: unknown) => {
+  const x = e as { code?: string; message?: string } | undefined;
+  return !!x && (x.code === "42501" || /permission denied/.test(String(x.message)));
 };
+const denied = async (uid: string | null, aal: "aal1" | "aal2" = "aal2") => isDenied(await overview(uid, aal).catch((x: unknown) => x));
+/** Torna `uid` o ÚNICO administrador ativo dentro de uma transação desfeita e chama o painel como ele (aal2). */
+async function deniedAsSoleAdmin(uid: string) {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("update app.platform_admins set revoked_at = now() where revoked_at is null");
+    await c.query("insert into app.platform_admins (user_id, granted_by) values ($1, 'teste') on conflict (user_id) do update set revoked_at = null", [uid]);
+    await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: uid, role: "authenticated", aal: "aal2" })]);
+    await c.query("set local role authenticated");
+    return isDenied(await c.query("select public.platform_admin_overview()").catch((x: unknown) => x));
+  } finally {
+    await c.query("rollback").catch(() => undefined);
+    c.release();
+  }
+}
 
 beforeAll(async () => {
   admin = await createUser({ email: `adm-${tag}@example.com` });
@@ -29,8 +62,8 @@ beforeAll(async () => {
   const other = await createUser({ email: `cli2-${tag}@example.com` });
   wsB = (await createWorkspaceAs(other, "Cliente B")).id;
   await pool.query(
-    `insert into app.platform_admins (user_id, granted_by, revoked_at) values ($1, 'teste', null), ($2, 'teste', now()), ($3, 'teste', null), ($4, 'teste', null)`,
-    [admin, revoked, unconfirmedAdmin, banned],
+    `insert into app.platform_admins (user_id, granted_by, revoked_at) values ($1, 'teste', now()), ($2, 'teste', null)`,
+    [revoked, admin],
   );
   await pool.query("update auth.users set banned_until = now() + interval '1 day' where id = $1", [banned]);
   // Dados com marcadores "secretos" que NUNCA podem aparecer no painel.
@@ -65,8 +98,68 @@ describe("painel da plataforma — autorização no banco", () => {
     expect(await denied(null)).toBe(true);
     expect(await denied(client)).toBe(true);
     expect(await denied(revoked)).toBe(true);
-    expect(await denied(unconfirmedAdmin)).toBe(true);
-    expect(await denied(banned)).toBe(true);
+    expect(await deniedAsSoleAdmin(unconfirmedAdmin)).toBe(true);
+    expect(await deniedAsSoleAdmin(banned)).toBe(true);
+    // controle: o próprio administrador, nas mesmas condições, é aceito
+    expect(await deniedAsSoleAdmin(admin)).toBe(false);
+  });
+
+  it("MFA obrigatório: administrador sem segundo fator (aal1) não lê o painel; a porta pede o fator só a ele", async () => {
+    expect(await denied(admin, "aal1")).toBe(true);
+    expect(await denied(admin, "aal2")).toBe(false);
+    expect(await gate(admin, "aal1")).toBe("mfa_required");
+    expect(await gate(admin, "aal2")).toBe("ok");
+    // para qualquer outro usuário a porta responde igual, com ou sem MFA: não revela que o painel existe
+    for (const u of [client, revoked]) for (const aal of ["aal1", "aal2"] as const) expect(await gate(u, aal)).toBe("none");
+    const e = await asUser(null, (db) => db.query("select public.platform_admin_gate()")).catch((x: unknown) => x);
+    expect(isDenied(e)).toBe(true);
+  });
+
+  it("um único administrador ativo: um segundo é recusado pelo banco", async () => {
+    const e = (await pool.query("insert into app.platform_admins (user_id, granted_by) values ($1, 'teste')", [client]).catch((x: unknown) => x)) as { code?: string };
+    expect(e.code).toBe("23505");
+  });
+
+  it("autoconcessão bloqueada mesmo por caminho privilegiado dentro de sessão de usuário (gatilho)", async () => {
+    // simula uma função SECURITY DEFINER (dono postgres) executada numa sessão de cliente: o gatilho recusa
+    for (const sql of [
+      `insert into app.platform_admins (user_id, granted_by) values ($1, 'eu')`,
+      `update app.platform_admins set revoked_at = null where user_id = $1`,
+      `delete from app.platform_admins where user_id = $1`,
+    ]) {
+      const c = await pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("update app.platform_admins set revoked_at = now() where revoked_at is null");
+        await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: revoked, role: "authenticated", aal: "aal2" })]);
+        const e = (await c.query(sql, [revoked]).catch((x: unknown) => x)) as { code?: string };
+        expect(e.code).toBe("42501");
+      } finally {
+        await c.query("rollback").catch(() => undefined);
+        c.release();
+      }
+    }
+  });
+
+  it("concessões e revogações ficam auditadas; clientes não leem a auditoria", async () => {
+    const count = async (action: string) =>
+      (await pool.query("select count(*)::int c from app.platform_admin_audit where user_id = $1 and action = $2", [banned, action])).rows[0].c;
+    await pool.query("update app.platform_admins set revoked_at = now() where user_id = $1 and revoked_at is null", [admin]);
+    try {
+      const g0 = await count("grant"), r0 = await count("revoke");
+      await pool.query("insert into app.platform_admins (user_id, granted_by, note) values ($1, 'operador', 'teste')", [banned]);
+      await pool.query("update app.platform_admins set revoked_at = now() where user_id = $1", [banned]);
+      expect(await count("grant")).toBe(g0 + 1);
+      expect(await count("revoke")).toBe(r0 + 1);
+      const row = (await pool.query("select granted_by, db_role from app.platform_admin_audit where user_id = $1 and action = 'grant' order by id desc limit 1", [banned])).rows[0];
+      expect(row.granted_by).toBe("operador");
+      expect(row.db_role).toBeTruthy();
+    } finally {
+      await pool.query("delete from app.platform_admins where user_id = $1", [banned]);
+      await pool.query("update app.platform_admins set revoked_at = null where user_id = $1", [admin]);
+    }
+    const e = await asUser(client, (db) => db.query("select * from app.platform_admin_audit")).catch((x: unknown) => x);
+    expect(isDenied(e)).toBe(true);
   });
 
   it("cliente não lê, não grava e não descobre administradores; não se autoconcede", async () => {
@@ -74,6 +167,7 @@ describe("painel da plataforma — autorização no banco", () => {
       "select * from app.platform_admins",
       "select * from app.platform_admin_access_log",
       "select app.is_platform_admin()",
+      "select app.platform_admin_holder()",
       `insert into app.platform_admins (user_id, granted_by) values ('${client}', 'eu')`,
     ]) {
       const e = await asUser(client, (db) => db.query(sql)).catch((x: unknown) => x as { code?: string });
@@ -92,7 +186,7 @@ describe("painel da plataforma — autorização no banco", () => {
     expect(o.storage.bytes).toBeGreaterThanOrEqual(1500);
     expect(o.publications.overdue).toBeGreaterThanOrEqual(1);
     // a sessão é desfeita pelo asUser; o registro é verificado numa chamada confirmada
-    await asUser(admin, (db) => db.query("select public.platform_admin_overview()"), { commit: true });
+    await overview(admin, "aal2", { commit: true });
     const after = (await pool.query("select count(*)::int c from app.platform_admin_access_log where user_id = $1", [admin])).rows[0].c;
     expect(after).toBe(before + 1);
   });
@@ -118,7 +212,7 @@ describe("painel da plataforma — sem segredos e somente leitura", () => {
           (select count(*) from public.ops_alerts) al, (select count(*) from public.notifications) n`)
       ).rows[0];
     const before = await snap();
-    await asUser(admin, (db) => db.query("select public.platform_admin_overview()"), { commit: true });
+    await overview(admin, "aal2", { commit: true });
     expect(await snap()).toEqual(before);
   });
 

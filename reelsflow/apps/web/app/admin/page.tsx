@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { AdminMfa } from "./mfa";
 import { type Overview, WAITING_REASON, duration, healthChecks, money, rel } from "./overview";
 
 /**
@@ -81,6 +82,11 @@ function Rows({ rows, empty = "Sem registros." }: { rows: [React.ReactNode, Reac
 export default async function PlatformAdminPage() {
   await requireUser();
   const supabase = await createClient();
+  // Porta no banco: 'none' para qualquer pessoa que não seja o administrador (404, sem revelar o painel);
+  // 'mfa_required' só para o próprio administrador sem o segundo fator nesta sessão.
+  const { data: gate } = await supabase.rpc("platform_admin_gate");
+  if (gate === "mfa_required") return <AdminMfa />;
+  if (gate !== "ok") notFound();
   const { data, error } = await supabase.rpc("platform_admin_overview");
   if (error || !data) notFound();
   const o = data as unknown as Overview;
