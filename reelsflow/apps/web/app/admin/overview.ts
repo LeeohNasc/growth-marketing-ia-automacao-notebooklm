@@ -1,0 +1,126 @@
+/** Formato devolvido por public.platform_admin_overview() (mig 65) e regras de saúde do painel. */
+export type Overview = {
+  generated_at: string;
+  clients: { workspaces: number; demo_workspaces: number; new_7d: number; new_30d: number; members: number; users: number; active_7d: number };
+  subscriptions: {
+    by_plan_status: { plan: string; status: string; provider: string; n: number }[];
+    past_due: number;
+    cancel_at_period_end: number;
+    mrr: { currency: string; livemode: boolean; subscriptions: number; cents: number }[];
+    revenue_30d: { provider: string; livemode: boolean; payments: number; gross_cents: number; net_cents: number }[];
+    refunded_30d: number;
+  };
+  accounts: { provider: string; platform: string; status: string; paused: boolean; n: number }[];
+  storage: {
+    bytes: number;
+    assets: number;
+    by_backend: { backend: string; workspaces: number; bytes: number }[];
+    top_workspaces: { name: string; plan: string | null; bytes: number; assets: number }[];
+    database_bytes: number;
+    egress_month_bytes: number;
+  };
+  publications: {
+    by_status: Record<string, number>;
+    published_24h: number;
+    published_7d: number;
+    failed_24h: number;
+    overdue: number;
+    oldest_overdue_seconds: number | null;
+    top_errors_24h: { code: string; n: number }[];
+  };
+  media_jobs: Record<string, number>;
+  worker: {
+    last_seen_at: string | null;
+    instances_5min: number;
+    cron: { job: string; schedule: string; active: boolean; last_run: string | null; last_status: string | null; runs_24h: number; failures_24h: number }[];
+  };
+  integrations: {
+    zernio_accounts_active: number;
+    zernio_needs_reauth: number;
+    zernio_last_check: string | null;
+    native_tokens_expiring_7d: number;
+    billing_events_failed_24h: number;
+    billing_events_stuck: number;
+    ai_errors_24h: number;
+    transcribe_errors_24h: number;
+  };
+  costs: { ai_cost_micros_month: number; ai_requests_month: number; transcribe_cost_micros_month: number; transcribe_seconds_month: number; ai_monthly_cap_micros: number | null };
+  security: {
+    auth_rate_hits_24h: Record<string, number>;
+    client_errors_24h: number;
+    platform_admins: number;
+    admin_views_24h: number;
+    beta_invite_only: boolean | null;
+    plan_quotas_enforced: boolean | null;
+  };
+  alerts: {
+    open: { kind: string; severity: "warning" | "error" | "critical"; message: string; occurrences: number; first_seen_at: string; last_seen_at: string; workspace: string | null }[];
+    resolved_24h: number;
+  };
+};
+
+export type Check = { label: string; level: "ok" | "warn" | "crit"; detail: string };
+
+const minutesSince = (iso: string | null, now: number) => (iso ? (now - Date.parse(iso)) / 60_000 : Infinity);
+
+/** Indicadores de saúde derivados dos dados reais. Limiares conservadores, iguais aos do vigia do worker (5 min). */
+export function healthChecks(o: Overview, now = Date.parse(o.generated_at)): Check[] {
+  const worker = minutesSince(o.worker.last_seen_at, now);
+  const cronFail = o.worker.cron.reduce((s, c) => s + c.failures_24h, 0);
+  const crit = o.alerts.open.filter((a) => a.severity === "critical").length;
+  const zernioAge = minutesSince(o.integrations.zernio_last_check, now);
+  const hasZernio = o.integrations.zernio_accounts_active + o.integrations.zernio_needs_reauth > 0;
+  return [
+    {
+      label: "Worker de publicação",
+      level: worker <= 5 ? "ok" : worker <= 15 ? "warn" : "crit",
+      detail: Number.isFinite(worker) ? `último sinal há ${Math.max(0, Math.round(worker))} min` : "sem sinal registrado",
+    },
+    {
+      label: "Fila de publicações",
+      level: o.publications.overdue === 0 ? "ok" : (o.publications.oldest_overdue_seconds ?? 0) > 1800 ? "crit" : "warn",
+      detail: o.publications.overdue ? `${o.publications.overdue} atrasada(s)` : "sem atrasos",
+    },
+    {
+      label: "Falhas de publicação (24 h)",
+      level: o.publications.failed_24h === 0 ? "ok" : o.publications.failed_24h < 5 ? "warn" : "crit",
+      detail: `${o.publications.failed_24h} falha(s) definitiva(s)`,
+    },
+    {
+      label: "Rotinas automáticas",
+      level: o.worker.cron.length === 0 ? "warn" : cronFail === 0 ? "ok" : "warn",
+      detail: o.worker.cron.length === 0 ? "sem histórico disponível" : `${cronFail} falha(s) nas últimas 24 h`,
+    },
+    {
+      label: "Zernio",
+      level: !hasZernio ? "ok" : zernioAge <= 30 ? (o.integrations.zernio_needs_reauth ? "warn" : "ok") : "crit",
+      detail: !hasZernio
+        ? "nenhuma conta conectada"
+        : `${o.integrations.zernio_needs_reauth} conta(s) para reconectar · verificada há ${Number.isFinite(zernioAge) ? Math.round(zernioAge) : "—"} min`,
+    },
+    {
+      label: "Cobrança",
+      level: o.integrations.billing_events_stuck > 0 ? "crit" : o.integrations.billing_events_failed_24h > 0 || o.subscriptions.past_due > 0 ? "warn" : "ok",
+      detail: `${o.integrations.billing_events_failed_24h} evento(s) com falha · ${o.subscriptions.past_due} inadimplente(s)`,
+    },
+    {
+      label: "Alertas críticos",
+      level: crit ? "crit" : o.alerts.open.length ? "warn" : "ok",
+      detail: `${crit} crítico(s) · ${o.alerts.open.length} aberto(s)`,
+    },
+  ];
+}
+
+export function money(cents: number, currency: string) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: currency || "BRL" }).format((cents ?? 0) / 100);
+}
+
+/** "há 3 min", "há 2 h", "há 4 dias". */
+export function rel(iso: string, now = Date.now()) {
+  const m = Math.round((now - Date.parse(iso)) / 60_000);
+  if (m < 1) return "agora";
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `há ${h} h`;
+  return `há ${Math.round(h / 24)} dias`;
+}

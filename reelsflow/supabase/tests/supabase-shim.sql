@@ -21,7 +21,10 @@ create table if not exists auth.users (
   email              text unique,
   email_confirmed_at timestamptz,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
-  created_at         timestamptz not null default now()
+  created_at         timestamptz not null default now(),
+  -- colunas reais do Auth da Supabase usadas por verificações de papel (mig 65)
+  deleted_at         timestamptz,
+  banned_until       timestamptz
 );
 
 create or replace function auth.uid() returns uuid language sql stable as $$
