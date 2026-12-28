@@ -18,6 +18,8 @@ const STATUS: Record<string, string> = {
   draft: "Rascunhos",
   cancelled: "Canceladas",
 };
+/** Tempos curtos em segundos (a função `duration` arredonda para minutos). */
+const secs = (x: number | null) => (x === null ? "—" : x < 1 ? "menos de 1 s" : x < 60 ? `${x} s` : duration(x));
 const PERIOD: Record<1 | 7 | 30, string> = { 1: "últimas 24 h", 7: "últimos 7 dias", 30: "últimos 30 dias" };
 
 /**
@@ -115,7 +117,7 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
               ["Novas tentativas (retry)", n(p.attempts.retries)],
               ["Resultado incerto, em conferência", n(p.attempts.uncertain)],
               ["Duplicidades detectadas", n(p.attempts.duplicates)],
-              ["Tempo de envio até publicar (30 dias)", proc.n ? `média ${duration(proc.avg_s ?? 0)} · 95% em até ${duration(proc.p95_s ?? 0)} · ${n(proc.n)} envio(s)` : "Sem envios concluídos"],
+              ["Tempo de envio até publicar (30 dias)", proc.n ? `média ${secs(proc.avg_s)} · 95% em até ${secs(proc.p95_s)} · ${n(proc.n)} envio(s)` : "Sem envios concluídos"],
               ["Pendentes retidas por pausa administrativa", n(v.publications.held_jobs)],
             ]}
           />

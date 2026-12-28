@@ -60,7 +60,7 @@ export default async function AdminSatisfactionPage({ searchParams }: { searchPa
           )}
         </Panel>
 
-        <Panel title="NPS" hint="De 0 a 10, quanto recomendaria a Zellon AI · últimos dias do período">
+        <Panel title="NPS" hint={`De 0 a 10, quanto recomendaria a Zellon AI · últimos ${days} dias`}>
           <Rows
             rows={[
               ["Promotores (9–10)", `${n(s.nps.promoters)}${s.nps.n ? ` · ${pct((s.nps.promoters / s.nps.n) * 100)}` : ""}`],
