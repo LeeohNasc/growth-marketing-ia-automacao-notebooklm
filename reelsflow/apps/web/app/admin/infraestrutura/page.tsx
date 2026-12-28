@@ -1,5 +1,5 @@
 import { formatBytes } from "@reelsflow/domain";
-import { deployment, getDetails, getOverview } from "../data";
+import { deployment, getDetails, getOverview, getV3 } from "../data";
 import { IN_FLIGHT, type Level, brt, healthChecks, money, rel, sum } from "../overview";
 import { LevelChip, PageHead, Panel, Rows, n, pct } from "../ui";
 
@@ -8,7 +8,10 @@ const usd = (micros: number) => money(Math.round(micros / 10_000), "USD");
 
 /** Supervisão técnica e financeira: só indicadores com fonte confiável; o resto aparece como "Não disponível". */
 export default async function AdminInfraPage() {
-  const [o, d] = await Promise.all([getOverview(), getDetails(30)]);
+  const [o, d, v] = await Promise.all([getOverview(), getDetails(30), getV3(30)]);
+  const [l1, l2, l3] = v.settings.alert_levels;
+  const lvl = (p: number | null): Level => (p === null ? "unknown" : p >= l3 ? "crit" : p >= l1 ? "warn" : "ok");
+  const lvlLabel = (p: number | null) => (p === null ? "Sem teto" : p >= l3 ? "Crítico" : p >= l2 ? "Alerta" : p >= l1 ? "Atenção" : "OK");
   const dep = deployment();
   const s = d.storage;
   const capPct = s.global_cap_bytes ? (s.bucket_bytes / s.global_cap_bytes) * 100 : null;
@@ -38,7 +41,29 @@ export default async function AdminInfraPage() {
 
   return (
     <>
-      <PageHead title="Infraestrutura e custos" subtitle="Supervisão técnica e financeira · só fontes confiáveis" updated={brt(d.generated_at)} />
+      <PageHead title="Infraestrutura" subtitle="Supervisão técnica e financeira · só fontes confiáveis" updated={brt(d.generated_at)} />
+
+      <Panel title="Consumo frente aos tetos" hint={`Alertas em ${l1}% · ${l2}% · ${l3}% (ajustáveis em Configurações) · nenhum plano é ampliado automaticamente`}>
+        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {(
+            [
+              ["Armazenamento (bucket)", capPct, s.global_cap_bytes ? `${formatBytes(s.bucket_bytes)} de ${formatBytes(s.global_cap_bytes)}` : "teto não configurado"],
+              ["Egress do Supabase (mês)", s.egress_cap_bytes ? (o.storage.egress_month_bytes / s.egress_cap_bytes) * 100 : null, s.egress_cap_bytes ? `${formatBytes(o.storage.egress_month_bytes)} de ${formatBytes(s.egress_cap_bytes)} · medido pelo app` : "teto não configurado"],
+              ["IA e transcrição (mês)", o.costs.ai_monthly_cap_micros ? (variable / o.costs.ai_monthly_cap_micros) * 100 : null, o.costs.ai_monthly_cap_micros ? `${usd(variable)} de ${usd(o.costs.ai_monthly_cap_micros)}` : "teto não configurado"],
+              ["Contas na Zernio", null, `${n(o.integrations.zernio_accounts_active)} ativa(s) · custo por conta não informado pela Zernio`],
+            ] as [string, number | null, string][]
+          ).map(([name, p, detail]) => (
+            <li key={name} className="grid gap-1.5 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">{name}</span>
+                <LevelChip level={lvl(p)} label={lvlLabel(p)} />
+              </div>
+              <span className="text-lg font-semibold tabular-nums">{p === null ? "—" : pct(p)}</span>
+              <span className="text-xs text-muted-foreground">{detail}</span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Supabase" hint="Banco e armazenamento de mídias">
@@ -55,7 +80,7 @@ export default async function AdminInfraPage() {
           {capPct !== null && (
             <div className="mt-3" aria-hidden>
               <div className="h-2 rounded-full bg-secondary">
-                <div className={capPct >= 90 ? "h-full rounded-full bg-destructive" : capPct >= 75 ? "h-full rounded-full bg-warning" : "h-full rounded-full bg-primary"} style={{ width: `${Math.min(100, capPct)}%` }} />
+                <div className={capPct >= l3 ? "h-full rounded-full bg-destructive" : capPct >= l1 ? "h-full rounded-full bg-warning" : "h-full rounded-full bg-primary"} style={{ width: `${Math.min(100, capPct)}%` }} />
               </div>
             </div>
           )}

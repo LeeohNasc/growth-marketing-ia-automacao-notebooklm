@@ -24,7 +24,8 @@ create table if not exists auth.users (
   created_at         timestamptz not null default now(),
   -- colunas reais do Auth da Supabase usadas por verificações de papel (mig 65)
   deleted_at         timestamptz,
-  banned_until       timestamptz
+  banned_until       timestamptz,
+  last_sign_in_at    timestamptz   -- real no Auth da Supabase (usada pela mig 70)
 );
 
 create or replace function auth.uid() returns uuid language sql stable as $$

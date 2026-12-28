@@ -40,7 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             {env}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <Lock className="size-3.5" aria-hidden /> Somente leitura
+            <Lock className="size-3.5" aria-hidden /> Leitura · ações auditadas
           </span>
           <div className="flex items-center justify-between">
             <Link href="/w" className="hover:text-foreground">

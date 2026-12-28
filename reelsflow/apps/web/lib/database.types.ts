@@ -465,6 +465,27 @@ export type Database = {
         Args: { p_days?: number };
         Returns: Json;
       };
+      platform_admin_v3: {
+        Args: { p_days?: number; p_category?: string; p_stars?: number };
+        Returns: Json;
+      };
+      admin_hold_create: {
+        Args: { p_scope: string; p_target: string | null; p_provider: string | null; p_justification: string; p_confirm: string };
+        Returns: string;
+      };
+      admin_hold_release: { Args: { p_hold: string; p_justification: string; p_confirm: string }; Returns: undefined };
+      admin_triage_set: {
+        Args: { p_source: string; p_item: string; p_status: string; p_priority: string; p_note: string | null };
+        Returns: undefined;
+      };
+      admin_set_alert_levels: { Args: { p_levels: number[]; p_justification: string }; Returns: undefined };
+      admin_fixed_cost_add: {
+        Args: { p_vendor: string; p_description: string; p_amount_cents: number; p_currency: string; p_confirmed: boolean; p_source: string | null; p_justification: string };
+        Returns: string;
+      };
+      admin_fixed_cost_end: { Args: { p_id: string; p_justification: string }; Returns: undefined };
+      feedback_prompt_due: { Args: Record<string, never>; Returns: string | null };
+      feedback_prompt_mark: { Args: { p_kind: string; p_action: string }; Returns: undefined };
       platform_admin_gate: {
         Args: Record<string, never>;
         Returns: string;

@@ -109,3 +109,49 @@ As quatro foram aplicadas na homologação (`oejdfucnvrsusdbjkfmm`) em 28/12/202
 - **Custos fixos de infraestrutura** (Supabase, Vercel, Zernio, domínio) não estão no banco. O painel não os mostra para não exibir números estimados como se fossem reais.
 - **MRR** vem do preço oficial vinculado à assinatura. Assinaturas sem preço vinculado, como as manuais da homologação, aparecem nas contagens, mas não no MRR.
 - **Atualização** acontece a cada visita. Não há atualização automática em tempo real.
+
+## V3.0 — CEO Dashboard (centro de comando do fundador)
+
+Modelo híbrido: indicadores continuam somente leitura; ações administrativas passam por funções específicas
+no banco (`security definer`), nunca pela service role no navegador.
+
+| Módulo | Rota | Fonte |
+|---|---|---|
+| Visão geral | `/admin` | overview + details + v3 (indicadores executivos) |
+| Gestão de clientes | `/admin/clientes` | ciclo de vida, workspaces e contas (sem credenciais nem nomes de perfil) |
+| Financeiro | `/admin/financeiro` | Asaas real × sandbox, custos variáveis medidos, custos fixos registrados |
+| Publicações e automações | `/admin/publicacoes` | operação + **pausa de emergência** (workspace, conta, integração) |
+| Infraestrutura | `/admin/infraestrutura` | consumo × tetos com limites de alerta configuráveis (70/85/95) |
+| Satisfação e feedbacks | `/admin/satisfacao` | estrelas (1–5), NPS separado (0–10), feedback/suporte, triagem |
+| Segurança e LGPD | `/admin/seguranca` | administradores, ações auditadas, inventário LGPD |
+| Configurações administrativas | `/admin/configuracoes` | limites de alerta, custos fixos, pausas ativas |
+
+### Regras das ações (mig 70)
+- Porta da 67 (fundador único ativo + aal2) em todas.
+- Ações sensíveis (pausar/retomar) exigem segundo fator verificado há ≤ 15 min (claim `amr` do JWT); a tela
+  pede o código em linha e reenvia.
+- Justificativa obrigatória; confirmação digitada (`PAUSAR` / `RETOMAR`).
+- `app.admin_actions`: responsável, data, alvo, justificativa, estado antes e depois (sem segredos).
+- Pausa reaproveita `workspaces.queue_paused` / `social_accounts.paused` (o worker v10 não muda). O gatilho
+  `app.guard_admin_hold` impede o cliente de retirar a pausa. A retomada restaura só o que a pausa pausou;
+  publicações vencidas vão para revisão (regra existente), sem rajada nem duplicidade.
+- Triagem (`app.feedback_triage`) classifica sem alterar o texto do cliente.
+- O painel nunca publica, edita, cancela ou abre conteúdos dos clientes.
+
+### Satisfação nativa (mig 69)
+- `product_ratings` e `nps_responses`: RLS (cada usuário só vê o que enviou), sem update/delete, anti-spam
+  (1 avaliação/20 h, sem duplicata em 30 dias; 1 NPS/30 dias), texto puro (exibido escapado).
+- Menu da conta → "Avaliar a Zellon AI" (permanente). Convite ocasional: só após uso real, no máximo a cada
+  14 dias, nunca em telas de edição/exportação/publicação, com "Depois" (7 dias) e "Não quero" (30 dias; após
+  3 recusas, 180 dias).
+
+### Ainda não habilitado (etapa própria, com autorização)
+Versões de planos, preços novos, cupons e promoções; suspensão de login; modo de manutenção; feature flags;
+gestão de solicitações de privacidade (LGPD); CAC/LTV/previsão (sem base de dados).
+
+### Desempenho
+`platform_admin_v3` com 10 mil workspaces, 300 mil publicações e 8 mil avaliações: ~0,3 s (cache quente).
+
+### Rollback
+Ver os cabeçalhos de `20270111000069_product_satisfaction.sql` e `20270111000070_admin_governance.sql`.
+Antes de remover a 70, encerrar as pausas ativas (`admin_hold_release`) para não deixar contas pausadas.

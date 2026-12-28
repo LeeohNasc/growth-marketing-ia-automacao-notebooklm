@@ -1,4 +1,5 @@
-import { getDetails, getOverview, periodOf } from "../data";
+import { getDetails, getOverview, getV3, periodOf } from "../data";
+import { HoldCreateForm, HoldReleaseForm } from "../forms";
 import { IN_FLIGHT, PLATFORM, WAITING_REASON, brt, dayLabel, duration, rel, sum } from "../overview";
 import { Bars, Columns, Kpi, PageHead, Panel, PeriodFilter, Rows, n, pct } from "../ui";
 
@@ -19,10 +20,14 @@ const STATUS: Record<string, string> = {
 };
 const PERIOD: Record<1 | 7 | 30, string> = { 1: "últimas 24 h", 7: "últimos 7 dias", 30: "últimos 30 dias" };
 
-/** Operação automática de publicação (somente leitura: nenhum controle de editar, cancelar ou publicar). */
+/**
+ * Operação automática de publicação. Leitura + pausa de emergência auditada. Não há controle de editar,
+ * cancelar ou publicar conteúdo de clientes.
+ */
 export default async function AdminPublicationsPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
   const days = periodOf((await searchParams).periodo);
-  const [o, d] = await Promise.all([getOverview(), getDetails(days)]);
+  const [o, d, v] = await Promise.all([getOverview(), getDetails(days), getV3(30)]);
+  const proc = v.publications.processing;
   const p = d.publications;
   const done = p.period.published + p.period.failed_permanent;
   const success = done ? (p.period.published / done) * 100 : null;
@@ -33,7 +38,7 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
 
   return (
     <>
-      <PageHead title="Publicações" subtitle={`Operação automática · ${PERIOD[days]}`} updated={brt(d.generated_at)}>
+      <PageHead title="Publicações e automações" subtitle={`Operação automática · ${PERIOD[days]}`} updated={brt(d.generated_at)}>
         <PeriodFilter base="/admin/publicacoes" current={days} />
       </PageHead>
 
@@ -110,6 +115,8 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
               ["Novas tentativas (retry)", n(p.attempts.retries)],
               ["Resultado incerto, em conferência", n(p.attempts.uncertain)],
               ["Duplicidades detectadas", n(p.attempts.duplicates)],
+              ["Tempo de envio até publicar (30 dias)", proc.n ? `média ${duration(proc.avg_s ?? 0)} · 95% em até ${duration(proc.p95_s ?? 0)} · ${n(proc.n)} envio(s)` : "Sem envios concluídos"],
+              ["Pendentes retidas por pausa administrativa", n(v.publications.held_jobs)],
             ]}
           />
           {o.publications.top_errors_24h.length > 0 && (
@@ -118,6 +125,39 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
               <Rows rows={o.publications.top_errors_24h.map((e) => [e.code, n(e.n)])} />
             </div>
           )}
+        </Panel>
+      </div>
+
+      <div id="pausas" className="grid scroll-mt-4 gap-5 lg:grid-cols-2">
+        <Panel title="Pausas de emergência ativas" hint="Somente o fundador cria ou encerra · cada ação exige justificativa e código recente do autenticador">
+          {v.holds.length ? (
+            <ul className="grid gap-3 text-sm">
+              {v.holds.map((h) => (
+                <li key={h.id} className="grid gap-1.5 rounded-lg border p-3">
+                  <span className="font-medium">
+                    {h.scope === "provider" ? `Integração ${h.provider === "zernio" ? "Zernio" : "conexão direta"} · ${n(h.accounts_paused)} conta(s)` : h.scope === "workspace" ? `Workspace ${h.workspace}` : `Conta ${PLATFORM[h.platform ?? ""] ?? h.platform} · ${h.workspace}`}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    desde {brt(h.created_at)} · {h.reason}
+                  </span>
+                  <HoldReleaseForm id={h.id} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">Nenhuma pausa ativa. A operação segue automática.</p>
+          )}
+        </Panel>
+
+        <Panel title="Pausar envios" hint="Para incidentes, abuso comprovado ou instabilidade de integração">
+          <p className="mb-3 text-xs text-muted-foreground">
+            Pausa apenas o envio automático; nada é publicado, editado ou apagado. Enquanto a pausa existir, o cliente não consegue retirá-la. Na retomada, o envio respeita
+            a regra de uma publicação por vez por conta, e o que passou do horário vai para revisão do cliente.
+          </p>
+          <HoldCreateForm
+            platformLabel={PLATFORM}
+            targets={{ workspaces: v.clients.workspaces.map((w) => ({ id: w.id, name: w.name, accounts: w.accounts.map((a) => ({ id: a.id, platform: a.platform, paused: a.paused })) })) }}
+          />
         </Panel>
       </div>
     </>

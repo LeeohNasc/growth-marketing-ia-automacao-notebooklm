@@ -3,6 +3,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Details, Overview } from "./overview";
+import type { V3 } from "./v3";
 
 /**
  * Leituras do painel. A autorização é SEMPRE do banco: as funções recusam (42501) quem não for o administrador
@@ -27,6 +28,19 @@ export const getDetails = cache(async (days: 1 | 7 | 30): Promise<Details> => {
   if (error || !data) notFound();
   return data as unknown as Details;
 });
+
+export const getV3 = cache(async (days: 7 | 30 | 90, category: string | null = null, stars: number | null = null): Promise<V3> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_admin_v3", { p_days: days, p_category: category ?? undefined, p_stars: stars ?? undefined });
+  if (error || !data) notFound();
+  return data as unknown as V3;
+});
+
+/** ?periodo=7|30|90 (padrão 30) para financeiro, satisfação e segurança. */
+export function periodOf3(v: string | string[] | undefined): 7 | 30 | 90 {
+  const n = Number(Array.isArray(v) ? v[0] : v);
+  return n === 7 || n === 90 ? n : 30;
+}
 
 /** ?periodo=1|7|30 (padrão 7). Qualquer outro valor vira 7 — o banco faz a mesma normalização. */
 export function periodOf(v: string | string[] | undefined): 1 | 7 | 30 {

@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { BetaFeedback, ErrorReporter } from "@/components/beta-feedback";
+import { FeedbackPrompt, ProductRating } from "@/components/product-rating";
 import { can } from "@reelsflow/domain";
 import { AppSidebar, SIDEBAR_COOKIE } from "@/components/app-sidebar";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
@@ -75,6 +76,8 @@ export default async function WorkspaceLayout({
           <CommandPalette slug={slug} />
           <AssistantWidget slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={canCreate} />
           <BetaFeedback workspaceId={workspace.id} />
+          <ProductRating workspaceId={workspace.id} />
+          <FeedbackPrompt />
           <ErrorReporter workspaceId={workspace.id} />
         </div>
       </div>

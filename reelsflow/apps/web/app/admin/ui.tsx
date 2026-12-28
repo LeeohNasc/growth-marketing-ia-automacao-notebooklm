@@ -199,3 +199,33 @@ export function AttentionItem({ label, value, level, href }: { label: string; va
     </li>
   );
 }
+
+/** Filtro por link genérico: preserva os outros parâmetros (`keep`). Funciona sem JavaScript. */
+export function LinkFilter({ label, base, param, current, options, keep = {} }: { label: string; base: string; param: string; current: string; options: [string, string][]; keep?: Record<string, string | null> }) {
+  const href = (v: string) => {
+    const q = new URLSearchParams();
+    for (const [k, val] of Object.entries(keep)) if (val) q.set(k, val);
+    if (v) q.set(param, v);
+    const s = q.toString();
+    return s ? `${base}?${s}` : base;
+  };
+  return (
+    <nav aria-label={label} className="flex max-w-full flex-wrap gap-0.5 rounded-lg border bg-card p-0.5 text-sm">
+      {options.map(([v, l]) => (
+        <Link
+          key={v || "all"}
+          href={href(v)}
+          aria-current={v === current ? "page" : undefined}
+          className={cn("rounded-md px-2.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring", v === current ? "bg-primary-soft font-medium text-primary-on-tint" : "text-muted-foreground hover:text-foreground")}
+        >
+          {l}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Explicação curta para um indicador que ainda não pode ser calculado com dados confiáveis. */
+export function NotYet({ children }: { children: React.ReactNode }) {
+  return <span className="text-muted-foreground">{children}</span>;
+}

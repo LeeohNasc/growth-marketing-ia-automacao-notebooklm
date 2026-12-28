@@ -1,11 +1,13 @@
 import { formatBytes } from "@reelsflow/domain";
-import { getDetails, getOverview } from "../data";
+import { getDetails, getOverview, getV3 } from "../data";
 import { PLATFORM, brt, dayLabel, money } from "../overview";
-import { Bars, Columns, Kpi, PageHead, Panel, Rows, n, pct } from "../ui";
+import { Bars, Columns, Kpi, LevelChip, NotYet, PageHead, Panel, Rows, n, pct } from "../ui";
 
 /** Visão comercial e operacional agregada. Sem e-mails, credenciais, arquivos ou conteúdo dos clientes. */
 export default async function AdminClientsPage() {
-  const [o, d] = await Promise.all([getOverview(), getDetails(30)]);
+  const [o, d, v] = await Promise.all([getOverview(), getDetails(30), getV3(30)]);
+  const lc = v.clients;
+  const paying = v.finance.paying;
   const c = d.clients;
   const byPlatform = new Map<string, number>();
   let reauth = 0, paused = 0, active = 0;
@@ -22,7 +24,7 @@ export default async function AdminClientsPage() {
 
   return (
     <>
-      <PageHead title="Clientes e contas" subtitle="Visão comercial e operacional · clientes reais (demonstrações excluídas)" updated={brt(d.generated_at)} />
+      <PageHead title="Gestão de clientes" subtitle="Visão comercial e operacional · clientes reais (demonstrações excluídas)" updated={brt(d.generated_at)} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Workspaces" value={n(o.clients.workspaces)} hint={`${n(o.clients.users)} usuário(s) · ${n(o.clients.members)} membro(s)`} />
@@ -68,6 +70,23 @@ export default async function AdminClientsPage() {
           {totalAccounts ? <Bars items={[...byPlatform].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: PLATFORM[k] ?? k, value: v }))} /> : <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>}
         </Panel>
 
+        <Panel title="Ciclo de vida" hint="Últimos 30 dias · clientes reais">
+          <Rows
+            rows={[
+              ["Usuários ativos (login em 30 dias)", n(lc.active_users_30d)],
+              ["Em período de teste", n(lc.trialing)],
+              ["Cancelamentos (todas as assinaturas)", n(lc.canceled_period)],
+              ["Cancelam no fim do período", n(lc.cancel_scheduled)],
+              [
+                "Churn de pagantes",
+                paying + lc.canceled_period_paying > 0 ? pct((lc.canceled_period_paying / (paying + lc.canceled_period_paying)) * 100) : <NotYet key="ch">Não calculável: nenhum cliente pagante real</NotYet>,
+              ],
+              ["Retenção", <NotYet key="rt">Não calculável: exige coortes com pagantes reais</NotYet>],
+              ["Conversão teste → assinatura", <NotYet key="cv">Não disponível: conversões ainda não são registradas por coorte</NotYet>],
+            ]}
+          />
+        </Panel>
+
         <Panel title="Cotas de armazenamento" hint="Uso de cada workspace frente ao limite do próprio plano" className="lg:col-span-2">
           <div className="grid gap-5 md:grid-cols-2">
             <Rows
@@ -85,6 +104,50 @@ export default async function AdminClientsPage() {
           </div>
         </Panel>
       </div>
+
+      <Panel title="Workspaces e contas sociais" hint={`Até 100, por uso de armazenamento · sem credenciais, nomes de perfil ou conteúdos · ${n(lc.workspaces.length)} exibido(s)`}>
+        {lc.workspaces.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[40rem] text-sm">
+              <thead>
+                <tr className="border-b text-left text-xs text-muted-foreground">
+                  <th className="py-2 font-medium">Workspace</th>
+                  <th className="py-2 font-medium">Plano</th>
+                  <th className="py-2 text-right font-medium">Armazenamento</th>
+                  <th className="py-2 pl-4 font-medium">Contas</th>
+                  <th className="py-2 font-medium">Situação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lc.workspaces.map((w) => (
+                  <tr key={w.id} className="border-b align-top last:border-0">
+                    <td className="max-w-[14rem] py-2 pr-3 break-words">{w.name}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap">
+                      {w.plan ?? "sem plano"}
+                      {w.paying && <span className="block text-xs text-success">pagante</span>}
+                    </td>
+                    <td className="py-2 text-right tabular-nums whitespace-nowrap">{formatBytes(w.bytes)}</td>
+                    <td className="py-2 pl-4 text-xs">
+                      {w.accounts.length
+                        ? w.accounts.map((a) => (
+                            <span key={a.id} className="mr-1.5 inline-block whitespace-nowrap">
+                              {PLATFORM[a.platform] ?? a.platform}
+                              {a.status === "needs_reauth" ? " (reconectar)" : a.held ? " (pausa adm.)" : a.paused ? " (pausada)" : ""}
+                            </span>
+                          ))
+                        : <span className="text-muted-foreground">nenhuma</span>}
+                    </td>
+                    <td className="py-2">{w.held ? <LevelChip level="warn" label="Pausa administrativa" /> : w.queue_paused ? <LevelChip level="unknown" label="Fila pausada pelo cliente" /> : <LevelChip level="ok" label="Normal" />}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nenhum workspace de cliente.</p>
+        )}
+        <p className="mt-3 text-xs text-muted-foreground">Para conter abuso ou incidente, use a pausa de emergência em Publicações e automações. O painel não abre arquivos, vídeos ou publicações dos clientes.</p>
+      </Panel>
     </>
   );
 }
