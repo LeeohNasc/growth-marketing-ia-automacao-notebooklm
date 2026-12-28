@@ -495,3 +495,23 @@ Credencial: a chave Sandbox salva no ambiente e injetada pelo proxy (nunca lida,
 **Defeitos menores (código congelado, só registrados):**
 - **D2 (visual):** a tela de cobrança mostra "renovação/vale até 28 de janeiro", mas o período termina em 27/01 23:59 em Brasília (a data parece exibida em UTC).
 - **D3 (conciliação):** depois do cancelamento, `billing_payments` mantém a cobrança de janeiro como `PENDING`, embora o Asaas a tenha excluído. Causa provável: a listagem de cobranças de uma assinatura removida não devolve as excluídas. Sem efeito no plano nem no D1; pode exibir no histórico uma cobrança que não existe mais.
+
+## Rodada 23: precisão comercial e recontratação (28/12/2026, homologação)
+
+**Correções publicadas:**
+
+| Defeito | Correção | Evidência |
+|---|---|---|
+| D2: data de renovação um dia depois | Datas no horário de Brasília; data pura sem deslocamento | Tela: "Próxima renovação em 28 de janeiro" para o período que termina em 28/01 23:59 (Brasília); "Itens mensais contam a partir de 01 de dezembro" |
+| D3: cobrança excluída continuava "Aguardando pagamento" | Migration 64 + sincronização marca `DELETED` o que sumiu da listagem; o histórico não mostra link de fatura excluída | 2 testes novos; md5 na homologação = local; rollback testado |
+| D4: após estorno ou inadimplência o cliente não conseguia recontratar sozinho e havia risco de cobrança dupla | A tela mostra a contratação e o histórico (para pagar a cobrança vencida); ao recontratar, a assinatura anterior é relida e encerrada no Asaas se ainda estiver ativa | 3 testes novos (estorno sem cancelar, inadimplência após a carência, assinatura já encerrada). **Asaas real:** recontratação pelo app criou 1 assinatura nova com o mesmo cliente; só 1 assinatura ativa; pagamento confirmado → plano ativo |
+| Texto comercial de armazenamento | "Disponível hoje: até 200 MB… O plano prevê 50 GB, que ainda não está disponível…" e aviso na tela de contratação | Tela publicada |
+
+**Regressão:** banco 417/417; rotas 64 (7 skip); worker 173 (10 skip); tsc, eslint e build limpos.
+
+**Infraestrutura, fatos lidos:**
+- Supabase organização Free; projeto marcado como produção pausado.
+- Vercel Hobby.
+- Armazenamento global: 526 MB de 900 MB.
+- Worker ativo (batimento a cada minuto).
+- Limpezas da lixeira agendadas para 30 dias, nenhuma atrasada.
