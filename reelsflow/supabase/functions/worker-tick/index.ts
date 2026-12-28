@@ -100,6 +100,8 @@ Deno.serve(async (req) => {
     appUrl: Deno.env.get("APP_URL") || undefined,
     // S3/R2 (preparado, mig 56): só com STORAGE_DRIVER=s3 e os quatro segredos S3_*. Sem eles, só Supabase Storage.
     s3: s3Env(),
+    // Paralelismo por execução (1–10, padrão 3). Não é segredo; ver docs/ESCALA_10K.md.
+    concurrency: Number(Deno.env.get("WORKER_CONCURRENCY") ?? "") || undefined,
   };
   if (!env.databaseUrl || !env.supabaseUrl || !env.serviceRoleKey) {
     return new Response("missing runtime env", { status: 500 });

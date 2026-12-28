@@ -2039,6 +2039,10 @@ var MAX_NORMALIZE_GAIN = 10 ** (12 / 20);
 var NORMALIZE_PEAK_CEIL = 10 ** (-1 / 20);
 var LIMITER_CEILING = 10 ** (-1 / 20);
 
+// ../../packages/domain/src/studio/transcript.ts
+var TRANSCRIBE_LANGUAGES = ["pt", "en", "es"];
+var TRANSCRIBE_SPOKEN = [...TRANSCRIBE_LANGUAGES, "auto"];
+
 // ../../packages/domain/src/studio/captions.ts
 var CAPTION_PRESETS = {
   classic: { preset: "classic", font: "inter", weight: 700, size: 0.055, y: 0.78, maxWidth: 0.85, color: "#ffffff", highlight: "#ffd400", stroke: true, box: false, uppercase: false, wordHighlight: false, maxWords: 12 },
@@ -4000,6 +4004,9 @@ async function tick(deps, opts, state) {
 }
 
 // src/edge.ts
+function edgeConcurrency(v) {
+  return Number.isInteger(v) && v >= 1 ? Math.min(v, 10) : 3;
+}
 async function runEdgeTick(env, postgres, invocationId) {
   const log = createLogger({ service: "reelsflow-worker-edge", invocation: invocationId }, (l) => console.log(l));
   const db = postgresJsDb(postgres(env.databaseUrl, { ...POSTGRES_JS_OPTIONS, max: 4 }));
@@ -4020,7 +4027,7 @@ async function runEdgeTick(env, postgres, invocationId) {
   }
   const opts = {
     workerId: "edge-worker",
-    concurrency: 3,
+    concurrency: edgeConcurrency(env.concurrency),
     // Lease curto: se a função for encerrada pelo limite de tempo, o reaper devolve o job logo.
     leaseSeconds: 120,
     pollMs: 0,
@@ -4053,5 +4060,6 @@ async function runEdgeTick(env, postgres, invocationId) {
   }
 }
 export {
+  edgeConcurrency,
   runEdgeTick
 };

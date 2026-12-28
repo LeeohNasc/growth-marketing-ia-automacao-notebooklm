@@ -35,7 +35,14 @@ export type EdgeEnv = {
   appUrl?: string;
   /** S3/R2 (preparado): com os quatro valores, o armazenamento passa a ser roteado por workspace (mig 56). */
   s3?: { endpoint: string; region?: string; bucket?: string; accessKeyId: string; secretAccessKey: string };
+  /** Publicações/mídias processadas em paralelo por execução (1–10; padrão 3). Ver docs/ESCALA_10K.md. */
+  concurrency?: number;
 };
+
+/** Paralelismo por execução: inteiro entre 1 e 10; inválido ou ausente → 3. */
+export function edgeConcurrency(v: number | undefined): number {
+  return Number.isInteger(v) && (v as number) >= 1 ? Math.min(v as number, 10) : 3;
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PostgresFactory = (url: string, opts: any) => any;
@@ -68,7 +75,7 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
   }
   const opts: WorkerOptions = {
     workerId: "edge-worker",
-    concurrency: 3,
+    concurrency: edgeConcurrency(env.concurrency),
     // Lease curto: se a função for encerrada pelo limite de tempo, o reaper devolve o job logo.
     leaseSeconds: 120,
     pollMs: 0,
