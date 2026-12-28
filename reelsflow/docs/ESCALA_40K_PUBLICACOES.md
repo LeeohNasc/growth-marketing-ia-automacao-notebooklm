@@ -89,5 +89,5 @@ testadas (0 duplicados em todos os cenários). Reavaliar só se o worker contín
 ## 7. Limites de API
 
 - Zernio: limites **não documentados**; o cliente respeita 429 + Retry-After sem consumir tentativas. Testado com 3% de 429.
-- Meta (direto): 100 publicações por conta a cada 24 h (limite da Graph API para conteúdo publicado) — com 4/dia por cliente, folga ampla.
+- Meta (direto): limite diário de publicações por conta via API existe (consultável em `content_publishing_limit`); valor exato **não reconferido nesta rodada** — a confirmar na documentação da Meta antes do lançamento. Com 4/dia por cliente a folga é provável, não garantida.
 - Regra estrutural: no máximo 1 publicação em andamento por conta (índice único) + espaçamento mínimo por conta.
