@@ -14,6 +14,9 @@ Legenda: ✅ validado com evidência · ⛔ bloqueado (depende do responsável) 
 | Isolamento | ✅ | Como o usuário: 1 workspace visível; 0 mídias, projetos e arquivos de outros; outros workspaces respondem 404; tentativa de autoupgrade de plano recusada (42501). |
 | Armazenamento individual | ✅ | 2 vídeos enviados para `workspace_id/…`, prontos em menos de 1 min. |
 | Edição + exportação | ✅ | Tela Dividida: escolha na Biblioteca, salvamento "Salvo", MP4 H.264 1080×1920 + AAC em 8 s, bloqueio de duplicidade ativo. |
+| Limite por arquivo (50 MB) | ✅ | Site recusa 51 MB ("Arquivo maior que o limite de 50 MB"); servidor também recusa (22023) |
+| Cota de armazenamento do workspace | ✅ | Como o usuário: 4×49 MB aceitos, o 5º recusado (`plan limit: infra_storage_workspace`; limite beta de 200 MB); transação abortada |
+| Envio em workspace alheio | ✅ | `begin_media_upload` em outro workspace recusado (42501) |
 | Controle de consumo | ✅ | Página de cobrança: "3 de 200" vídeos, "1,2 MB de 200 MB" (limite beta). |
 | Assinatura: checkout | ✅ | Cliente `cus_000010588536` e assinatura `sub_jkhdqrmwodzlzkae` no Sandbox; fatura aberta. |
 | Assinatura: webhook | ✅ | SUBSCRIPTION_CREATED, PAYMENT_CREATED e PAYMENT_CHECKOUT_VIEWED recebidos com token, processados e vinculados ao workspace. |
@@ -24,6 +27,14 @@ Legenda: ✅ validado com evidência · ⛔ bloqueado (depende do responsável) 
 | Estorno | ⏳ | Feito no painel do Asaas (o app não estorna); conferir o webhook PAYMENT_REFUNDED. |
 | Conciliação | ⏳ | Rotina diária `/api/billing/reconcile`; conferir após o pagamento. |
 | Cloudflare R2 | ⛔ | Exige conta Cloudflare com meio de pagamento (o plano gratuito tem 10 GB). Código pronto; hoje o armazenamento é o Supabase (limite beta de 200 MB por workspace). |
+
+## 1.1 Defeito encontrado na validação (correção depende de autorização, porque o código está congelado)
+**D1: checkout abandonado não é cancelado no Asaas.**
+- **Fato:** a assinatura `sub_jkhdqrmwodzlzkae` nunca foi paga. Mesmo assim, em 27/12 23:56 o Asaas gerou a fatura de 27/01 (`pay_0_ptqv3o6xix1ad2`, webhook PAYMENT_CREATED).
+- **Causa:** o app só remove a assinatura pendente quando o cliente tenta outro checkout (`replace`). `billing_asaas_reconcile_candidates` apenas sincroniza; ninguém expira o checkout vencido (`expires_at` de 24 h).
+- **Efeito:** quem desiste continua recebendo cobranças mensais e lembretes do Asaas (`notificationDisabled: false`). Só há cobrança se pagar, mas isso gera reclamação, desgaste de reputação e faturas órfãs.
+- **Correção proposta:** na conciliação diária, remover no Asaas (`deleteSubscription`) as assinaturas com checkout `open` vencido e sem nenhum pagamento confirmado, marcar o checkout como `expired` e registrar em auditoria. Inclui teste unitário e um teste no Sandbox com esta mesma assinatura. Não muda planos, preços nem fluxo de pagamento.
+- **Contorno até lá:** cancelar manualmente no painel do Asaas as assinaturas pendentes com mais de 24 h.
 
 ## 2. Antes da produção (além do item 1)
 - [ ] Domínio próprio verificado no Resend (SPF/DKIM) e remetente `nao-responda@<domínio>` no SMTP do Supabase de **produção**.
