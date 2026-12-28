@@ -28,6 +28,8 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
   const success = done ? (p.period.published / done) * 100 : null;
   const tick = o.worker.cron.find((c) => c.job.includes("worker-tick"));
   const total = Object.values(p.all_by_status).reduce((s, v) => s + v, 0);
+  // linhas zeradas não informam nada (ex.: contas removidas sem atividade no período)
+  const platforms = p.by_platform.filter((r) => r.published + r.failed + r.pending > 0);
 
   return (
     <>
@@ -36,7 +38,7 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
       </PageHead>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        <Kpi label={`Publicadas (${PERIOD[days]})`} value={n(p.period.published)} />
+        <Kpi label="Publicadas" value={n(p.period.published)} hint={PERIOD[days]} />
         <Kpi label="Falhas definitivas" value={n(p.period.failed_permanent)} hint={PERIOD[days]} />
         <Kpi label="Taxa de sucesso" value={pct(success)} hint={done ? `${n(done)} concluída(s) no período` : "sem conclusões no período"} />
         <Kpi label="Agendadas agora" value={n(sum(p.all_by_status, ["scheduled", "queued"]))} />
@@ -56,7 +58,7 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
         </Panel>
 
         <Panel title="Por rede social" hint={`Publicadas e falhas: ${PERIOD[days]} · pendentes: agora`}>
-          {p.by_platform.length ? (
+          {platforms.length ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-xs text-muted-foreground">
@@ -68,7 +70,7 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
                   </tr>
                 </thead>
                 <tbody className="tabular-nums">
-                  {p.by_platform.map((r) => (
+                  {platforms.map((r) => (
                     <tr key={r.platform} className="border-b last:border-0">
                       <td className="py-2">{PLATFORM[r.platform] ?? r.platform}</td>
                       <td className="py-2 text-right">{n(r.published)}</td>
@@ -80,7 +82,7 @@ export default async function AdminPublicationsPage({ searchParams }: { searchPa
               </table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Nenhuma publicação registrada.</p>
+            <p className="text-sm text-muted-foreground">Nenhuma atividade no período.</p>
           )}
         </Panel>
 

@@ -42,5 +42,6 @@ export function deployment() {
     commit: sha ? sha.slice(0, 7) : null,
     branch: process.env.VERCEL_GIT_COMMIT_REF ?? null,
     region: process.env.VERCEL_REGION ?? null,
+    site: process.env.NEXT_PUBLIC_SITE_URL ?? "",
   };
 }

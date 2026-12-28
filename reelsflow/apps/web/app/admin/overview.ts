@@ -204,6 +204,6 @@ const BRT = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", da
 export const brt = (iso: string) => BRT.format(new Date(iso));
 export const dayLabel = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", day: "2-digit", month: "2-digit" }).format(new Date(iso));
 
-export const PLATFORM: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook", linkedin: "LinkedIn", x: "X", threads: "Threads", pinterest: "Pinterest", mock: "Teste (simulada)" };
+export const PLATFORM: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook", linkedin: "LinkedIn", x: "X", threads: "Threads", pinterest: "Pinterest", mock: "Teste (simulada)", desconhecida: "Conta removida" };
 export const IN_FLIGHT = ["preparing", "uploading", "processing_remote", "publishing"] as const;
 export const sum = (r: Record<string, number>, keys: readonly string[]) => keys.reduce((s, k) => s + Number(r[k] ?? 0), 0);

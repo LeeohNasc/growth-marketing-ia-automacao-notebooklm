@@ -11,6 +11,22 @@ Visão agregada da operação para o fundador. Cobre:
 - custos variáveis reais (IA e transcrição);
 - segurança.
 
+### Versão 2.0: quatro áreas
+| Área | Rota | Fonte |
+|---|---|---|
+| Visão geral | `/admin` | `platform_admin_overview()` + `platform_admin_details(7)` |
+| Publicações | `/admin/publicacoes?periodo=1\|7\|30` | as duas funções (período no banco) |
+| Clientes e contas | `/admin/clientes` | as duas funções (30 dias) |
+| Infraestrutura e custos | `/admin/infraestrutura` | as duas funções + variáveis de sistema da Vercel (sem chamada externa) |
+
+A porta fica no `layout.tsx`: `platform_admin_gate()` decide **antes** de enviar o menu. Quem não é administrador recebe 404, e o administrador sem segundo fator vê só a tela do código. Cada função revalida papel + aal2 no banco.
+
+Regras de exibição:
+- a situação geral é o **pior** indicador, e fica cinza quando falta dado; a ausência de alertas abertos não basta para "Operacional";
+- a assinatura só conta como **paga confirmada** com preço oficial `livemode = true`; sandbox, manual e sem preço contam como teste;
+- métrica sem integração aparece como **"Não disponível"**, nunca como zero: custos fixos, consumo faturado de Supabase e Vercel, região;
+- o armazenamento registrado no banco e o teto de proteção da operação ficam separados do volume faturado pelo fornecedor.
+
 O painel **não executa ações**. Ele não altera contas, publicações, assinaturas, preços, planos nem limites. A operação dos clientes não depende dele: cadastro, contratação, conexão, processamento e publicação seguem automáticos.
 
 ## Segurança
@@ -70,6 +86,8 @@ Os alertas automáticos vêm de `ops_alerts`. Eles são abertos e resolvidos soz
 | Homologação real (14 workspaces) | 66 ms |
 | Sintética, 10.000 clientes (200 mil arquivos, 300 mil publicações, 20 mil contas) | mediana ~0,8 s; amostras de 0,6 a 1,5 s |
 
+`platform_admin_details` (68), 10.000 clientes: 0,31–0,43 s nos três períodos; homologação real: 40 ms. A primeira versão levava 2–6,5 s: subconsultas por dia e uma chamada de `workspace_limits` por workspace. Ela foi reescrita com uma passada só e a cota calculada em lote, e há um teste que garante o mesmo resultado de `workspace_limits`.
+
 O JIT do Postgres custava ~2,4 s por chamada. A função usa `jit = off` (3,0 s → 0,5 s na versão 65).
 
 O resultado é sintético. Com dezenas de milhares de clientes, avaliar um cache de 1 minuto ou tabelas de resumo.
@@ -82,7 +100,10 @@ O resultado é sintético. Com dezenas de milhares de clientes, avaliar um cache
 - **67** `platform_admin_hardening`: administrador único, MFA (aal2), gatilho contra autoconcessão, auditoria e `platform_admin_gate()`.
   - Rollback: está no cabeçalho do arquivo.
 
-As três foram aplicadas na homologação (`oejdfucnvrsusdbjkfmm`) em 28/12/2026. Não foram aplicadas em produção.
+- **68** `platform_admin_details`: nova função de leitura com os detalhes por área. Na homologação foi aplicada em duas etapas (`platform_admin_details` e `platform_admin_details_left_join`, que corrige a contagem de publicações de contas removidas). O arquivo traz a versão final.
+  - Rollback: `drop function public.platform_admin_details(integer);`
+
+As quatro foram aplicadas na homologação (`oejdfucnvrsusdbjkfmm`) em 28/12/2026. Não foram aplicadas em produção.
 
 ## Limitações conhecidas
 - **Custos fixos de infraestrutura** (Supabase, Vercel, Zernio, domínio) não estão no banco. O painel não os mostra para não exibir números estimados como se fossem reais.

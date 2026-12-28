@@ -62,7 +62,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </div>
           <AdminNav variant="top" />
         </header>
-        <main className="mx-auto grid w-full max-w-6xl gap-5 px-4 pb-16 pt-5 sm:px-6">{children}</main>
+        <main className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-16 pt-5 sm:px-6 [&_.grid>*]:min-w-0">{children}</main>
       </div>
     </div>
   );

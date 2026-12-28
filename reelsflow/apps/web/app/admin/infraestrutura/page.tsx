@@ -1,6 +1,6 @@
 import { formatBytes } from "@reelsflow/domain";
 import { deployment, getDetails, getOverview } from "../data";
-import { type Level, brt, healthChecks, money, rel } from "../overview";
+import { IN_FLIGHT, type Level, brt, healthChecks, money, rel, sum } from "../overview";
 import { LevelChip, PageHead, Panel, Rows, n, pct } from "../ui";
 
 const NA = <span className="text-muted-foreground">Não disponível</span>;
@@ -67,7 +67,7 @@ export default async function AdminInfraPage() {
             rows={[
               ["Aplicação", "respondendo (esta página foi gerada agora)"],
               ["Deployment atual", dep.commit ? `${dep.commit}${dep.branch ? ` · ${dep.branch}` : ""}` : NA],
-              ["Ambiente", dep.env ?? NA],
+              ["Ambiente", dep.env ? `${dep.site.includes("criaflow-demo") ? "Homologação" : dep.env} (alvo Vercel: ${dep.env})` : NA],
               ["Região", dep.region ?? NA],
               ["Erros reportados pelo navegador (24 h)", n(o.security.client_errors_24h)],
               ["Consumo e limites do plano", NA],
@@ -80,8 +80,9 @@ export default async function AdminInfraPage() {
             rows={[
               ["Último sinal", o.worker.last_seen_at ? `${rel(o.worker.last_seen_at)} · ${brt(o.worker.last_seen_at)}` : NA],
               ["Instâncias ativas (5 min)", n(o.worker.instances_5min)],
-              ...d.worker.kinds.map((k): [string, string] => [`Versão em uso (${k.kind})`, `${k.version ?? "—"} · ${n(k.instances)} instância(s) em 7 dias`]),
-              ["Publicações na fila agora", n(Object.values(o.publications.by_status).reduce((a, b) => a + b, 0))],
+              ...d.worker.kinds.map((k): [string, string] => [`Versão em uso (${k.kind})`, `${k.version ?? "versão não informada"} · ${n(k.instances)} instância(s) em 7 dias`]),
+              ["Publicações na fila agora", n(sum(o.publications.by_status, ["scheduled", "queued", "failed_retryable", ...IN_FLIGHT]))],
+              ["Aguardando revisão do cliente (fora da fila)", n(o.publications.by_status.needs_review ?? 0)],
               ["Atrasadas / presas", `${n(o.publications.overdue)} / ${n(o.publications.stuck_in_flight)}`],
             ]}
           />

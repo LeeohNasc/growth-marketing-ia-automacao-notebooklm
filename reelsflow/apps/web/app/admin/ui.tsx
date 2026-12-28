@@ -27,7 +27,7 @@ export function PageHead({ title, subtitle, updated, children }: { title: string
 /** Bloco de conteúdo com borda discreta. */
 export function Panel({ title, hint, action, children, className }: { title: string; hint?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-xl border bg-card p-4 sm:p-5", className)} aria-label={title}>
+    <section className={cn("min-w-0 rounded-xl border bg-card p-4 sm:p-5", className)} aria-label={title}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[0.95rem] font-semibold">{title}</h2>
@@ -43,9 +43,9 @@ export function Panel({ title, hint, action, children, className }: { title: str
 /** Número em destaque. `unavailable` mostra "Não disponível" em vez de zero. */
 export function Kpi({ label, value, hint, icon: Icon, unavailable }: { label: string; value: React.ReactNode; hint?: React.ReactNode; icon?: React.ComponentType<{ className?: string }>; unavailable?: boolean }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl border bg-card p-4">
+    <div className="flex min-w-0 items-start gap-3 rounded-xl border bg-card p-3.5 sm:p-4">
       {Icon && (
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint" aria-hidden>
+        <span className="hidden size-9 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint sm:grid" aria-hidden>
           <Icon className="size-[18px]" />
         </span>
       )}
@@ -96,9 +96,9 @@ export function Rows({ rows, empty = "Sem registros." }: { rows: [React.ReactNod
   return (
     <dl className="divide-y text-sm">
       {rows.map(([k, v], i) => (
-        <div key={i} className="flex items-center justify-between gap-4 py-2">
+        <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2">
           <dt className="min-w-0 text-muted-foreground">{k}</dt>
-          <dd className="shrink-0 text-right tabular-nums">{v}</dd>
+          <dd className="ml-auto min-w-0 text-right tabular-nums">{v}</dd>
         </div>
       ))}
     </dl>

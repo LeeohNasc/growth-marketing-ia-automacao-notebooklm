@@ -26,7 +26,7 @@ export default async function AdminClientsPage() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Workspaces" value={n(o.clients.workspaces)} hint={`${n(o.clients.users)} usuário(s) · ${n(o.clients.members)} membro(s)`} />
-        <Kpi label="Novos cadastros" value={n(o.clients.new_30d)} hint={`${n(o.clients.new_7d)} nos últimos 7 dias · 30 dias no total`} />
+        <Kpi label="Novos cadastros (30 dias)" value={n(o.clients.new_30d)} hint={`${n(o.clients.new_7d)} nos últimos 7 dias`} />
         <Kpi label="Ativos em 7 dias" value={n(o.clients.active_7d)} hint="enviaram mídia ou criaram publicação" />
         <Kpi label="Assinaturas pagas confirmadas" value={n(c.subs_paying)} hint={`${n(c.subs_test)} de teste ou sem cobrança real`} />
       </div>
@@ -63,7 +63,7 @@ export default async function AdminClientsPage() {
           <div className="mb-3 grid grid-cols-3 gap-2 text-center">
             <div className="rounded-lg border p-2"><div className="text-lg font-semibold tabular-nums">{n(active)}</div><div className="text-xs text-muted-foreground">ativas</div></div>
             <div className="rounded-lg border p-2"><div className="text-lg font-semibold tabular-nums">{n(reauth)}</div><div className="text-xs text-muted-foreground">reconectar</div></div>
-            <div className="rounded-lg border p-2"><div className="text-lg font-semibold tabular-nums">{n(paused)}</div><div className="text-xs text-muted-foreground">pausadas</div></div>
+            <div className="rounded-lg border p-2"><div className="text-lg font-semibold tabular-nums">{n(paused)}</div><div className="text-xs text-muted-foreground">pausadas (podem estar também em reconectar)</div></div>
           </div>
           {totalAccounts ? <Bars items={[...byPlatform].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: PLATFORM[k] ?? k, value: v }))} /> : <p className="text-sm text-muted-foreground">Nenhuma conta conectada.</p>}
         </Panel>
