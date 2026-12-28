@@ -338,13 +338,16 @@ export async function reconcileUncertain(deps: Omit<PublishDeps, "leaseSeconds">
   const { db, log, workerId } = deps;
   // Reivindica com lease (status continua 'uncertain'): dois workers nunca reconciliam o mesmo item.
   const { rows } = await db.query<{ id: string; workspace_id: string; external_checkpoint: Record<string, unknown> | null; reconcile_attempts: number }>(
-    `update public.publication_jobs j set lease_owner = $3, lease_expires_at = now() + interval '2 minutes'
-      where j.id in (
+    // CTE: LIMIT + SKIP LOCKED avaliados uma única vez (ver claimPublications).
+    `with picked as (
         select id from public.publication_jobs
          where status = 'uncertain' and updated_at < now() - make_interval(secs => $2)
            and (reconcile_attempts = 0 or next_attempt_at <= now())
            and (lease_expires_at is null or lease_expires_at < now())
          order by updated_at limit $1 for update skip locked)
+     update public.publication_jobs j set lease_owner = $3, lease_expires_at = now() + interval '2 minutes'
+       from picked
+      where j.id = picked.id
      returning j.id, j.workspace_id, j.external_checkpoint, j.reconcile_attempts`,
     [limit, minAgeSeconds, workerId],
   );

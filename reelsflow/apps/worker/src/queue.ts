@@ -17,15 +17,18 @@ export type MediaJob = {
  */
 export async function claimJobs(db: Db, workerId: string, limit: number, leaseSeconds: number): Promise<MediaJob[]> {
   const { rows } = await db.query<MediaJob>(
-    `update public.media_jobs j
-        set status = 'running', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
-            attempts = j.attempts + 1
-      where j.id in (
+    // CTE: LIMIT + SKIP LOCKED avaliados uma única vez (ver claimPublications).
+    `with picked as (
         select id from public.media_jobs
          where status = 'queued' and run_after <= now()
          order by run_after, id
          for update skip locked
          limit $2)
+     update public.media_jobs j
+        set status = 'running', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
+            attempts = j.attempts + 1
+       from picked
+      where j.id = picked.id
      returning j.id::text, j.workspace_id, j.media_asset_id, j.kind, j.payload, j.attempts, j.max_attempts`,
     [workerId, limit, leaseSeconds],
   );

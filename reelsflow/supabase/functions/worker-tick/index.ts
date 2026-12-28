@@ -82,6 +82,12 @@ Deno.serve(async (req) => {
   if (!safeEqual(req.headers.get("x-worker-secret") ?? "", secret)) {
     return new Response("forbidden", { status: 403 });
   }
+  // Ajustes de vazão: corpo da chamada autenticada (pg_cron) tem prioridade; depois variáveis de ambiente.
+  const tune = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const num = (k: string, envName: string) => {
+    const v = typeof tune[k] === "number" ? (tune[k] as number) : Number(Deno.env.get(envName) ?? "");
+    return Number.isFinite(v) && v !== 0 ? v : (tune[k] === 0 ? 0 : undefined);
+  };
   const serviceKey = await serviceKeyFor(dbUrl, Deno.env.get("SUPABASE_URL") ?? "");
   const env = {
     databaseUrl: dbUrl,
@@ -101,7 +107,9 @@ Deno.serve(async (req) => {
     // S3/R2 (preparado, mig 56): só com STORAGE_DRIVER=s3 e os quatro segredos S3_*. Sem eles, só Supabase Storage.
     s3: s3Env(),
     // Paralelismo por execução (1–10, padrão 3). Não é segredo; ver docs/ESCALA_10K.md.
-    concurrency: Number(Deno.env.get("WORKER_CONCURRENCY") ?? "") || undefined,
+    concurrency: num("concurrency", "WORKER_CONCURRENCY"),
+    pollBudgetMs: num("poll_budget_ms", "WORKER_POLL_BUDGET_MS"),
+    tickBudgetMs: num("tick_budget_ms", "WORKER_TICK_BUDGET_MS"),
   };
   if (!env.databaseUrl || !env.supabaseUrl || !env.serviceRoleKey) {
     return new Response("missing runtime env", { status: 500 });

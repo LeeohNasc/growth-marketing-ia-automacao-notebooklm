@@ -53,10 +53,9 @@ export type ClaimedPublication = {
  */
 export async function claimPublications(db: Db, workerId: string, limit: number, leaseSeconds: number): Promise<ClaimedPublication[]> {
   const r = await db.query<ClaimedPublication>(
-    `update public.publication_jobs j
-        set status = 'preparing', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
-            attempt_count = j.attempt_count + 1
-      where j.id in (
+    // CTE: a seleção com LIMIT + SKIP LOCKED roda UMA vez. Em "where j.id in (subconsulta)" o planejador
+    // pode reexecutá-la por linha (nested loop semi join) e ignorar o LIMIT — medido: limite 10 reivindicou 2.000.
+    `with picked as (
         select id from public.publication_jobs
          where id in (
            select id from (
@@ -81,6 +80,11 @@ export async function claimPublications(db: Db, workerId: string, limit: number,
          order by scheduled_at
          for update skip locked
          limit $2)
+     update public.publication_jobs j
+        set status = 'preparing', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
+            attempt_count = j.attempt_count + 1
+       from picked
+      where j.id = picked.id
         and j.status in ('queued', 'failed_retryable')
      returning j.id, j.workspace_id, j.campaign_id, j.social_account_id, j.media_asset_id, j.attempt_count, j.max_attempts, j.external_checkpoint`,
     [workerId, limit, leaseSeconds],

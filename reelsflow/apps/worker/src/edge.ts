@@ -17,7 +17,7 @@ import { SupabaseStorage } from "./storage";
 import { S3Storage } from "./s3";
 import { RoutedStorage } from "./routed-storage";
 import { ResendSender } from "./notify/email";
-import { tick, type WorkerOptions } from "./worker";
+import { tick, type WorkerDeps, type WorkerOptions } from "./worker";
 
 export type EdgeEnv = {
   databaseUrl: string;
@@ -37,7 +37,19 @@ export type EdgeEnv = {
   s3?: { endpoint: string; region?: string; bucket?: string; accessKeyId: string; secretAccessKey: string };
   /** Publicações/mídias processadas em paralelo por execução (1–10; padrão 3). Ver docs/ESCALA_10K.md. */
   concurrency?: number;
+  /** Espera máxima pela confirmação da Zernio/Meta dentro de uma tentativa (0–40000 ms; padrão 40000).
+   *  Ao esgotar, o item volta à fila SEM gastar tentativa e é consultado de novo (nunca recriado). */
+  pollBudgetMs?: number;
+  /** Repete lotes na mesma execução enquanto houver trabalho, até este tempo (0–90000 ms; padrão 0 = um lote). */
+  tickBudgetMs?: number;
 };
+
+const clampInt = (v: number | undefined, min: number, max: number, dflt: number) =>
+  Number.isInteger(v) && (v as number) >= min ? Math.min(v as number, max) : dflt;
+/** Espera pela confirmação do provedor: 0–40000 ms; inválido ou ausente → 40000 (comportamento anterior). */
+export const edgePollBudget = (v: number | undefined) => clampInt(v, 0, 40_000, 40_000);
+/** Orçamento de lotes por execução: 0–90000 ms; inválido ou ausente → 0 (um lote, comportamento anterior). */
+export const edgeTickBudget = (v: number | undefined) => clampInt(v, 0, 90_000, 0);
 
 /** Paralelismo por execução: inteiro entre 1 e 10; inválido ou ausente → 3. */
 export function edgeConcurrency(v: number | undefined): number {
@@ -58,13 +70,13 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
   // Edge Function tem limite de tempo por execução: espera curta pelo processamento do vídeo;
   // se a Meta ainda estiver processando, o próximo tick (1 min) retoma o mesmo container.
   const connectors = new ConnectorRegistry()
-    .register(new InstagramConnector(graph, { pollIntervalMs: 10_000, pollBudgetMs: 40_000 }))
+    .register(new InstagramConnector(graph, { pollIntervalMs: Math.min(10_000, Math.max(1_000, edgePollBudget(env.pollBudgetMs))), pollBudgetMs: edgePollBudget(env.pollBudgetMs) }))
     .register(new FacebookConnector(graph));
   if (env.simulatedAccounts === true) connectors.register(new MockConnector(new PgMockStore(db)));
   const zernio = env.zernioApiKey ? new ZernioClient({ apiKey: env.zernioApiKey }) : null;
   // Espera curta (limite de tempo da Edge Function); se a Zernio ainda estiver publicando,
   // o próximo tick (1 min) consulta o MESMO post, sem gastar tentativa.
-  if (zernio) connectors.register(new ZernioConnector(zernio, { pollBudgetMs: 40_000, pollIntervalMs: 10_000 }));
+  if (zernio) connectors.register(new ZernioConnector(zernio, { pollBudgetMs: edgePollBudget(env.pollBudgetMs), pollIntervalMs: Math.min(10_000, Math.max(1_000, edgePollBudget(env.pollBudgetMs))) }));
   let cipher: TokenCipher | null = null;
   if (env.tokenEncryptionKey) {
     try {
@@ -83,8 +95,7 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
   };
   const started = Date.now();
   try {
-    const processed = await tick(
-      {
+    const deps: WorkerDeps = {
         db,
         storage,
         log,
@@ -97,12 +108,20 @@ export async function runEdgeTick(env: EdgeEnv, postgres: PostgresFactory, invoc
         tmpDir: "/tmp",
         probeMode: "remote",
         email: { sender: env.resendApiKey && env.emailFrom ? new ResendSender({ apiKey: env.resendApiKey, from: env.emailFrom }) : null, appUrl: env.appUrl ?? null },
-      },
-      opts,
-      { lastMaintenance: 0 },
-    );
+      };
+    const state = { lastMaintenance: 0 };
+    let last = await tick(deps, opts, state);
+    let processed = last;
+    let passes = 1;
+    // Lotes adicionais só enquanto houver trabalho e dentro do orçamento; manutenção só no 1º lote.
+    const budget = edgeTickBudget(env.tickBudgetMs);
+    while (budget > 0 && last > 0 && Date.now() - started < budget) {
+      last = await tick(deps, { ...opts, maintenanceEveryMs: Number.MAX_SAFE_INTEGER }, state);
+      processed += last;
+      passes++;
+    }
     // Só a PRESENÇA da chave (booleano): o valor nunca vai para logs.
-    log.info("tick done", { processed, ms: Date.now() - started, zernio_configured: zernio !== null, email_configured: Boolean(env.resendApiKey && env.emailFrom) });
+    log.info("tick done", { processed, passes, concurrency: opts.concurrency, ms: Date.now() - started, zernio_configured: zernio !== null, email_configured: Boolean(env.resendApiKey && env.emailFrom) });
     return { processed, ms: Date.now() - started };
   } finally {
     await db.end();

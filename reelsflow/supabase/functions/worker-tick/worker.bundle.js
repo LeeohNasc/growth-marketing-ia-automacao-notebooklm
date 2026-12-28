@@ -2816,13 +2816,16 @@ async function handleFailure(claimed, ctx, err, a, deps) {
 async function reconcileUncertain(deps, limit = 20, minAgeSeconds = 30) {
   const { db, log, workerId } = deps;
   const { rows } = await db.query(
-    `update public.publication_jobs j set lease_owner = $3, lease_expires_at = now() + interval '2 minutes'
-      where j.id in (
+    // CTE: LIMIT + SKIP LOCKED avaliados uma única vez (ver claimPublications).
+    `with picked as (
         select id from public.publication_jobs
          where status = 'uncertain' and updated_at < now() - make_interval(secs => $2)
            and (reconcile_attempts = 0 or next_attempt_at <= now())
            and (lease_expires_at is null or lease_expires_at < now())
          order by updated_at limit $1 for update skip locked)
+     update public.publication_jobs j set lease_owner = $3, lease_expires_at = now() + interval '2 minutes'
+       from picked
+      where j.id = picked.id
      returning j.id, j.workspace_id, j.external_checkpoint, j.reconcile_attempts`,
     [limit, minAgeSeconds, workerId]
   );
@@ -3239,10 +3242,9 @@ async function promoteDue(db, prepLeadSeconds = 0) {
 }
 async function claimPublications(db, workerId, limit, leaseSeconds) {
   const r = await db.query(
-    `update public.publication_jobs j
-        set status = 'preparing', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
-            attempt_count = j.attempt_count + 1
-      where j.id in (
+    // CTE: a seleção com LIMIT + SKIP LOCKED roda UMA vez. Em "where j.id in (subconsulta)" o planejador
+    // pode reexecutá-la por linha (nested loop semi join) e ignorar o LIMIT — medido: limite 10 reivindicou 2.000.
+    `with picked as (
         select id from public.publication_jobs
          where id in (
            select id from (
@@ -3267,6 +3269,11 @@ async function claimPublications(db, workerId, limit, leaseSeconds) {
          order by scheduled_at
          for update skip locked
          limit $2)
+     update public.publication_jobs j
+        set status = 'preparing', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
+            attempt_count = j.attempt_count + 1
+       from picked
+      where j.id = picked.id
         and j.status in ('queued', 'failed_retryable')
      returning j.id, j.workspace_id, j.campaign_id, j.social_account_id, j.media_asset_id, j.attempt_count, j.max_attempts, j.external_checkpoint`,
     [workerId, limit, leaseSeconds]
@@ -3862,15 +3869,18 @@ async function processStorageGc(db, storage, log) {
 // src/queue.ts
 async function claimJobs(db, workerId, limit, leaseSeconds) {
   const { rows } = await db.query(
-    `update public.media_jobs j
-        set status = 'running', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
-            attempts = j.attempts + 1
-      where j.id in (
+    // CTE: LIMIT + SKIP LOCKED avaliados uma única vez (ver claimPublications).
+    `with picked as (
         select id from public.media_jobs
          where status = 'queued' and run_after <= now()
          order by run_after, id
          for update skip locked
          limit $2)
+     update public.media_jobs j
+        set status = 'running', lease_owner = $1, lease_expires_at = now() + make_interval(secs => $3),
+            attempts = j.attempts + 1
+       from picked
+      where j.id = picked.id
      returning j.id::text, j.workspace_id, j.media_asset_id, j.kind, j.payload, j.attempts, j.max_attempts`,
     [workerId, limit, leaseSeconds]
   );
@@ -4004,6 +4014,9 @@ async function tick(deps, opts, state) {
 }
 
 // src/edge.ts
+var clampInt = (v, min, max, dflt) => Number.isInteger(v) && v >= min ? Math.min(v, max) : dflt;
+var edgePollBudget = (v) => clampInt(v, 0, 4e4, 4e4);
+var edgeTickBudget = (v) => clampInt(v, 0, 9e4, 0);
 function edgeConcurrency(v) {
   return Number.isInteger(v) && v >= 1 ? Math.min(v, 10) : 3;
 }
@@ -4013,10 +4026,10 @@ async function runEdgeTick(env, postgres, invocationId) {
   const supabaseStorage = new SupabaseStorage(env.supabaseUrl, env.serviceRoleKey);
   const storage = env.s3?.endpoint && env.s3.accessKeyId && env.s3.secretAccessKey ? new RoutedStorage(supabaseStorage, new S3Storage({ endpoint: env.s3.endpoint, region: env.s3.region ?? "auto", bucket: env.s3.bucket ?? "media", accessKeyId: env.s3.accessKeyId, secretAccessKey: env.s3.secretAccessKey }), db) : supabaseStorage;
   const graph = new GraphClient({ version: env.graphVersion });
-  const connectors = new ConnectorRegistry().register(new InstagramConnector(graph, { pollIntervalMs: 1e4, pollBudgetMs: 4e4 })).register(new FacebookConnector(graph));
+  const connectors = new ConnectorRegistry().register(new InstagramConnector(graph, { pollIntervalMs: Math.min(1e4, Math.max(1e3, edgePollBudget(env.pollBudgetMs))), pollBudgetMs: edgePollBudget(env.pollBudgetMs) })).register(new FacebookConnector(graph));
   if (env.simulatedAccounts === true) connectors.register(new MockConnector(new PgMockStore(db)));
   const zernio = env.zernioApiKey ? new ZernioClient({ apiKey: env.zernioApiKey }) : null;
-  if (zernio) connectors.register(new ZernioConnector(zernio, { pollBudgetMs: 4e4, pollIntervalMs: 1e4 }));
+  if (zernio) connectors.register(new ZernioConnector(zernio, { pollBudgetMs: edgePollBudget(env.pollBudgetMs), pollIntervalMs: Math.min(1e4, Math.max(1e3, edgePollBudget(env.pollBudgetMs))) }));
   let cipher = null;
   if (env.tokenEncryptionKey) {
     try {
@@ -4035,25 +4048,31 @@ async function runEdgeTick(env, postgres, invocationId) {
   };
   const started = Date.now();
   try {
-    const processed = await tick(
-      {
-        db,
-        storage,
-        log,
-        connectors,
-        credentials: new PgCredentialProvider(db, cipher),
-        instagramTokens: { cipher, graph },
-        zernio,
-        mediaUrl: mediaUrlWithEgress(db, storage, log),
-        ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
-        tmpDir: "/tmp",
-        probeMode: "remote",
-        email: { sender: env.resendApiKey && env.emailFrom ? new ResendSender({ apiKey: env.resendApiKey, from: env.emailFrom }) : null, appUrl: env.appUrl ?? null }
-      },
-      opts,
-      { lastMaintenance: 0 }
-    );
-    log.info("tick done", { processed, ms: Date.now() - started, zernio_configured: zernio !== null, email_configured: Boolean(env.resendApiKey && env.emailFrom) });
+    const deps = {
+      db,
+      storage,
+      log,
+      connectors,
+      credentials: new PgCredentialProvider(db, cipher),
+      instagramTokens: { cipher, graph },
+      zernio,
+      mediaUrl: mediaUrlWithEgress(db, storage, log),
+      ffmpeg: { ffprobe: "ffprobe", ffmpeg: "ffmpeg" },
+      tmpDir: "/tmp",
+      probeMode: "remote",
+      email: { sender: env.resendApiKey && env.emailFrom ? new ResendSender({ apiKey: env.resendApiKey, from: env.emailFrom }) : null, appUrl: env.appUrl ?? null }
+    };
+    const state = { lastMaintenance: 0 };
+    let last = await tick(deps, opts, state);
+    let processed = last;
+    let passes = 1;
+    const budget = edgeTickBudget(env.tickBudgetMs);
+    while (budget > 0 && last > 0 && Date.now() - started < budget) {
+      last = await tick(deps, { ...opts, maintenanceEveryMs: Number.MAX_SAFE_INTEGER }, state);
+      processed += last;
+      passes++;
+    }
+    log.info("tick done", { processed, passes, concurrency: opts.concurrency, ms: Date.now() - started, zernio_configured: zernio !== null, email_configured: Boolean(env.resendApiKey && env.emailFrom) });
     return { processed, ms: Date.now() - started };
   } finally {
     await db.end();
@@ -4061,5 +4080,7 @@ async function runEdgeTick(env, postgres, invocationId) {
 }
 export {
   edgeConcurrency,
+  edgePollBudget,
+  edgeTickBudget,
   runEdgeTick
 };
