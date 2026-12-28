@@ -44,11 +44,19 @@ export function AdminMfa() {
     setBusy(true);
     setError(null);
     const supabase = createClient();
-    const { error: ve } = await supabase.auth.mfa.challengeAndVerify({ factorId: step.factorId, code: code.trim() });
+    const verify = () => supabase.auth.mfa.challengeAndVerify({ factorId: step.factorId, code: code.trim() });
+    let { error: ve } = await verify();
+    // O Supabase Auth exige o mesmo IP no desafio e na verificação; redes móveis/proxies podem trocar de IP
+    // entre as duas chamadas. Uma nova tentativa imediata (novo desafio) costuma resolver.
+    if (ve?.code === "mfa_ip_address_mismatch") ({ error: ve } = await verify());
     setBusy(false);
     if (ve) {
       setCode("");
-      return setError("Código inválido ou expirado. Use o código atual do aplicativo autenticador.");
+      return setError(
+        ve.code === "mfa_ip_address_mismatch"
+          ? "Sua conexão mudou de endereço durante a confirmação. Tente de novo em uma rede estável."
+          : "Código inválido ou expirado. Use o código atual do aplicativo autenticador.",
+      );
     }
     router.refresh();
   }
