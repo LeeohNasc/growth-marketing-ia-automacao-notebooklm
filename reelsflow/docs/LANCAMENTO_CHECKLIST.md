@@ -28,13 +28,16 @@ Legenda: ✅ validado com evidência · ⛔ bloqueado (depende do responsável) 
 | Conciliação | ⏳ | Rotina diária `/api/billing/reconcile`; conferir após o pagamento. |
 | Cloudflare R2 | ⛔ | Exige conta Cloudflare com meio de pagamento (o plano gratuito tem 10 GB). Código pronto; hoje o armazenamento é o Supabase (limite beta de 200 MB por workspace). |
 
-## 1.1 Defeito encontrado na validação (correção depende de autorização, porque o código está congelado)
-**D1: checkout abandonado não é cancelado no Asaas.**
-- **Fato:** a assinatura `sub_jkhdqrmwodzlzkae` nunca foi paga. Mesmo assim, em 27/12 23:56 o Asaas gerou a fatura de 27/01 (`pay_0_ptqv3o6xix1ad2`, webhook PAYMENT_CREATED).
-- **Causa:** o app só remove a assinatura pendente quando o cliente tenta outro checkout (`replace`). `billing_asaas_reconcile_candidates` apenas sincroniza; ninguém expira o checkout vencido (`expires_at` de 24 h).
-- **Efeito:** quem desiste continua recebendo cobranças mensais e lembretes do Asaas (`notificationDisabled: false`). Só há cobrança se pagar, mas isso gera reclamação, desgaste de reputação e faturas órfãs.
-- **Correção proposta:** na conciliação diária, remover no Asaas (`deleteSubscription`) as assinaturas com checkout `open` vencido e sem nenhum pagamento confirmado, marcar o checkout como `expired` e registrar em auditoria. Inclui teste unitário e um teste no Sandbox com esta mesma assinatura. Não muda planos, preços nem fluxo de pagamento.
-- **Contorno até lá:** cancelar manualmente no painel do Asaas as assinaturas pendentes com mais de 24 h.
+## 1.1 Defeito D1: checkout abandonado (CORRIGIDO na homologação, rodada 21)
+- **Problema:** quem desistia do pagamento continuava com a assinatura ativa no Asaas e recebia uma cobrança por mês.
+- **Correção:**
+  - A conciliação diária (09:23 UTC) relê assinatura e cobranças no Asaas.
+  - Remove só as assinaturas sem nenhum pagamento confirmado, em análise ou estornado, e cujo prazo da 1ª cobrança passou: PIX/cartão no vencimento + 1 dia; boleto + 3 dias úteis de compensação + 1 dia.
+  - Há uma reserva no banco contra duas execuções simultâneas. Se o pagamento for confirmado durante a remoção, o caso é registrado como conflito e o período pago é mantido.
+  - Cada ação vai para a auditoria (`billing.checkout_abandoned`, `…_conflict_paid`, `…_error`). O cliente pode contratar de novo sem duplicidade.
+- **Chave:** `ASAAS_ABANDON_CANCEL`. Ausente = simulação (só conta); `1` = remove; `0` = desliga. **Homologação: simulação**, para preservar a fatura de teste aberta.
+- **Validação no Sandbox real (pendente):** fatura controlada `sub_g7o6i35r5d94ihzn` (workspace de regressão), deixada sem pagamento de propósito. Depois que a fatura de teste for paga, ativa-se `ASAAS_ABANDON_CANCEL=1` e a conciliação seguinte deve removê-la.
+- **Reversão:** app anterior `dpl_5wd8vdg9fTJ64LF66D5EYtsyYPvC` + `supabase/rollback/20270109_rollback_migration_63.sql`.
 
 ## 2. Antes da produção (além do item 1)
 - [ ] Domínio próprio verificado no Resend (SPF/DKIM) e remetente `nao-responda@<domínio>` no SMTP do Supabase de **produção**.

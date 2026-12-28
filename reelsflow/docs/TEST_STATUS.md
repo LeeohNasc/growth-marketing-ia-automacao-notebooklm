@@ -460,3 +460,19 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
 - **Deploy da homologação:** `dpl_5wd8vdg9fTJ64LF66D5EYtsyYPvC` (commit `1c43841`), promovido. **Rollback do app:** `dpl_DW1itqR6q5trDEU7rWy21rox22Q2`.
 - **Checagens:** páginas públicas 200 (inclui `/forgot-password`), webhook com token falso 401, editor sem login 307, teste Asaas aberto intacto (plano, 2 gatilhos, 0 eventos).
 - **Consolidação da versão:** `docs/RELEASE_V1_BRASIL.md`.
+
+## Rodada 21 — D1: checkouts abandonados no Asaas (homologação, 28/12/2026)
+- **Migration 63** (`billing_asaas_abandon`): 2 colunas anuláveis + 3 funções só para o servidor. Aplicada na homologação; md5 idêntico ao local; navegador (anon/authenticated) sem permissão de execução. Rollback local testado: aplicar → reverter (0 funções/0 colunas) → reaplicar.
+- **Testes novos (9), banco real + Asaas falso:**
+  - prazo por forma de pagamento (inclui boleto com fim de semana);
+  - matriz de decisão (pago/em análise/estornado preservam);
+  - abandono com auditoria e nova contratação sem duplicar (mesmo cliente, 1 checkout aberto);
+  - evento tardio da assinatura antiga não derruba a nova;
+  - boleto em compensação e simulação não removem nada;
+  - pagamento tardio preservado; renovação em atraso intocada;
+  - pagamento confirmado durante a remoção = conflito auditado, período pago mantido;
+  - duas conciliações simultâneas removem 1 vez; já removida no Asaas = `already_ended`;
+  - erro do Asaas libera a reserva; permissões.
+- **Regressão:** banco 412/412; rotas 64 (7 skip); worker 173 (10 skip); domínio 422/422; conectores 79/79; scripts 7/7; tsc, eslint e build limpos.
+- **Publicação:** `dpl_A5nC3NuYPTG9Vjd2GCG2UwFvisAJ` (modo simulação). Páginas públicas 200; conciliação sem token 401; webhook com token falso 401; cobrança da conta de teste continua "Pagamento pendente".
+- **Pendente:** remoção real no Sandbox da fatura controlada `sub_g7o6i35r5d94ihzn`, após o pagamento da fatura de teste.

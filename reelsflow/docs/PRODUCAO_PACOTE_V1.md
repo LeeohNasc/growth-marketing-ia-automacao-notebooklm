@@ -43,3 +43,10 @@ Base validada: homologação `oejdfucnvrsusdbjkfmm` (58 migrations), app `dpl_5w
 2. **Verificações:** páginas públicas 200; webhook sem token e com token falso 401; editor sem login 307.
 3. **Conta real do responsável, com valor mínimo:** cadastro, e-mail, workspace, envio, exportação, assinatura, cancelamento e estorno.
 4. **Rollback do app:** promover o deploy anterior. **Do banco:** só com backup e a reversão de cada migration. Ordem: primeiro o app, depois o banco.
+
+## Adendo rodada 21: D1 (checkouts abandonados)
+- Incluir a migration `20270109000063_billing_asaas_abandon.sql` depois da 62 (rollback: `supabase/rollback/20270109_rollback_migration_63.sql`).
+- Variável `ASAAS_ABANDON_CANCEL`:
+  - publicar primeiro **sem** ela (simulação) e conferir no log `[billing] reconcile` o campo `abandon.wouldAbandon`;
+  - só depois definir `1`.
+  - Isso exige autorização, porque remove assinaturas no Asaas e a remoção não tem volta.
