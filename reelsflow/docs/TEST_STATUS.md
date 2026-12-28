@@ -515,3 +515,23 @@ Credencial: a chave Sandbox salva no ambiente e injetada pelo proxy (nunca lida,
 - Armazenamento global: 526 MB de 900 MB.
 - Worker ativo (batimento a cada minuto).
 - Limpezas da lixeira agendadas para 30 dias, nenhuma atrasada.
+
+## Rodada 25 — Zernio com chave real (28/12/2026, homologação)
+
+Segredos ZERNIO_API_KEY, ZERNIO_SELF_CONNECT e APP_URL cadastrados pelo responsável (valores não vistos).
+
+| Verificação | Resultado |
+|---|---|
+| Fila antes de ativar a chave | 3 contas Zernio, todas fictícias e **pausadas**; nenhuma publicação reivindicável |
+| worker-tick v11 | `zernio_configured:true` desde 17:14 UTC; concorrência 8; sem erros |
+| Sincronização de saúde (Zernio real, só leitura) | contas fictícias → `needs_reauth` (IDs inexistentes na Zernio): correto |
+| zernio-connect `status` | `{"ready":true}` |
+| Sem login / sem JWT / GET | `unauthorized` / 401 / `method_not_allowed` |
+| `start` (dono do workspace de teste) | perfil isolado criado na Zernio + link HTTPS para instagram.com (não aberto); escrita aceita, sem 402 |
+| 2º `start` simultâneo | `connection_in_progress` |
+| `finalize` com conta de outro cliente (@pipocoumemes) | `account_unverified` |
+| `start` em workspace alheio | `forbidden` |
+| Cancelamento | perfil vazio apagado na Zernio (3 → 2); reserva removida; nenhuma conta criada |
+
+Não validado (depende de pessoa/aprovação): autorização OAuth no Instagram, reconexão/desconexão de conta real,
+agendamento + publicação real. Limite atual da conta Zernio: 60 req/min (faixa até 2 contas).
