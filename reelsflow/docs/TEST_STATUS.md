@@ -476,3 +476,22 @@ Execução `r20261227024335376`, workspace de regressão `e9fa33fd…`, registro
 - **Regressão:** banco 412/412; rotas 64 (7 skip); worker 173 (10 skip); domínio 422/422; conectores 79/79; scripts 7/7; tsc, eslint e build limpos.
 - **Publicação:** `dpl_A5nC3NuYPTG9Vjd2GCG2UwFvisAJ` (modo simulação). Páginas públicas 200; conciliação sem token 401; webhook com token falso 401; cobrança da conta de teste continua "Pagamento pendente".
 - **Pendente:** remoção real no Sandbox da fatura controlada `sub_g7o6i35r5d94ihzn`, após o pagamento da fatura de teste.
+
+## Rodada 22: Asaas Sandbox de ponta a ponta (28/12/2026, homologação)
+Credencial: a chave Sandbox salva no ambiente e injetada pelo proxy (nunca lida, exibida ou gravada). Endereço exclusivo `api-sandbox.asaas.com`.
+
+| Etapa | Ação | Resultado |
+|---|---|---|
+| Identificação | `pay_0_w946o4ngzgt51a` → `sub_jkhdqrmwodzlzkae` → referência externa `eb14b02a…:131bc9cf…` (workspace autorizado) | ✅ Fatura controlada D1 (`pay_0_xgm2bix301do9w`) não tocada |
+| Pagamento | `POST /v3/sandbox/payment/{id}/confirm` | ✅ `CONFIRMED` |
+| Webhook | `PAYMENT_CONFIRMED` recebido em 6 s, `applied` | ✅ |
+| Ativação | Starter → `teste_homolog`, ativo até 27/01 23:59 (Brasília); checkout `completed`; auditoria `billing.plan_changed` | ✅ Tela: "Plano Pro (TESTE homologação) · Ativa" |
+| Conciliação | Asaas × banco, 3 cobranças: id, status, valor e vencimento iguais | ✅ |
+| Cancelamento (app, 2 cliques) | Assinatura removida no Asaas; cobrança de janeiro excluída; `SUBSCRIPTION_DELETED` e `PAYMENT_DELETED` aplicados; acesso mantido até o fim do período (`cancel_at_period_end`) | ✅ |
+| Estorno | `POST /v3/payments/{id}/refund` | ✅ `REFUNDED`; webhook em 2 s; volta imediata ao Starter; auditoria |
+| D1, verificação prévia | Candidatas no banco (sem idade mínima) = só `sub_g7o6i35r5d94ihzn`. Regra aplicada ao estado real: controlada = `abandon` em 29/12 09:23 UTC; paga/estornada = `keep` (payment_activity) | ✅ Só a abandonada elegível será afetada |
+| D1, cancelamento real | `ASAAS_ABANDON_CANCEL=1` só no projeto de homologação (`dpl_7368LQoZ44gyyYYpGCUYQpXHyo7p`) | ⏳ Conciliação de 29/12 09:23 UTC; conferência agendada para 09:45 |
+
+**Defeitos menores (código congelado, só registrados):**
+- **D2 (visual):** a tela de cobrança mostra "renovação/vale até 28 de janeiro", mas o período termina em 27/01 23:59 em Brasília (a data parece exibida em UTC).
+- **D3 (conciliação):** depois do cancelamento, `billing_payments` mantém a cobrança de janeiro como `PENDING`, embora o Asaas a tenha excluído. Causa provável: a listagem de cobranças de uma assinatura removida não devolve as excluídas. Sem efeito no plano nem no D1; pode exibir no histórico uma cobrança que não existe mais.
