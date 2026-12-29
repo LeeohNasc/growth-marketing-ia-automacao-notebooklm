@@ -40,6 +40,7 @@ import {
   clipStarts,
   musicGainAt,
   audibleSfx,
+  trackMuted,
   musicWindow,
   rgbaToI420Limited,
   textsAt,
@@ -156,7 +157,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     .map((o) => ({ o, from: Math.round(o.startAtS * RATE), to: Math.round(Math.min(overlayEnd(o), total) * RATE), track: aTracks[o.mediaId] }))
     .filter((x) => x.track && x.to > x.from && !x.o.muted && x.o.volume > 0);
   // efeitos sonoros (V2): PCM dos arquivos do repositório, somado na posição exata da linha do tempo
-  const sfxList = audibleSfx(cfg.sfx, total);
+  const sfxList = audibleSfx(cfg.sfx, total, trackMuted(cfg.audio, "sfx"));
   const sfxPcm = new Map(await Promise.all([...new Set(sfxList.map((x) => x.sfxId))].map(async (id) => [id, await loadSfxPcm(id)] as const)));
   const sfxMix = sfxList.map((x) => ({ from: Math.round(x.atS * RATE), pcm: sfxPcm.get(x.sfxId)!, g: x.volume }));
   const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0) || ovAudio.length > 0 || sfxMix.length > 0;
@@ -232,6 +233,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         }
       }
       // 2ª trilha (PiP / tela dividida): soma o áudio do trecho ativo × volume × rampa
+      const videoMuted = trackMuted(cfg.audio, "video");
       for (const x of ovAudio) {
         const from = Math.max(audioDone, x.from);
         const to = Math.min(audioDone + n, x.to);
@@ -240,7 +242,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         if (!rd) ovReaders.set(x.o.id, (rd = new PcmReader(x.track!, x.o.inS, x.o.outS, false)));
         const [a, b] = await rd.read(to - from);
         for (let j = 0; j < to - from; j++) {
-          const g = overlayGainAt(x.o, (from - x.from + j) / RATE);
+          const g = videoMuted ? 0 : overlayGainAt(x.o, (from - x.from + j) / RATE);
           l[from - audioDone + j]! += a[j]! * g;
           r[from - audioDone + j]! += b[j]! * g;
         }

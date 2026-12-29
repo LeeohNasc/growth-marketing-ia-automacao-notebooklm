@@ -4,7 +4,7 @@
  * quadro atual, calculadas com o MESMO processamento do arquivo final), intensidade, 15 ajustes, antes/depois,
  * restaurar e escopo (trecho selecionado ou vídeo inteiro). Não guarda estado: o editor é a fonte da verdade.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RotateCcw, SplitSquareHorizontal } from "lucide-react";
 import {
   ADJUST_RANGE,
@@ -24,6 +24,7 @@ import {
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { FavButton, LibrarySearch, matches, useLibraryPrefs } from "./library-prefs";
 
 export const ADJUST_GROUPS: { label: string; keys: { key: ColorAdjustKey; label: string }[] }[] = [
   {
@@ -143,7 +144,9 @@ export function LookPanel({
   note?: string;
 }) {
   const cur = value ?? NEUTRAL_COLOR;
-  const [cat, setCat] = useState<FilterCategory>(() => COLOR_PRESETS[cur.preset]?.category ?? "natural");
+  const [cat, setCat] = useState<FilterCategory | "fav" | "recent">(() => COLOR_PRESETS[cur.preset]?.category ?? "natural");
+  const [q, setQ] = useState("");
+  const prefs = useLibraryPrefs("filter", FILTER_IDS);
   const [base, setBase] = useState<ImageData | null>(null);
   const sourceRef = useRef(source);
   useEffect(() => {
@@ -157,15 +160,31 @@ export function LookPanel({
     });
     return () => cancelAnimationFrame(id);
   }, [sourceKey]);
-  const list = useMemo(() => FILTER_IDS.filter((id) => COLOR_PRESETS[id].category === cat), [cat]);
+  const catLabel = (c: FilterCategory | null) => FILTER_CATEGORIES.find((x) => x.id === c)?.label ?? "";
+  const list: ColorPreset[] = q.trim()
+    ? FILTER_IDS.filter((id) => matches(q, COLOR_PRESETS[id].label, catLabel(COLOR_PRESETS[id].category)))
+    : cat === "fav" ? FILTER_IDS.filter((id) => prefs.fav.includes(id))
+    : cat === "recent" ? prefs.recent.filter((id): id is ColorPreset => (FILTER_IDS as readonly string[]).includes(id))
+    : FILTER_IDS.filter((id) => COLOR_PRESETS[id].category === cat);
   const set = (next: ClipColor, group?: string) => onChange(normalizeColor(next) ?? null, group);
+  const pick = (id: ColorPreset) => {
+    if (id !== "none") prefs.touch(id);
+    set({ ...cur, preset: id, intensity: cur.preset === "none" || cur.preset === id ? cur.intensity || 1 : cur.intensity });
+  };
   const neutral = isNeutralColor(value);
   const adjustNeutral = isNeutralColor({ ...NEUTRAL_COLOR, adjust: cur.adjust });
 
   return (
     <fieldset className="grid gap-3" disabled={disabled} data-creative-look>
       <legend className="sr-only">Filtros e ajustes de imagem</legend>
-      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Categorias de filtro">
+      <LibrarySearch value={q} onChange={setQ} label="Buscar filtro" placeholder="Buscar filtro (ex.: vintage, frio)" />
+      <div className={cn("flex flex-wrap gap-1", q.trim() && "hidden")} role="tablist" aria-label="Categorias de filtro">
+        {([{ id: "fav", label: `★ Favoritos (${prefs.fav.length})` }, { id: "recent", label: "Recentes" }] as const).map((c) => (
+          <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} onClick={() => setCat(c.id)}
+            className={cn("min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", cat === c.id ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+            {c.label}
+          </button>
+        ))}
         {FILTER_CATEGORIES.map((c) => (
           <button
             key={c.id}
@@ -174,7 +193,7 @@ export function LookPanel({
             aria-selected={cat === c.id}
             onClick={() => setCat(c.id)}
             className={cn(
-              "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               cat === c.id ? "border-primary bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
@@ -185,9 +204,18 @@ export function LookPanel({
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Filtro">
         <FilterButton id="none" active={cur.preset === "none"} base={base} onPick={() => set({ ...cur, preset: "none", intensity: 1 })} />
         {list.map((id) => (
-          <FilterButton key={id} id={id} active={cur.preset === id} base={base} onPick={() => set({ ...cur, preset: id, intensity: cur.preset === "none" || cur.preset === id ? cur.intensity || 1 : cur.intensity })} />
+          <FilterButton key={id} id={id} active={cur.preset === id} base={base} onPick={() => pick(id)} />
         ))}
       </div>
+      {list.length === 0 && (
+        <p className="text-xs text-muted-foreground">{q.trim() ? "Nenhum filtro com esse nome." : cat === "fav" ? "Escolha um filtro e toque na estrela para guardá-lo aqui." : "Os filtros que você usar aparecem aqui."}</p>
+      )}
+      {cur.preset !== "none" && (
+        <div className="-mb-2 flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium">{COLOR_PRESETS[cur.preset].label}</span>
+          <FavButton on={prefs.isFav(cur.preset)} label={COLOR_PRESETS[cur.preset].label} onToggle={() => prefs.toggleFav(cur.preset)} />
+        </div>
+      )}
       <Range
         label="Intensidade"
         value={cur.intensity}

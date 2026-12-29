@@ -12,7 +12,7 @@ import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } fro
 import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
 import { loadWatermarkImage } from "../lib/studio/watermark-draw";
-import { measureSourceLoudness } from "../lib/studio/loudness";
+import { measureSourceLoudness, measureSoundRegions } from "../lib/studio/loudness";
 import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
 import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
 import { captionsOnTimeline, normalizeCaptions } from "@reelsflow/domain";
@@ -96,6 +96,13 @@ const api = {
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
     }
+  },
+
+  /** V3: trechos com som (redução da música durante a fala), como o editor detecta. */
+  async soundRegions(url: string) {
+    const t0 = performance.now();
+    const regions = await measureSoundRegions(await fetchBlob(url));
+    return { regions, ms: Math.round(performance.now() - t0) };
   },
 
   /** Loudness (BS.1770) medida no navegador, como o editor faz ao ligar a normalização. */

@@ -440,3 +440,21 @@ body:has([data-editor-fullscreen]) :is([data-app-chrome], [data-mobile-tabbar]) 
     display: block;
   }
 }
+
+/* Creative Studio V3 — telas de toque: alvos de pelo menos 44 × 44 px nos painéis do editor de vídeo.
+   A linha do tempo tem regras próprias (faixas mais altas no toque) para não deformar os blocos. */
+@media (pointer: coarse) {
+  .studio5 :is(button, [role="tab"], select, summary, a[href]):not([data-testid="timeline"] *):not(.sr-only) {
+    min-height: 44px;
+  }
+  .studio5 :is(button.size-7, button.size-8, button.size-9, button[data-icon]):not([data-testid="timeline"] *) {
+    min-width: 44px;
+  }
+  .studio5 input[type="range"]:not([data-testid="timeline"] *) {
+    min-height: 44px;
+  }
+  .studio5 input[type="checkbox"]:not([data-testid="timeline"] *) {
+    width: 22px;
+    height: 22px;
+  }
+}

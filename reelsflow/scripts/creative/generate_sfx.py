@@ -297,6 +297,43 @@ EFFECTS = [
 ]
 
 
+# ------------------------------------------------------------------ masterização (V3)
+# Auditoria V3: o volume percebido variava ~27 dB entre efeitos (impacto cinematográfico muito alto, digitação e
+# relógio quase inaudíveis), havia componente contínuo/subgrave (batida) e alguns finais curtos. Etapa final comum:
+#   1) passa-altas de 25 Hz (remove DC e subgrave inaudível que só consome margem);
+#   2) volume de curto prazo (maior RMS em 100 ms) levado a -16 dBFS, com reforço máximo de +10 dB;
+#   3) limitador suave com teto de -1 dBFS (só age acima de -4,4 dBFS); 4) entrada de 1 ms e saída de 8 ms.
+TARGET_ST_DB = -16.0
+CEIL = 10 ** (-1 / 20)
+KNEE = 10 ** (-4.4 / 20)
+MAX_BOOST_DB = 10.0
+
+
+def short_term_db(y):
+    hop = SR // 10
+    if len(y) <= hop:
+        return 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-12)
+    st = max(np.sqrt(np.mean(y[i:i + hop] ** 2)) for i in range(0, len(y) - hop, hop // 2))
+    return 20 * np.log10(st + 1e-12)
+
+
+def soft_limit(y):
+    a = np.abs(y)
+    over = a > KNEE
+    out = y.copy()
+    out[over] = np.sign(y[over]) * (KNEE + (CEIL - KNEE) * np.tanh((a[over] - KNEE) / (CEIL - KNEE)))
+    return out
+
+
+def master(y):
+    y = highpass(highpass(y, 25), 25)
+    gain_db = min(TARGET_ST_DB - short_term_db(y), MAX_BOOST_DB + 20 * np.log10(CEIL / (np.max(np.abs(y)) or 1)))
+    y = soft_limit(y * 10 ** (gain_db / 20))
+    k = min(len(y), int(SR * 0.001))
+    y[:k] *= np.linspace(0, 1, k)
+    return fade_tail(y)
+
+
 def write(path: Path, y: np.ndarray):
     pcm = (np.clip(y, -1, 1) * 32767).astype("<i2")
     with wave.open(str(path), "wb") as w:
@@ -311,9 +348,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     manifest = []
     for sid, label, cat, fn in EFFECTS:
-        y = fn().astype(np.float64)
+        y = master(fn().astype(np.float64))
         write(out / f"{sid}.wav", y)
-        manifest.append({"id": sid, "label": label, "category": cat, "durationS": round(len(y) / SR, 3), "peak": round(float(np.max(np.abs(y))), 3)})
+        manifest.append({"id": sid, "label": label, "category": cat, "durationS": round(len(y) / SR, 3), "peak": round(float(np.max(np.abs(y))), 3), "shortTermDb": round(float(short_term_db(y)), 1)})
     (out / "manifest.json").write_text(json.dumps({"license": "CC0-1.0", "author": "Zellon AI (sintetizado por scripts/creative/generate_sfx.py)", "sampleRate": SR, "effects": manifest}, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(manifest, ensure_ascii=False))
 

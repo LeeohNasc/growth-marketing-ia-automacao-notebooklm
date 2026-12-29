@@ -66,8 +66,8 @@ export function normalizeSfxList(raw: unknown): StudioSfx[] {
 }
 
 /** Efeitos audíveis que tocam (ao menos em parte) dentro de [0, totalS). */
-export function audibleSfx(list: readonly StudioSfx[] | undefined, totalS: number): StudioSfx[] {
-  return (list ?? []).filter((s) => !s.muted && s.volume > 0 && s.atS < totalS);
+export function audibleSfx(list: readonly StudioSfx[] | undefined, totalS: number, trackMuted = false): StudioSfx[] {
+  return trackMuted ? [] : (list ?? []).filter((s) => !s.muted && s.volume > 0 && s.atS < totalS);
 }
 
 export function addSfx(list: readonly StudioSfx[] | undefined, s: StudioSfx): StudioSfx[] {

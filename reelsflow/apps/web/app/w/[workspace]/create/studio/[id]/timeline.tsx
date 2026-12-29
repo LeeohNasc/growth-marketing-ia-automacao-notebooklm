@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Captions, Film, Music, PictureInPicture2, Type, VolumeX } from "lucide-react";
-import { MIN_CLIP_S, clipSpeed, freezeLength, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig, type TimelineCue, formatClock, snapLayerStart, snapTimelineTime } from "@reelsflow/domain";
+import { AudioLines, Captions, Film, Music, PictureInPicture2, Type, VolumeX } from "lucide-react";
+import { MIN_CLIP_S, clipSpeed, freezeLength, clipDuration, clipStarts, musicWindow, overlayDuration, totalDuration, type StudioConfig, type TimelineCue, formatClock, snapLayerStart, snapTimelineTime, sfxInfo, trackMuted, type AudioTrack } from "@reelsflow/domain";
 import { cn } from "@/lib/utils";
 import type { WaveformResult } from "@/lib/studio/timeline-waveform";
 import { Waveform } from "./waveform";
@@ -22,9 +22,19 @@ function useLabelWidth() {
   }, []);
   return w;
 }
-const RULER_H = 30;
-const VIDEO_H = 64;
-const LANE_H = 30;
+// V3: no toque (dedo), faixas e alças maiores; no mouse, as medidas originais.
+function useCoarse() {
+  const [c, setC] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(pointer: coarse)");
+    const update = () => setC(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return c;
+}
 
 type DragEvent = React.PointerEvent<HTMLElement>;
 /** Captura o ponteiro durante o gesto. Cancelamento e perda da captura também soltam os listeners. */
@@ -52,6 +62,7 @@ export function Timeline({
   selectedText = null, onSelectText, onMoveText,
   selectedOverlay = null, onSelectOverlay, onMoveOverlay,
   captions = [], onSelectCaption, posters = {}, markers = [], snapping = true, showWaveforms = false, waveforms = {},
+  onTrimText, selectedSfx = null, onSelectSfx, onMoveSfx, onToggleTrack,
 }: {
   cfg: StudioConfig;
   t: number;
@@ -76,8 +87,18 @@ export function Timeline({
   snapping?: boolean;
   showWaveforms?: boolean;
   waveforms?: Record<string, WaveformResult>;
+  /** V3: ajustar início/fim de um texto pelas bordas. */
+  onTrimText?: (id: string, patch: { startS?: number; endS?: number }) => void;
+  selectedSfx?: string | null;
+  onSelectSfx?: (id: string) => void;
+  onMoveSfx?: (id: string, atS: number) => void;
+  onToggleTrack?: (k: AudioTrack) => void;
 }) {
   const LABEL_WIDTH = useLabelWidth();
+  const coarse = useCoarse();
+  const RULER_H = coarse ? 40 : 30;
+  const VIDEO_H = coarse ? 76 : 64;
+  const LANE_H = coarse ? 44 : 30;
   const tracks = ([2,3] as const).filter(k=>(cfg.overlays??[]).some(o=>(o.track??2)===k));
   const videoH = showWaveforms ? VIDEO_H + 22 : VIDEO_H;
   const audioLaneH = showWaveforms ? LANE_H + 22 : LANE_H;
@@ -127,15 +148,26 @@ export function Timeline({
     return { x, row };
   });
   // Studio 5.0: rótulo da trilha com ícone na cor da faixa e um resumo do conteúdo real.
-  const label = (name: string, detail: string, Icon: typeof Film, h: number, tone: string) => (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-2" style={{ height: h }}>
-      <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", tone)} aria-hidden><Icon size={13} /></span>
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[11px] font-semibold text-foreground">{name}</span>
-        <span className="truncate text-[10px] text-muted-foreground" title={detail}>{detail}</span>
-      </span>
-    </div>
-  );
+  const label = (name: string, detail: string, Icon: typeof Film, h: number, tone: string, mute?: AudioTrack) => {
+    const off = mute ? trackMuted(cfg.audio, mute) : false;
+    return (
+      <div className={cn("flex shrink-0 items-center gap-1.5 border-b border-border/60 px-1.5", off && "opacity-60")} style={{ height: h }}>
+        {mute && onToggleTrack ? (
+          <button type="button" data-testid={`timeline-mute-${mute}`} aria-pressed={off} disabled={!canEdit}
+            aria-label={off ? `Restaurar o som da faixa ${name}` : `Silenciar a faixa ${name}`} title={off ? "Faixa silenciada: toque para restaurar" : "Silenciar a faixa"}
+            onClick={() => onToggleTrack(mute)}
+            className={cn("grid size-7 shrink-0 place-items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", off ? "bg-destructive/20 text-destructive" : tone)}>
+            {off ? <VolumeX size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
+          </button>
+        ) : <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", tone)} aria-hidden><Icon size={13} /></span>}
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="truncate text-[11px] font-semibold text-foreground">{name}</span>
+          <span className="truncate text-[10px] text-muted-foreground" title={detail}>{off ? "silenciada" : detail}</span>
+        </span>
+      </div>
+    );
+  };
+  const sfx = cfg.sfx ?? [];
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const minor = "relative shrink-0 border-b border-border/60 bg-muted/10";
   const ph = Math.min(t, total) * pxPerS;
@@ -147,11 +179,12 @@ export function Timeline({
       <div className="flex min-w-full" style={{ width: width + LABEL_WIDTH }}>
         <div className="sticky left-0 z-20 shrink-0 border-r bg-background" style={{ width: LABEL_WIDTH }}>
           <div className="flex items-center border-b px-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground" style={{ height: RULER_H }}>Trilhas</div>
-          {label("Vídeo A", cfg.clips.length ? count(cfg.clips.length, "clipe", "clipes") : "vazia", Film, videoH, "bg-primary/20 text-primary-on-tint")}
+          {label("Vídeo A", cfg.clips.length ? count(cfg.clips.length, "clipe", "clipes") : "vazia", Film, videoH, "bg-primary/20 text-primary-on-tint", "video")}
           {tracks.map(k=><div key={k}>{label(k===2?"Vídeo B":"Vídeo C",count((cfg.overlays??[]).filter(o=>(o.track??2)===k).length,"sobreposição","sobreposições"),PictureInPicture2,audioLaneH,"bg-sky-400/15 text-sky-300")}</div>)}
           {texts.length > 0 && label("Texto", count(texts.length, "texto", "textos"), Type, Math.max(1, textRows.length) * LANE_H, "bg-chart-2/20 text-chart-2")}
           {captions.length > 0 && label("Legenda", count(captions.length, "segmento", "segmentos"), Captions, LANE_H, "bg-amber-500/20 text-amber-300")}
-          {label("Áudio", cfg.music ? (cfg.music.name ?? "Música de fundo") : "Sem música", Music, audioLaneH, "bg-teal-400/15 text-teal-300")}
+          {sfx.length > 0 && label("Efeitos", count(sfx.length, "efeito", "efeitos"), AudioLines, LANE_H, "bg-fuchsia-400/15 text-fuchsia-300", "sfx")}
+          {label("Áudio", cfg.music ? (cfg.music.name ?? "Música de fundo") : "Sem música", Music, audioLaneH, "bg-teal-400/15 text-teal-300", cfg.music ? "music" : undefined)}
         </div>
         <div className="relative min-w-0 flex-1 select-none">
           <div ref={rulerRef} role="slider" tabIndex={0} aria-label="Posição de reprodução" aria-valuemin={0} aria-valuemax={total}
@@ -204,7 +237,7 @@ export function Timeline({
                   {canEdit && sel && w >= 18 && !freezeLength(c) && (["in", "out"] as const).map((edge) => (
                     <span key={edge} role="presentation" title={edge === "in" ? "Arraste para cortar o início (ripple)" : "Arraste para cortar o fim"}
                       onPointerDown={(e) => startTrim(e, c.id, edge)}
-                      className={cn("absolute inset-y-1 z-10 w-2.5 cursor-ew-resize touch-none bg-primary/80 hover:bg-primary", edge === "in" ? "left-0 rounded-l-md" : "right-0 rounded-r-md")} />
+                      className={cn("absolute inset-y-1 z-10 cursor-ew-resize touch-none bg-primary/80 hover:bg-primary", coarse ? "w-5" : "w-2.5", edge === "in" ? "left-0 rounded-l-md" : "right-0 rounded-r-md")} />
                   ))}
                 </li>
               );
@@ -235,11 +268,24 @@ export function Timeline({
           {texts.length > 0 && (
             <ul className={minor} style={{ height: textRows.length * LANE_H }} aria-label="Faixa de textos">
               {texts.map(({ x, row }) => (
-                <li key={x.id} className={cn("absolute flex h-[26px] items-center gap-1 overflow-hidden rounded border px-1.5 text-[11px]", canEdit && "cursor-grab touch-none active:cursor-grabbing", selectedText === x.id ? "border-primary bg-primary/30" : "border-chart-2/60 bg-chart-2/20", x.startS >= total && "opacity-50")}
-                  style={{ left: x.startS * pxPerS, width: (x.endS - x.startS) * pxPerS, top: row * LANE_H + 2 }}
+                <li key={x.id} className={cn("absolute flex items-center gap-1 overflow-hidden rounded border px-1.5 text-[11px]", canEdit && "cursor-grab touch-none active:cursor-grabbing", selectedText === x.id ? "border-primary bg-primary/30" : "border-chart-2/60 bg-chart-2/20", x.startS >= total && "opacity-50")}
+                  style={{ left: x.startS * pxPerS, width: (x.endS - x.startS) * pxPerS, top: row * LANE_H + 2, height: LANE_H - 4 }}
                   onPointerDown={(e) => { if (e.button !== 0) return; onSelectText?.(x.id); if (canEdit && onMoveText) dragPointer(e, (d) => onMoveText(x.id, moveStart(x.startS, x.endS - x.startS, d))); }}>
                   <Type size={13} className="shrink-0" aria-hidden />
-                  <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Texto: ${x.text}`} onClick={() => onSelectText?.(x.id)}>{x.text.replace(/\n/g, " ")}</button>
+                  <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Texto: ${x.text}, ${fmt(x.startS)} a ${fmt(x.endS)}`} onClick={() => onSelectText?.(x.id)}>{x.text.replace(/\n/g, " ")}</button>
+                  {canEdit && onTrimText && selectedText === x.id && (["startS", "endS"] as const).map((edge) => (
+                    <span key={edge} role="presentation" data-testid={`text-trim-${edge}`} title={edge === "startS" ? "Arraste para mudar o início" : "Arraste para mudar o fim"}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.stopPropagation(); e.preventDefault();
+                        const v0 = x[edge];
+                        dragPointer(e, (d) => {
+                          const v = snapTimelineTime(Math.max(0, v0 + d / pxPerS), targets, pxPerS, snapping);
+                          onTrimText(x.id, edge === "startS" ? { startS: Math.min(v, x.endS - 0.2), endS: x.endS } : { endS: Math.max(v, x.startS + 0.2) });
+                        });
+                      }}
+                      className={cn("absolute inset-y-0 z-10 cursor-ew-resize touch-none bg-primary/80 hover:bg-primary", coarse ? "w-5" : "w-3", edge === "startS" ? "left-0" : "right-0")} />
+                  ))}
                 </li>
               ))}
             </ul>
@@ -257,7 +303,31 @@ export function Timeline({
             </div>
           )}
 
-          <div className={minor} style={{ height: audioLaneH }} aria-label="Faixa da música">
+          {sfx.length > 0 && (
+            <ul className={cn(minor, trackMuted(cfg.audio, "sfx") && "opacity-50")} style={{ height: LANE_H }} aria-label="Faixa de efeitos sonoros" data-testid="timeline-sfx">
+              {sfx.map((x) => {
+                const info = sfxInfo(x.sfxId) as ReturnType<typeof sfxInfo> | undefined;
+                const w = Math.max(coarse ? 44 : 14, (info?.durationS ?? 0.5) * pxPerS);
+                const sel = selectedSfx === x.id;
+                return (
+                  <li key={x.id} data-testid="timeline-sfx-item" className={cn("absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-md border px-1 text-[10px]", canEdit && "cursor-grab touch-none active:cursor-grabbing", sel ? "border-primary bg-primary/30" : "border-fuchsia-400/60 bg-fuchsia-400/15", (x.muted || x.atS >= total) && "opacity-50")}
+                    style={{ left: x.atS * pxPerS, width: w }}
+                    onPointerDown={(e) => { if (e.button !== 0) return; onSelectSfx?.(x.id); if (canEdit && onMoveSfx) dragPointer(e, (d) => onMoveSfx(x.id, Math.min(Math.max(0, total - 0.05), snapTimelineTime(Math.max(0, x.atS + d / pxPerS), targets, pxPerS, snapping)))); }}>
+                    <span aria-hidden className="h-full w-0.5 shrink-0 rounded bg-fuchsia-300" />
+                    <button type="button" className="truncate text-left focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Efeito ${info?.label ?? x.sfxId} em ${formatClock(x.atS, true)}${x.muted ? ", mudo" : ""}. Setas movem 0,1 s.`}
+                      onClick={() => onSelectSfx?.(x.id)}
+                      onKeyDown={(e) => {
+                        if (!canEdit || !onMoveSfx || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+                        e.preventDefault(); e.stopPropagation();
+                        onMoveSfx(x.id, Math.max(0, Math.min(total - 0.05, x.atS + (e.key === "ArrowLeft" ? -0.1 : 0.1))));
+                      }}>{info?.label ?? x.sfxId}</button>
+                    {x.muted && <VolumeX size={11} className="shrink-0" aria-hidden />}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <div className={cn(minor, trackMuted(cfg.audio, "music") && "opacity-50")} style={{ height: audioLaneH }} aria-label="Faixa da música">
             {cfg.music && win ? (
               <div className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border border-teal-400/50 bg-teal-400/10 px-2 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5")} style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}>
                 <span className="flex min-w-0 items-center gap-1"><Music size={13} className="shrink-0 text-teal-300" aria-hidden /><span className="truncate">{cfg.music.name ?? "Música"}</span></span>
@@ -265,7 +335,7 @@ export function Timeline({
               </div>
             ) : <p className="px-2 py-1.5 text-[11px] text-muted-foreground">{cfg.music ? "Música fora do vídeo" : "Sem música de fundo"}</p>}
           </div>
-          {markers.filter((m) => m <= total).map((m) => <span key={m} className="pointer-events-none absolute inset-y-[30px] z-10 w-px border-l border-dashed border-amber-400/70" style={{ left: m * pxPerS }} aria-hidden />)}
+          {markers.filter((m) => m <= total).map((m) => <span key={m} style={{ top: RULER_H, left: m * pxPerS }} className="pointer-events-none absolute bottom-0 z-10 w-px border-l border-dashed border-amber-400/70" aria-hidden />)}
           {/* Studio 5.0: cursor com cabeça e indicador do tempo atual. */}
           <span className="pointer-events-none absolute inset-y-0 z-20 w-0.5 -translate-x-1/2 bg-primary shadow-[0_0_6px_var(--primary)]" style={{ left: ph }} aria-hidden />
           <span className="pointer-events-none absolute z-30 size-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-primary" style={{ left: ph, top: RULER_H - 6 }} aria-hidden />

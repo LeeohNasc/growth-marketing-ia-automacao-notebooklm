@@ -34,6 +34,7 @@ import {
   Trash2,
   Captions,
   Clapperboard,
+  ChevronDown,
   Type,
   Undo2,
   Upload,
@@ -41,6 +42,7 @@ import {
   ZoomOut,
   PictureInPicture2,
   VolumeX,
+  Volume2,
 } from "lucide-react";
 import {
   adjacentTimelinePoint,
@@ -61,11 +63,12 @@ import {
   applyFadesToAll,
   masterGain as mixMaster,
   normalizeGain,
+  normalizeStudio,
   setStudioAudio,
   isNeutralColor,
   setClipColor,
   clipDuration,
-  audibleSfx, sfxInfo, type SfxId, clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, imageTransitionAt, heldSourceS, outgoingSourceS, transitionHandle, isImageTransition, TRANSITION_KINDS, TRANSITION_LABEL, type TransitionKind, updateAdvanced, setClipKeyframe, type ClipTransform,
+  audibleSfx, updateSfx, trackMuted, DUCK_LEVELS, duckRegions, type AudioTrack, sfxInfo, type SfxId, clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, imageTransitionAt, heldSourceS, outgoingSourceS, transitionHandle, isImageTransition, TRANSITION_KINDS, TRANSITION_LABEL, type TransitionKind, updateAdvanced, setClipKeyframe, type ClipTransform,
   clipStarts,
   duplicateClip,
   locate,
@@ -118,7 +121,8 @@ import {
   formatClock,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
-import { measureSourceLoudness } from "@/lib/studio/loudness";
+import { measureSourceLoudness, measureSoundRegions } from "@/lib/studio/loudness";
+import { readDraft, removeDraft, useReliableSave, type PendingDraft } from "@/lib/editor/reliable-save";
 import { Button } from "@/components/ui/button";
 import { LookPanel } from "@/components/creative/look-panel";
 import { useConfirm } from "@/components/ui/confirm";
@@ -305,7 +309,6 @@ export function StudioEditor(props: Props) {
   }, [cfg.format]);
   cfgRef.current = cfg;
   const [title, setTitle] = useState(props.project.title);
-  const [saveState, setSaveState] = useState<"saved" | "pending" | "error">("saved");
   const [library, setLibrary] = useState(props.library);
   const [sources, setSources] = useState<Record<string, Source>>({});
   const [loading, setLoading] = useState<Record<string, string>>({});
@@ -388,7 +391,6 @@ export function StudioEditor(props: Props) {
   const colorCostRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const lastGroup = useRef<{ g: string; at: number } | null>(null);
-  const firstSave = useRef(true);
   const loadingRef = useRef<Set<string>>(new Set());
 
   const busy = render.phase === "rendering" || render.phase === "uploading";
@@ -565,6 +567,36 @@ export function StudioEditor(props: Props) {
       })
       .finally(() => setMeasuring(null));
   }, [cfg, sources, measuring, applySilently]);
+
+  // V3: redução da música durante a fala — detecta localmente os trechos com som de cada vídeo (uma vez por mídia)
+  const [detecting, setDetecting] = useState<string | null>(null);
+  const [selectedSfx, setSelectedSfx] = useState<string | null>(null);
+  const detected = useRef(new Map<string, [number, number][]>());
+  useEffect(() => {
+    if (!cfg.audio?.duck || !cfg.music || detecting) return;
+    const pending = studioMediaIds({ ...cfg, music: null }).find((id) => !cfg.audio?.speech?.[id] && sources[id]);
+    if (!pending) return;
+    const known = detected.current.get(pending);
+    if (known) {
+      applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: known } }));
+      return;
+    }
+    setDetecting(pending);
+    const ac = new AbortController();
+    void measureSoundRegions(sources[pending]!.blob, ac.signal)
+      .catch(() => [] as [number, number][])
+      .then((r) => {
+        detected.current.set(pending, r);
+        applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: r } }));
+      })
+      .finally(() => setDetecting(null));
+    return () => ac.abort();
+  }, [cfg, sources, detecting, applySilently]);
+  const toggleTrack = (k: AudioTrack) =>
+    apply((c) => {
+      const cur = c.audio?.muted ?? [];
+      return setStudioAudio(c, { muted: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k] });
+    });
 
   const undo = useCallback(() => {
     lastGroup.current = null;
@@ -743,22 +775,47 @@ export function StudioEditor(props: Props) {
   }
 
   // ------------------------------------------------------------ salvamento automático (só a configuração)
-  useEffect(() => {
-    if (firstSave.current) {
-      firstSave.current = false;
-      return;
-    }
-    if (!props.canEdit) return;
-    setSaveState("pending");
-    const h = setTimeout(async () => {
-      const { error } = await supabase
+  // V3: reaproveita o salvamento confiável da Tela Dividida (lib/editor/reliable-save): rascunho imediato no
+  // aparelho, envios em ordem (uma resposta antiga nunca vence uma edição mais nova), "Salvo" só com uma linha
+  // confirmada, novas tentativas automáticas e aviso ao fechar a aba. O rascunho registra o usuário e expira em
+  // 7 dias; só é oferecido ao mesmo usuário, no mesmo projeto (que o banco já autorizou pelo RLS).
+  const [uid, setUid] = useState<string | null>(null);
+  // a chave inclui o usuário: o rascunho de uma pessoa nunca é lido por outra conta no mesmo aparelho
+  const dKey = `zellon:studio:pendente:${props.workspaceId}:${props.project.id}:${uid ?? "-"}`;
+  type Persisted = { title: string; cfg: StudioConfig };
+  const { state: saveState, sid: saveSid, retryNow } = useReliableSave<Persisted>({
+    storageKey: dKey,
+    enabled: props.canEdit && uid !== null,
+    data: { title, cfg },
+    base: null,
+    save: async (d) => {
+      const { data, error } = await supabase
         .from("studio_projects")
-        .update({ title: title.trim() || "Vídeo sem título", config: cfg })
-        .eq("id", props.project.id);
-      setSaveState(error ? "error" : "saved");
-    }, 700);
-    return () => clearTimeout(h);
-  }, [cfg, title, props.canEdit, props.project.id, supabase]);
+        .update({ title: d.title.trim() || "Vídeo sem título", config: d.cfg })
+        .eq("id", props.project.id)
+        .select("id");
+      return !error && Array.isArray(data) && data.length === 1;
+    },
+  });
+  const [draft, setDraft] = useState<PendingDraft<Persisted> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      const id = data.session?.user.id ?? null;
+      if (!alive) return;
+      setUid(id);
+      if (!id || !props.canEdit) return;
+      const key = `zellon:studio:pendente:${props.workspaceId}:${props.project.id}:${id}`;
+      const d = readDraft<Persisted>(key);
+      if (!d || d.sid === saveSid) return;
+      if (Date.now() - d.at > 7 * 24 * 3600 * 1000) { removeDraft(key); return; }
+      const same = JSON.stringify(normalizeStudio(d.data.cfg)) === JSON.stringify(props.project.config) && d.data.title === props.project.title;
+      if (same) removeDraft(key);
+      else setDraft(d);
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na abertura
+  }, []);
 
   // ------------------------------------------------------------ prévia: mesmo tempo e enquadramento do arquivo final
   const drawFrame = useCallback(() => {
@@ -1139,7 +1196,7 @@ export function StudioEditor(props: Props) {
     const sfxNodes: AudioBufferSourceNode[] = [];
     let sfxCancelled = false;
     const tStart = tRef.current;
-    for (const s of audibleSfx(conf.sfx, end)) {
+    for (const s of audibleSfx(conf.sfx, end, trackMuted(conf.audio, "sfx"))) {
       const dur = sfxInfo(s.sfxId).durationS;
       if (s.atS + dur <= tStart) continue;
       void sfxBuffer(s.sfxId).then((r) => {
@@ -1249,7 +1306,7 @@ export function StudioEditor(props: Props) {
       for(const on of activeLayers){
         const ve=ovEls.current[overlaySourceKey(on.overlay)];
         if(!ve)continue;
-        const og=overlayGainAt(on.overlay,on.localS),g=gainFor(ve);
+        const og=trackMuted(conf.audio,"video")?0:overlayGainAt(on.overlay,on.localS),g=gainFor(ve);
         if(g)g.gain.value=og;
         else {ve.muted=og===0;ve.volume=Math.min(1,og*mixMaster(conf.audio));}
         if(Math.abs(ve.currentTime-on.sourceS)>.3)ve.currentTime=on.sourceS;
@@ -1748,11 +1805,14 @@ export function StudioEditor(props: Props) {
       aria-controls="studio-props"
       onClick={() => {
         // Clicar na ferramenta ativa recolhe/abre o painel contextual (desktop); outra ferramenta sempre abre.
+        const mobile = typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
         if (tool === k) toggleProps();
         else {
           setTool(k);
           if (!propsOpen) toggleProps(true);
         }
+        // V3: no celular, leva o painel da ferramenta para a vista (a barra de ferramentas fica embaixo)
+        if (mobile && (tool !== k || !propsOpen)) requestAnimationFrame(() => document.getElementById("studio-props")?.scrollIntoView({ behavior: "smooth", block: "start" }));
       }}
       className={cn(
         // Studio 5.0: no celular, ícone sobre o rótulo para as seis ferramentas caberem sem rolagem.
@@ -1800,7 +1860,7 @@ export function StudioEditor(props: Props) {
         "studio5 flex h-full min-h-0 flex-col",
         // Modo foco: o editor cobre a janela inteira (acima da barra lateral, do topo e do assistente).
         // Studio 5.0: no desktop o editor ocupa a janela (como na referência aprovada); a seta do cabeçalho volta ao app.
-        focus ? "fixed inset-0 z-50 gap-2 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto lg:fixed lg:inset-0 lg:z-40 lg:overflow-hidden lg:bg-background",
+        focus ? "fixed inset-0 z-50 gap-2 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto max-lg:pb-[calc(4rem+env(safe-area-inset-bottom))] lg:fixed lg:inset-0 lg:z-40 lg:overflow-hidden lg:bg-background",
       )}
     >
       {!focus && (
@@ -1809,7 +1869,16 @@ export function StudioEditor(props: Props) {
           tool="Editor de vídeo"
           icon={<Clapperboard />}
           title={<TitleInput id="studio-title" label="Nome do projeto" value={title} placeholder="Vídeo sem título" disabled={!edit} onChange={setTitle} />}
-          status={props.canEdit ? <SaveStatus state={saveState} className="max-sm:sr-only" /> : <span className="text-xs text-muted-foreground">Somente leitura</span>}
+          status={props.canEdit ? (
+            <span className="inline-flex items-center gap-1">
+              <SaveStatus state={saveState} className={saveState === "error" ? "max-sm:[&_[data-label]]:sr-only" : "max-sm:sr-only"} />
+              {saveState === "error" && (
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={retryNow} data-testid="save-retry">
+                  Tentar agora
+                </Button>
+              )}
+            </span>
+          ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
           actions={
             <>
               <Button type="button" size="icon" variant="ghost" className="size-8" onClick={undo} disabled={undoDisabled} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
@@ -1832,7 +1901,21 @@ export function StudioEditor(props: Props) {
       )}
       {!props.canEdit && !focus && <p className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">Você tem acesso de leitura: pode ver, mas não editar.</p>}
       {/* Barra de ferramentas (Studio 5.0): cada ferramenta troca o painel contextual da direita. */}
-      <nav aria-label="Ferramentas" className={cn("scrollbar-rf flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1", focus && "max-lg:hidden")}>
+      {draft && (
+        <div role="alert" data-testid="draft-recovery" className="flex flex-wrap items-center gap-2 border-b border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs">
+          <span className="min-w-0 flex-1">
+            Encontramos alterações deste projeto feitas neste aparelho em {new Date(draft.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} que não chegaram a ser salvas.
+          </span>
+          <Button type="button" size="sm" className="min-h-11" data-testid="draft-restore" onClick={() => {
+            const restored = normalizeStudio(draft.data.cfg);
+            if (restored) apply(() => restored);
+            if (typeof draft.data.title === "string") setTitle(draft.data.title);
+            setDraft(null);
+          }}>Recuperar alterações</Button>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11" data-testid="draft-discard" onClick={() => { removeDraft(dKey); setDraft(null); }}>Descartar</Button>
+        </div>
+      )}
+      <nav aria-label="Ferramentas" data-testid="studio-tools-nav" className={cn("scrollbar-rf flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:border-b-0 max-lg:border-t max-lg:bg-background/95 max-lg:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-lg:backdrop-blur", focus && "max-lg:hidden")}>
         <div role="tablist" aria-label="Ferramentas" className="flex min-w-0 flex-1 items-center gap-0.5 sm:flex-none sm:gap-1">
           {toolBtn("media", Film, "Vídeos")}
           {toolBtn("trim", Scissors, "Cortar")}
@@ -2158,10 +2241,15 @@ export function StudioEditor(props: Props) {
         <aside
           id="studio-props"
           aria-label="Propriedades"
-          className={cn("scrollbar-rf relative order-5 grid shrink-0 grid-cols-[minmax(0,1fr)] content-start px-4 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:border-l", !propsOpen && "lg:hidden", focus && "max-lg:hidden")}
+          className={cn("scrollbar-rf relative order-5 grid shrink-0 grid-cols-[minmax(0,1fr)] content-start px-4 lg:order-none lg:min-h-0 lg:overflow-y-auto lg:border-l", !propsOpen && "hidden", focus && "max-lg:hidden")}
         >
           <div className="sticky top-0 z-10 -mx-4 flex items-center gap-2 border-b bg-background px-4 py-3">
             <h2 className="text-base font-semibold" data-testid="studio-panel-title">{TOOL_LABEL[tool]}</h2>
+            {/* V3: no celular o painel recolhe para devolver a tela à prévia e à linha do tempo */}
+            <button type="button" onClick={() => toggleProps(false)} data-testid="studio-panel-close" aria-label={`Recolher o painel ${TOOL_LABEL[tool]}`}
+              className="ml-auto grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden">
+              <ChevronDown className="size-5" aria-hidden />
+            </button>
           </div>
           {tool === "captions" && (
             <CaptionsPanel
@@ -2225,6 +2313,7 @@ export function StudioEditor(props: Props) {
           {tool === "audio" && (
             <>
               <SfxPanel
+                selected={selectedSfx}
                 list={cfg.sfx ?? []}
                 t={t}
                 total={total}
@@ -2297,8 +2386,39 @@ export function StudioEditor(props: Props) {
               <p className="text-[11px] text-muted-foreground">
                 A música pode ser um MP3 ou M4A, ou o áudio de um vídeo da Biblioteca, e termina junto com o vídeo. Use apenas músicas que você tem direito de usar; o Zellon AI não oferece biblioteca de músicas.
               </p>
+              {music && (
+                <section className="grid gap-1.5 border-t pt-3" aria-label="Reduzir a música durante a fala">
+                  <label className="grid gap-1 text-xs font-medium">
+                    Reduzir a música quando o vídeo tem fala
+                    <NativeSelect data-testid="music-duck" value={String(cfg.audio?.duck ?? 0)} disabled={!edit} onChange={(e) => apply((c) => setStudioAudio(c, { duck: Number(e.target.value) }))}>
+                      {DUCK_LEVELS.map((v) => (
+                        <option key={v} value={v}>
+                          {v === 0 ? "Desligado" : `Reduzir ${Math.round(v * 100)}% (${(20 * Math.log10(1 - v)).toFixed(0)} dB)`}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  {cfg.audio?.duck ? (
+                    <p className="text-[11px] text-muted-foreground" aria-live="polite" data-testid="duck-status">
+                      {detecting ? `Analisando o áudio de ${names[detecting] ?? "um vídeo"} no seu navegador…` : `${duckRegions(cfg).length} ${duckRegions(cfg).length === 1 ? "trecho com fala encontrado" : "trechos com fala encontrados"}. `}
+                      A análise usa o volume do áudio do vídeo, sem IA e sem enviar nada: ruídos altos também reduzem a música.
+                    </p>
+                  ) : null}
+                </section>
+              )}
               <section className="grid gap-2 border-t pt-3" aria-label="Mistura do projeto">
                 <h3 className="text-xs font-semibold">Mistura do projeto</h3>
+                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Silenciar faixas">
+                  {([["video", "Vídeos"], ["music", "Música"], ["sfx", "Efeitos"]] as const).map(([k, label]) => {
+                    const on = trackMuted(cfg.audio, k);
+                    return (
+                      <Button key={k} type="button" size="sm" variant={on ? "secondary" : "outline"} className="min-h-11 gap-1 px-2 text-xs" aria-pressed={on} disabled={!edit} data-testid={`mute-track-${k}`} onClick={() => toggleTrack(k)}>
+                        {on ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />} {label}
+                        <span className="sr-only">{on ? " (silenciado; toque para restaurar)" : " (toque para silenciar)"}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
                 {slider("Volume geral", mixMaster(cfg.audio), 0, 2, 0.05, `${Math.round(mixMaster(cfg.audio) * 100)}%`, (v) => apply((c) => setStudioAudio(c, { master: v }), "a-master"))}
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" className="mt-1" checked={Boolean(cfg.audio?.normalize)} disabled={!edit} onChange={(e) => apply((c) => setStudioAudio(c, { normalize: e.target.checked }))} />
@@ -2765,6 +2885,15 @@ export function StudioEditor(props: Props) {
             if (!propsOpen) setPropsOpen(true);
           }}
           onMoveText={(id, startS) => apply((c) => updateText(c, id, { startS }), `text-time-${id}`)}
+          onTrimText={(id, patch) => apply((c) => updateText(c, id, patch), `text-trim-${id}`)}
+          selectedSfx={selectedSfx}
+          onSelectSfx={(id) => {
+            setSelectedSfx(id);
+            setTool("audio");
+            if (!propsOpen) setPropsOpen(true);
+          }}
+          onMoveSfx={(id, atS) => apply((c) => ({ ...c, sfx: updateSfx(c.sfx, id, { atS: Math.round(atS * 1000) / 1000 }) }), `sfx-move-${id}`)}
+          onToggleTrack={toggleTrack}
           selectedOverlay={selectedOverlay}
           onSelectOverlay={(id) => {
             setSelectedOverlay(id);
