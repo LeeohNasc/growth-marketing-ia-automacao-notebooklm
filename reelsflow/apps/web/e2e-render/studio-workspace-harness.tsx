@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { addClip, addOverlay, addText, EMPTY_CAPTIONS, EMPTY_STUDIO, makeClip, makeMusic, makeText, setTrack, type StudioConfig } from "@reelsflow/domain";
+import { addClip, addOverlay, addText, DEFAULT_BRAND_KIT, EMPTY_CAPTIONS, EMPTY_STUDIO, makeClip, makeMusic, makeText, setTrack, type StudioConfig } from "@reelsflow/domain";
 import { StudioEditor } from "../app/w/[workspace]/create/studio/[id]/editor";
 import { ConfirmProvider } from "../components/ui/confirm";
 
@@ -32,6 +32,8 @@ root.render(<ConfirmProvider><StudioEditor
   project={{ id: "studio-sintetico", title: "Projeto de teste", config: params.has("empty") ? EMPTY_STUDIO : long ? addClip(EMPTY_STUDIO, makeClip("long", ids.a, 150)) : layers,
     renderStatus: "draft", renderError: null, renderedMediaId: null, renderStartedAt: null, captions }}
   captionsAvailable
+  // ?brand (V5.0): um kit sem logotipo, com destaque e fonte própria
+  brandKits={params.has("brand") ? [{ id: "kit-sintetico", name: "Marca Teste", kit: { ...DEFAULT_BRAND_KIT, accent: "#ff3366", fonts: { title: "montserrat", captions: "montserrat" }, caption: { ...DEFAULT_BRAND_KIT.caption, font: "montserrat" } } }] : undefined}
   library={[
     { id: ids.a, name: "Vídeo horizontal", durationS: long ? 150 : 4, size: "1920×1080", hasAudio: true, status: "ready", kind: "video" },
     { id: ids.b, name: "Vídeo vertical", durationS: 3, size: "1080×1920", hasAudio: false, status: "ready", kind: "video" },

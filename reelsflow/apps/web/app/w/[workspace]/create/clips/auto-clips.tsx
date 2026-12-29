@@ -20,6 +20,10 @@ import {
   TRANSCRIBE_LANGUAGES,
   adjustCandidate,
   buildClipProject,
+  brandWatermark,
+  pickReusableTranscript,
+  type SavedTranscriptRow,
+  type BrandKit,
   estimateStudioExportBytes,
   findClipCandidates,
   mergeWithFallback,
@@ -51,6 +55,7 @@ import type { StorageCapacity } from "@/lib/limits";
 import { MediaPicker, type PickerItem } from "@/components/media/media-picker";
 import { StorageMeter } from "@/components/media/storage-meter";
 import { getPlaybackAction } from "../../library/actions";
+import { loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { SmartImport } from "@/components/smart-import";
 import { Uploader } from "../../upload/uploader";
@@ -77,7 +82,7 @@ const fmt = (s: number) => formatClock(s);
 const editorialLabel = (score: number) => (score >= 75 ? "destaque forte" : score >= 55 ? "bom trecho" : "trecho regular");
 const MAX_BATCH = 10;
 
-export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes, storage }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number; storage?: StorageCapacity | null }) {
+export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes, storage, brandKits = [] }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number; storage?: StorageCapacity | null; brandKits?: { id: string; name: string; kit: BrandKit }[] }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
@@ -115,7 +120,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [segSource, setSegSource] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // Transcrição salva do vídeo escolhido, consultada ao escolher (sem custo de IA): o botão já mostra se existe.
-  type Saved = { segments: TranscriptSegment[]; language: string | null; createdAt: string | null };
+  type Saved = { segments: TranscriptSegment[]; language: string | null; createdAt: string | null; wordTimes?: "real" | "none"; others?: number };
+  // V5.0: existe transcrição, mas de outra versão do arquivo (não reutilizável)
+  const [savedStale, setSavedStale] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ media: string; value: Saved | null } | null>(null);
   const savedNow = saved && saved.media === mediaId ? saved.value : undefined; // undefined = consultando
   const [error, setError] = useState<string | null>(null);
@@ -131,6 +138,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   // Creative Library: fonte da legenda (null = a do estilo) e cor aplicada a todos os cortes gerados
   const [captionFont, setCaptionFont] = useState<StudioFontId | null>(null);
   const [look, setLook] = useState<ClipColor | null>(null);
+  // V5.0: kit de identidade visual (legenda + marca-d'água); vazio = escolhas manuais como antes
+  const [brandId, setBrandId] = useState("");
+  const brand = brandKits.find((k) => k.id === brandId)?.kit ?? null;
   const [destination, setDestination] = useState<ClipDestination>("reels");
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [running, setRunning] = useState(false);
@@ -206,20 +216,33 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!sourceReady || !mediaId) return;
     let stop = false;
     const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
-    void Promise.resolve(
-      supabase.from("studio_transcripts").select("segments, language, created_at").in("media_id", ids).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-    )
-      .then(({ data }) => {
+    // V5.0: só reutiliza a transcrição do MESMO arquivo (sha256) e deste workspace; prefere tempos por palavra
+    void Promise.all([
+      supabase
+        .from("studio_transcripts")
+        .select("id, media_id, media_sha256, language, detected_language, engine_version, created_at, segments")
+        .eq("workspace_id", workspaceId)
+        .in("media_id", ids)
+        .order("created_at", { ascending: false })
+        .limit(20),
+      supabase.from("media_assets").select("id, sha256").eq("workspace_id", workspaceId).in("id", ids),
+    ])
+      .then(([tr, ma]) => {
         if (stop) return;
-        const row = data as { segments?: unknown; language?: string | null; created_at?: string | null } | null;
-        const segs = Array.isArray(row?.segments) && row.segments.length ? (row.segments as TranscriptSegment[]) : null;
-        setSaved({ media: mediaId, value: segs ? { segments: segs, language: row?.language ?? null, createdAt: row?.created_at ?? null } : null });
+        if (tr.error) throw tr.error;
+        const rows = (tr.data ?? []) as SavedTranscriptRow[];
+        const verdicts = ids.map((id) => pickReusableTranscript(rows, { id, sha256: ma.data?.find((m) => m.id === id)?.sha256 ?? null }));
+        const ok = verdicts.flatMap((v) => (v.kind === "reusable" ? [v] : []));
+        ok.sort((a, b) => Number(b.best.wordTimes === "real") - Number(a.best.wordTimes === "real") || b.best.createdAt.localeCompare(a.best.createdAt));
+        const best = ok[0];
+        setSavedStale(!best && verdicts.some((v) => v.kind === "incompatible" && v.reason === "file_changed") ? "Há uma transcrição antiga, mas de outra versão do arquivo: ela não é reutilizada." : null);
+        setSaved({ media: mediaId, value: best ? { segments: best.best.segments, language: best.best.language, createdAt: best.best.createdAt, wordTimes: best.best.wordTimes, others: ok.reduce((n, v) => n + v.others, 0) + ok.length - 1 } : null });
       })
       .catch(() => !stop && setSaved({ media: mediaId, value: null }));
     return () => {
       stop = true;
     };
-  }, [mediaId, sourceReady, supabase]);
+  }, [mediaId, sourceReady, supabase, workspaceId]);
 
   // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
   useEffect(() => {
@@ -432,6 +455,21 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       setRunning(false);
       return setError(e instanceof SplitRenderError ? e.message : "Falha ao baixar o vídeo.");
     }
+    // V5.0: marca-d'água do kit: o logotipo é baixado e decodificado uma vez, antes do primeiro corte
+    let wmImg: WatermarkImage | null = null;
+    const wmLogo = brand ? brandWatermark(brand)?.mediaId : undefined;
+    if (wmLogo) {
+      try {
+        const { url, reason } = await getPlaybackAction(slug, wmLogo);
+        if (!url) throw new Error(playbackErrorMessage(reason, "image"));
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Não foi possível baixar o logotipo do kit.");
+        wmImg = await loadWatermarkImage(await res.blob());
+      } catch (e) {
+        setRunning(false);
+        return setError(`${e instanceof Error ? e.message : "Falha ao carregar o logotipo."} Escolha outro kit ou "Nenhum kit".`);
+      }
+    }
     for (const x of list) {
       if (ac.signal.aborted) {
         set(x.c.id, { phase: "canceled" });
@@ -445,6 +483,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         destination,
         captions: withCaptions ? { segments, language: lang, preset, ...(captionFont ? { font: captionFont } : {}) } : null,
         color: look,
+        brand,
       });
       let projectId: string | undefined;
       try {
@@ -463,7 +502,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         await supabase.rpc("set_studio_render_state", { p_project: projectId, p_state: "rendering" });
         // corte longo em 1080p pode passar de 50 MB: usa qualidade média antes de renderizar, em vez de falhar no envio
         const clipQuality = estimateStudioExportBytes(x.c.endS - x.c.startS, resolution, "high") <= MAX_SPLIT_BYTES ? "high" : "medium";
-        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: clipQuality, captions: p.captions, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
+        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: clipQuality, captions: p.captions, watermark: wmImg, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
         const url = URL.createObjectURL(r.blob);
         set(x.c.id, { phase: "uploading", progress: 1, url });
         const { mediaId: out } = await uploadToLibrary(supabase, { workspaceId, blob: r.blob, name: p.title, thumbnail: r.thumbnail });
@@ -787,7 +826,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                     <FileText aria-hidden /> Usar transcrição salva
                   </Button>
                   <p className="-mt-1 text-[11px] text-muted-foreground" data-testid="clips-saved-info">
-                    {[savedNow.language && LANG_LABEL[savedNow.language as TranscribeLanguage], `${savedNow.segments.length} trechos`, savedNow.createdAt && new Date(savedNow.createdAt).toLocaleDateString("pt-BR")].filter(Boolean).join(" · ")}
+                    {[savedNow.language && LANG_LABEL[savedNow.language as TranscribeLanguage], `${savedNow.segments.length} trechos`, savedNow.wordTimes === "real" ? "tempo por palavra" : savedNow.wordTimes === "none" ? "sem tempo por palavra" : null, savedNow.createdAt && new Date(savedNow.createdAt).toLocaleDateString("pt-BR")].filter(Boolean).join(" · ")}
                     {" "}— sem consumo de cota.
                   </p>
                   <Button type="button" variant="outline" onClick={() => void transcribe()} disabled={!canEdit || Boolean(busy) || running}>
@@ -803,7 +842,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                     <FileText aria-hidden /> Usar transcrição salva
                   </Button>
                   <p id="clips-saved-info" className="-mt-1 text-[11px] text-muted-foreground" data-testid="clips-saved-info" aria-live="polite">
-                    {!sourceReady ? "Escolha um vídeo pronto." : savedNow === undefined ? "Procurando transcrição salva…" : "Este vídeo ainda não tem transcrição salva."}
+                    {!sourceReady ? "Escolha um vídeo pronto." : savedNow === undefined ? "Procurando transcrição salva…" : (savedStale ?? "Este vídeo ainda não tem transcrição salva.")}
                   </p>
                 </>
               )}
@@ -875,10 +914,24 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   <label className="flex items-center gap-1.5 text-xs">
                     <input type="checkbox" checked={withCaptions} onChange={(e) => setWithCaptions(e.target.checked)} disabled={running} /> Legendas no vídeo
                   </label>
+                  {brandKits.length > 0 && (
+                    <label className="grid gap-1 text-[11px] text-muted-foreground">
+                      Kit da marca
+                      <NativeSelect value={brandId} onChange={(e) => setBrandId(e.target.value)} disabled={running} data-testid="clips-brand">
+                        <option value="">Nenhum kit (escolhas abaixo)</option>
+                        {brandKits.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      {brand && <span className="text-[10px] leading-snug">Legenda com a fonte, as cores e o destaque do kit, nas margens do destino{brandWatermark(brand) ? ", e o logotipo como marca-d'água" : ""}.</span>}
+                    </label>
+                  )}
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
                     <label className="grid gap-1">
                       Estilo
-                      <LibrarySelect kind="caption" label="Estilo da legenda" options={CAPTION_PRESET_IDS.map((p) => ({ id: p, label: CAPTION_PRESET_LABEL[p] }))} value={preset} disabled={running || !withCaptions} onChange={(v) => setPreset(v as CaptionPreset)} />
+                      <LibrarySelect kind="caption" label="Estilo da legenda" options={CAPTION_PRESET_IDS.map((p) => ({ id: p, label: CAPTION_PRESET_LABEL[p] }))} value={preset} disabled={running || !withCaptions || !!brand} onChange={(v) => setPreset(v as CaptionPreset)} />
                     </label>
                     <label className="grid gap-1">
                       Destino
@@ -899,7 +952,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                     </label>
                     <div className="col-span-2 grid gap-1">
                       Fonte da legenda
-                      <FontPicker label="Fonte da legenda" value={captionFont ?? CAPTION_PRESETS[preset].font} disabled={running || !withCaptions} onChange={setCaptionFont} />
+                      <FontPicker label="Fonte da legenda" value={brand ? brand.fonts.captions : (captionFont ?? CAPTION_PRESETS[preset].font)} disabled={running || !withCaptions || !!brand} onChange={setCaptionFont} />
                     </div>
                   </div>
                   <details className="rounded-lg border" data-testid="clips-look">

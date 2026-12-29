@@ -32,3 +32,6 @@ export * from "./studio/waveform";
 
 export * from "./studio/advanced";
 export * from "./studio/bulk";
+export * from "./studio/brand-kit";
+export * from "./studio/library-search";
+export * from "./studio/transcript-reuse";

@@ -1,6 +1,6 @@
 "use client";
-import { useRef, useState } from "react";
-import { Download, FileUp, Plus, Trash2, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Download, FileText, FileUp, Plus, Trash2, Wand2 } from "lucide-react";
 import {
   CAPTION_PRESET_IDS,
   CAPTION_ANIMS,
@@ -30,7 +30,11 @@ import {
   suggestCaptionFixes,
   applyCaptionFix,
   normalizeGlossary,
+  type ReusableTranscript,
+  type ReuseVerdict,
 } from "@reelsflow/domain";
+
+export type SavedLookup = ReuseVerdict;
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { FontPicker } from "@/components/creative/font-picker";
@@ -64,6 +68,8 @@ export function CaptionsPanel({
   onChange,
   onTranscribe,
   onSeek,
+  findSaved,
+  onUseSaved,
 }: {
   cfg: StudioConfig;
   caps: StudioCaptions;
@@ -77,10 +83,27 @@ export function CaptionsPanel({
   onChange: (next: StudioCaptions) => void;
   onTranscribe: (mediaId: string, spoken: TranscribeSpoken, target: TranscribeLanguage | null) => void;
   onSeek: (t: number) => void;
+  /** V5.0: procura transcrição salva compatível (mesmo arquivo, workspace), sem IA */
+  findSaved?: (mediaId: string) => Promise<SavedLookup>;
+  onUseSaved?: (mediaId: string, saved: ReusableTranscript) => void;
 }) {
   const mediaIds = [...new Set(cfg.clips.map((c) => c.mediaId))];
   const [picked, setPicked] = useState<string | null>(null);
   const media = picked && mediaIds.includes(picked) ? picked : focusMedia && mediaIds.includes(focusMedia) ? focusMedia : (mediaIds[0] ?? null);
+  // V5.0: transcrição salva compatível com este vídeo (consulta ao trocar de vídeo; nunca aplicada sozinha)
+  const [saved, setSaved] = useState<{ media: string; v: SavedLookup } | null>(null);
+  useEffect(() => {
+    if (!media || !findSaved) return;
+    let alive = true;
+    void findSaved(media).then(
+      (v) => alive && setSaved({ media, v }),
+      () => alive && setSaved({ media, v: { kind: "none" } }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [media, findSaved, transcribe.phase]);
+  const savedNow = saved && saved.media === media ? saved.v : null;
   const track = media ? caps.tracks[media] : undefined;
   const [lang, setLang] = useState<TranscribeLanguage>(track?.language ?? "pt");
   // idioma FALADO (o que está no áudio; "auto" detecta) é separado do idioma DESEJADO das legendas ("same" = sem tradução)
@@ -251,12 +274,29 @@ export function CaptionsPanel({
                 if (f) void importSrt(f);
               }}
             />
+            {savedNow?.kind === "reusable" && onUseSaved && (
+              <Button type="button" size="sm" variant="outline" onClick={() => onUseSaved(media, savedNow.best)} disabled={!edit || transcribe.phase === "running"} data-testid="captions-use-saved">
+                <FileText className="size-3.5" aria-hidden /> Usar transcrição salva
+              </Button>
+            )}
             {track && (
               <Button type="button" size="sm" variant="ghost" onClick={() => onChange(removeTrack(caps, media))} disabled={!edit}>
                 <Trash2 className="size-3.5" aria-hidden /> Remover
               </Button>
             )}
           </div>
+          {savedNow?.kind === "reusable" && (
+            <p className="text-[11px] text-muted-foreground" data-testid="captions-saved-info">
+              Transcrição salva deste arquivo:{" "}
+              {[savedNow.best.language ? LANG_LABEL[savedNow.best.language as TranscribeLanguage] ?? savedNow.best.language : null, `${savedNow.best.segments.length} trechos`, savedNow.best.wordTimes === "real" ? "tempo por palavra" : "sem tempo por palavra", new Date(savedNow.best.createdAt).toLocaleDateString("pt-BR")].filter(Boolean).join(" · ")}
+              . Usar não consome cota{track?.cues.length ? " e substitui as legendas atuais deste vídeo (dá para desfazer)" : ""}.
+            </p>
+          )}
+          {savedNow?.kind === "incompatible" && (
+            <p className="text-[11px] text-muted-foreground" data-testid="captions-saved-info">
+              {savedNow.reason === "file_changed" ? "Há transcrição antiga, mas de outra versão do arquivo: não é reutilizada." : "Há transcrição salva, mas em outro idioma."}
+            </p>
+          )}
           {transcribe.phase === "running" && transcribe.message && (
             <p className="text-xs text-muted-foreground" aria-live="polite">
               {transcribe.message}

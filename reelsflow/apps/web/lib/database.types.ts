@@ -62,6 +62,10 @@ export type MediaAssetRow = {
   probed_at: string | null;
   default_caption: string | null;
   default_hashtags: string[];
+  /** V5.0 (migration 73): tags desnormalizadas por gatilho e texto de busca sem acento (coluna gerada) */
+  tag_ids: string[];
+  tag_names: string;
+  search_text: string;
   upload_expires_at: string | null;
   deleted_at: string | null;
   created_at: string;
@@ -273,6 +277,24 @@ export type Database = {
         Row: { id: string; workspace_id: string; name: string; created_by: string | null; created_at: string; updated_at: string };
         Insert: { workspace_id: string; name: string; created_by: string };
         Update: { name?: string };
+        Relationships: [];
+      };
+      brand_kits: {
+        Row: { id: string; workspace_id: string; name: string; config: Json; created_by: string | null; created_at: string; updated_at: string };
+        Insert: { workspace_id: string; name: string; config: Json; created_by: string };
+        Update: { name?: string; config?: Json };
+        Relationships: [];
+      };
+      media_tags: {
+        Row: { id: string; workspace_id: string; name: string; color: string | null; created_by: string | null; created_at: string; updated_at: string };
+        Insert: { workspace_id: string; name: string; color?: string | null; created_by: string };
+        Update: { name?: string; color?: string | null };
+        Relationships: [];
+      };
+      media_tag_items: {
+        Row: { tag_id: string; media_asset_id: string; workspace_id: string; added_at: string };
+        Insert: { tag_id: string; media_asset_id: string; workspace_id: string };
+        Update: never;
         Relationships: [];
       };
       collection_items: {

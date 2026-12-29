@@ -14,8 +14,11 @@ const state = {
 };
 (window as unknown as { __fake: typeof state }).__fake = state;
 
+/** V5.0: versão (sha256) sintética de toda mídia do harness: a transcrição falsa é do mesmo arquivo. */
+export const FAKE_SHA = "a".repeat(64);
 function tableQuery(table: string) {
   let patch: Row | null = null;
+  let inVals: unknown[] = [];
   const q = {
     update(p: Row) {
       patch = p;
@@ -45,13 +48,21 @@ function tableQuery(table: string) {
     order() {
       return q;
     },
-    in() {
+    in(_col: string, vals: unknown[]) {
+      inVals = Array.isArray(vals) ? vals : [];
+      // V5.0: versão do arquivo das mídias (reutilização de transcrição)
+      if (table === "media_assets") {
+        const list = Promise.resolve({ data: inVals.map((id) => ({ id, sha256: FAKE_SHA })), error: null });
+        return Object.assign(Object.create(q), { then: list.then.bind(list) });
+      }
       return q;
     },
     limit() {
       // V4: transcrições salvas da mídia (?transcript / ?old-transcript no harness do Studio)
       if (table === "studio_transcripts") {
-        const t = (window as unknown as { __fakeTranscript?: Row }).__fakeTranscript;
+        const raw = (window as unknown as { __fakeTranscript?: Row }).__fakeTranscript;
+        // V5.0: campos de versão/idioma com padrão (mesmo arquivo, português, motor atual)
+        const t = raw ? { id: "transcricao-sintetica", media_id: inVals[0] ?? "media", media_sha256: FAKE_SHA, language: "pt", engine_version: 2, created_at: "2026-12-29T10:00:00Z", ...raw } : undefined;
         const list = Promise.resolve({ data: t ? [t] : [], error: null });
         // lista (Studio) ou .maybeSingle() (Auto Clips)
         return { then: list.then.bind(list), maybeSingle: () => Promise.resolve({ data: t ?? null, error: null }) };

@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { signReadUrls } from "@/lib/storage/object-store";
-import { BULK_MAX, buildBulkStudio, can, collectionNameSchema, extraHashtags, fieldErrors, normalizeBulkPreset, normalizeHashtags, updateMediaSchema, type TranscriptSegment } from "@reelsflow/domain";
+import { BULK_MAX, buildBulkStudio, can, normalizeBrandKit, pickReusableTranscript, type BrandKit, type SavedTranscriptRow, collectionNameSchema, extraHashtags, fieldErrors, normalizeBulkPreset, normalizeHashtags, updateMediaSchema, type TranscriptSegment } from "@reelsflow/domain";
 import type { Json } from "@/lib/database.types";
 import type { ActionState } from "@/lib/action-state";
 import { requireWorkspace } from "@/lib/session";
@@ -146,7 +146,7 @@ export type BulkStudioResult =
  * Edição em massa: um rascunho do Studio por vídeo com o mesmo ajuste. Sem exportar, sem publicar e sem IA —
  * legendas só quando o vídeo já tem transcrição salva no idioma escolhido.
  */
-export async function bulkStudioAction(slug: string, mediaIds: string[], rawPreset: unknown): Promise<BulkStudioResult> {
+export async function bulkStudioAction(slug: string, mediaIds: string[], rawPreset: unknown, brandKitId?: string | null): Promise<BulkStudioResult> {
   const { workspace, user, role } = await requireWorkspace(slug);
   if (!can(role, "editContent")) return { ok: false, message: "Você não tem permissão para criar projetos." };
   const list = [...new Set(ids(mediaIds))];
@@ -156,7 +156,7 @@ export async function bulkStudioAction(slug: string, mediaIds: string[], rawPres
   const supabase = await createClient();
   const { data: media, error } = await supabase
     .from("media_assets")
-    .select("id, name, duration_ms, status, mime_type, deleted_at")
+    .select("id, name, duration_ms, status, mime_type, deleted_at, sha256")
     .eq("workspace_id", workspace.id)
     .in("id", list);
   if (error) return { ok: false, message: "Não foi possível ler os vídeos selecionados." };
@@ -167,18 +167,30 @@ export async function bulkStudioAction(slug: string, mediaIds: string[], rawPres
     return !why;
   });
   if (!usable.length) return { ok: true, created: [], skipped };
+  // V5.0: kit de identidade visual (opcional), lido com a RLS do usuário e do MESMO workspace
+  let brand: BrandKit | null = null;
+  if (brandKitId) {
+    const { data: k } = await supabase.from("brand_kits").select("config").eq("id", brandKitId).eq("workspace_id", workspace.id).maybeSingle();
+    if (!k) return { ok: false, message: "Kit da marca não encontrado." };
+    brand = normalizeBrandKit(k.config);
+  }
+  // V5.0: só transcrição compatível (mesmo arquivo pela versão sha256, idioma pedido ou detectado), sem IA
   const segs = new Map<string, TranscriptSegment[]>();
   if (preset.captions) {
     const { data: tr } = await supabase
       .from("studio_transcripts")
-      .select("media_id, segments, created_at")
+      .select("id, media_id, media_sha256, language, detected_language, engine_version, created_at, segments")
+      .eq("workspace_id", workspace.id)
       .in("media_id", usable.map((m) => m.id))
-      .eq("language", preset.language)
-      .order("created_at", { ascending: false });
-    for (const row of tr ?? []) if (!segs.has(row.media_id) && Array.isArray(row.segments)) segs.set(row.media_id, row.segments as unknown as TranscriptSegment[]);
+      .order("created_at", { ascending: false })
+      .limit(200);
+    for (const m of usable) {
+      const v = pickReusableTranscript((tr ?? []) as SavedTranscriptRow[], { id: m.id, sha256: m.sha256 }, preset.language);
+      if (v.kind === "reusable") segs.set(m.id, v.best.segments);
+    }
   }
   const rows = usable.map((m) => {
-    const b = buildBulkStudio({ id: m.id, name: m.name, durationS: m.duration_ms! / 1000 }, preset, segs.get(m.id));
+    const b = buildBulkStudio({ id: m.id, name: m.name, durationS: m.duration_ms! / 1000 }, preset, segs.get(m.id), brand);
     return {
       workspace_id: workspace.id,
       created_by: user.id,

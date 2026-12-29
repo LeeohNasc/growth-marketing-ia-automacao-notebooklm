@@ -23,7 +23,8 @@ const LANG: Record<(typeof TRANSCRIBE_LANGUAGES)[number], string> = { pt: "Portu
 const FORMAT_LABEL: Record<(typeof STUDIO_FORMATS)[number], string> = { "9:16": "Vertical 9:16", "1:1": "Quadrado 1:1", "4:5": "Retrato 4:5", "16:9": "Horizontal 16:9" };
 
 /** Edição em massa: mesmo ajuste para vários vídeos → um rascunho do Studio por vídeo (nada é exportado ou publicado). */
-export function BulkEdit({ slug, mediaIds, className, onDone }: { slug: string; mediaIds: string[]; className?: string; onDone: () => void }) {
+export function BulkEdit({ slug, mediaIds, className, onDone, brandKits = [] }: { slug: string; mediaIds: string[]; className?: string; onDone: () => void; brandKits?: { id: string; name: string; format: BulkPreset["format"] }[] }) {
+  const [brandId, setBrandId] = useState("");
   const [open, setOpen] = useState(false);
   const [p, setP] = useState<BulkPreset>(DEFAULT_BULK_PRESET);
   const [result, setResult] = useState<BulkStudioResult | null>(null);
@@ -69,6 +70,28 @@ export function BulkEdit({ slug, mediaIds, className, onDone }: { slug: string; 
           ) : (
             <div className="grid gap-3 text-sm">
               {tooMany && <p className="text-destructive">Selecione no máximo {BULK_MAX} vídeos por vez.</p>}
+              {brandKits.length > 0 && (
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Kit da marca
+                  <NativeSelect
+                    value={brandId}
+                    onChange={(e) => {
+                      setBrandId(e.target.value);
+                      const k = brandKits.find((x) => x.id === e.target.value);
+                      if (k) set({ format: k.format });
+                    }}
+                    data-testid="bulk-edit-brand"
+                  >
+                    <option value="">Nenhum kit</option>
+                    {brandKits.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  {brandId && <span className="text-[11px]">As legendas e a marca-d&apos;água seguem o kit (o estilo abaixo é ignorado).</span>}
+                </label>
+              )}
               <label className="grid gap-1 text-xs text-muted-foreground">
                 Formato
                 <NativeSelect value={p.format} onChange={(e) => set({ format: STUDIO_FORMATS.find((f) => f === e.target.value) ?? "9:16" })}>
@@ -125,7 +148,7 @@ export function BulkEdit({ slug, mediaIds, className, onDone }: { slug: string; 
                       ))}
                     </NativeSelect>
                   </label>
-                  <p className="col-span-2 text-[11px] text-muted-foreground">Sem custo de IA: vídeos sem transcrição salva ficam sem legendas (dá para transcrever depois, no Studio).</p>
+                  <p className="col-span-2 text-[11px] text-muted-foreground">Sem custo de IA: usa a transcrição salva do mesmo arquivo, no idioma escolhido. Vídeos sem ela ficam sem legendas (dá para transcrever depois, no Studio).</p>
                 </div>
               )}
               {result && !result.ok && (
@@ -139,7 +162,7 @@ export function BulkEdit({ slug, mediaIds, className, onDone }: { slug: string; 
             {result?.ok ? (
               <Button onClick={() => (setOpen(false), onDone())}>Concluir</Button>
             ) : (
-              <Button disabled={pending || tooMany || !mediaIds.length} onClick={() => start(async () => setResult(await bulkStudioAction(slug, mediaIds, p)))} data-testid="bulk-edit-run">
+              <Button disabled={pending || tooMany || !mediaIds.length} onClick={() => start(async () => setResult(await bulkStudioAction(slug, mediaIds, p, brandId || null)))} data-testid="bulk-edit-run">
                 {pending && <Loader2 className="animate-spin" />} Criar {mediaIds.length} rascunho(s)
               </Button>
             )}

@@ -582,3 +582,14 @@ Autorização: cota de IA até US$ 0,01 com vídeo sintético de cerca de 1 min.
   desfazer/refazer; ajuste da legenda ao TikTok elimina alertas nas 4 redes; nenhuma chamada paga; 0 erros.
 - Dados criados (nada excluído): mídia `zellon-v41-palavras-27s` + transcrição; 1 projeto do Studio no workspace do
   Auto Clips.
+
+## V5.0 Creative Productivity (29/12/2026, homologação)
+| Conjunto | Onde | Resultado | Tipo |
+|---|---|---|---|
+| Domínio | local | 519/519 | real |
+| Banco 1→73 (RLS, rotas, worker) | PG16 efêmero | 459/459; 64 ok/7 pulados; 177 ok/10 pulados | real |
+| e2e completo | Chromium local | 121 ok, 6 pulados, 0 falhas | real (Supabase falso) |
+| Mig 73 aplicada + contagens + RLS + advisors | homologação | iguais; 11 políticas; nada novo | real |
+| Kit, tags, busca sem acento, Studio, transcrição salva | homologação `dpl_BZcHyv…` | ok; 0 IA; 0 erros; dados de teste removidos | real |
+| Exportação com kit (logotipo) nos Cortes automáticos | — | **não executado** | pendente |
+Detalhes: [V5_SCOPE.md](V5_SCOPE.md).

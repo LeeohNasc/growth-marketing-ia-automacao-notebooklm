@@ -242,6 +242,7 @@ const es: Messages = {
       library: "Biblioteca",
       create: "Proyectos",
       templates: "Plantillas de publicación",
+      brand: "Identidad visual",
       analytics: "Resultados",
       ai: "Asistente",
       "ai/plan": "Calendario editorial",

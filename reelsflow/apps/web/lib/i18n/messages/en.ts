@@ -241,6 +241,7 @@ const en: Messages = {
       library: "Library",
       create: "Projects",
       templates: "Post templates",
+      brand: "Brand kit",
       analytics: "Results",
       ai: "Assistant",
       "ai/plan": "Editorial calendar",

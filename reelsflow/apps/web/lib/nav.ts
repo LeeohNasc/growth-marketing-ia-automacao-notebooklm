@@ -100,6 +100,7 @@ export const NAV_ITEMS: NavItem[] = [
     sections: [
       { path: "create", label: "Projetos" },
       { path: "templates", label: "Modelos de publicação" },
+      { path: "brand", label: "Identidade visual" },
     ],
   },
   {

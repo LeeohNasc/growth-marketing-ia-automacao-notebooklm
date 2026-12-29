@@ -244,6 +244,7 @@ const ptBR = {
       library: "Biblioteca",
       create: "Projetos",
       templates: "Modelos de publicação",
+      brand: "Identidade visual",
       analytics: "Resultados",
       ai: "Assistente",
       "ai/plan": "Calendário editorial",

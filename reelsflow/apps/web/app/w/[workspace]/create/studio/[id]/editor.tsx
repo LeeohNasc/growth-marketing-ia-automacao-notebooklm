@@ -43,6 +43,7 @@ import {
   PictureInPicture2,
   VolumeX,
   Volume2,
+  Keyboard,
 } from "lucide-react";
 import {
   adjacentTimelinePoint,
@@ -120,6 +121,10 @@ import {
   setWatermark, watermarkRect, silentRanges, removeSourceRange, applySilenceRemoval,
   SAFE_PLATFORMS, SAFE_PLATFORM_LABEL, SAFE_SIDE_LABEL, SAFE_ZONES, safeZoneIssues, fitCaptionToSafeZone, setCaptionStyle, type SafePlatform,
   formatClock,
+  pickReusableTranscript,
+  type ReusableTranscript,
+  type ReuseVerdict,
+  type SavedTranscriptRow,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
 import { measureSourceLoudness, measureSoundRegions } from "@/lib/studio/loudness";
@@ -150,7 +155,7 @@ import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio
 import { TextPanel } from "./text-panel";
 import { CaptionsPanel, type CaptionSaveState, type TranscribeState } from "./captions-panel";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
-import { transcribeMedia } from "@/lib/studio/transcribe-client";
+import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
 import { translateSegments } from "@/lib/studio/translate-client";
 import { Timeline } from "./timeline";
 import { Narration } from "./narration";
@@ -160,6 +165,9 @@ import { drawTransition } from "@/lib/studio/transition-draw";
 import { useTimelineThumbnails } from "@/lib/studio/use-timeline-thumbnails";
 import type { WaveformResult } from "@/lib/studio/timeline-waveform";
 import { useTimelineWaveforms } from "@/lib/studio/use-timeline-waveforms";
+import { shortcutBlocked } from "@/lib/studio/shortcuts";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { BrandApply, type StudioBrandKit } from "./brand-apply";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string; kind: "video" | "audio" };
 type Source = { blob: Blob; url: string; info: StudioSourceInfo };
@@ -173,6 +181,8 @@ type Props = {
   library: LibraryVideo[];
   /** imagens da Biblioteca (marca d'água) */
   images?: LibraryImage[];
+  /** V5.0: kits de identidade visual do workspace (ausente = recurso indisponível neste ambiente) */
+  brandKits?: StudioBrandKit[];
 };
 const TOOL_LABEL: Record<Tool, string> = { media: "Vídeos", trim: "Cortar", captions: "Legendas", frame: "Enquadrar", audio: "Áudio", text: "Texto", export: "Exportar" };
 /** Ferramentas da barra horizontal (Studio 5.0). "export" é o modo do painel aberto pelo botão Exportar. */
@@ -222,7 +232,6 @@ async function sniffAudio(file: Blob): Promise<"audio/mpeg" | "audio/mp4" | null
   if (at(4, "ftyp")) return "audio/mp4";
   return null;
 }
-const isTyping = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 
 /** Campo numérico em segundos: mantém o texto digitado (ex.: "1," ou "1.") e só aplica valores completos. */
 function SecondsField({ label, value, onCommit, disabled }: { label: string; value: number; onCommit: (v: number) => void; disabled?: boolean }) {
@@ -339,6 +348,9 @@ export function StudioEditor(props: Props) {
   const [snapping, setSnapping] = useState(true);
   const [showWaveforms, setShowWaveforms] = useState(false);
   const [markers, setMarkers] = useState<number[]>([]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // V5.0: ações dos atalhos definidas depois do efeito do teclado (a ref evita depender da ordem)
+  const shortcutRef = useRef<{ toggleMarker: () => void; jump: (dir: -1 | 1) => void }>({ toggleMarker: () => {}, jump: () => {} });
   const markerKey = `zellon:studio:markers:${props.workspaceId}:${props.project.id}`;
   useEffect(() => {
     try {
@@ -1487,6 +1499,44 @@ export function StudioEditor(props: Props) {
     [library, props.slug, props.workspaceId, sources, supabase, changeCaps],
   );
 
+  // V5.0: reutiliza a transcrição salva do MESMO arquivo (sha256) deste workspace, sem nova chamada de IA.
+  const findSaved = useCallback(
+    async (mediaId: string): Promise<ReuseVerdict> => {
+      const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
+      const [tr, ma] = await Promise.all([
+        supabase
+          .from("studio_transcripts")
+          .select("id, media_id, media_sha256, language, detected_language, engine_version, created_at, segments")
+          .eq("workspace_id", props.workspaceId)
+          .in("media_id", ids)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabase.from("media_assets").select("id, sha256").eq("workspace_id", props.workspaceId).in("id", ids),
+      ]);
+      if (tr.error || ma.error) return { kind: "none" };
+      const verdicts = ids.map((id) => pickReusableTranscript((tr.data ?? []) as SavedTranscriptRow[], { id, sha256: ma.data?.find((m) => m.id === id)?.sha256 ?? null }));
+      return verdicts.find((v) => v.kind === "reusable") ?? verdicts.find((v) => v.kind === "incompatible") ?? { kind: "none" };
+    },
+    [supabase, props.workspaceId],
+  );
+  const applySavedTranscript = useCallback(
+    (mediaId: string, saved: ReusableTranscript) => {
+      const lang = TRANSCRIBE_LANGUAGES.find((l) => l === saved.language);
+      if (!lang) {
+        setTranscribe({ phase: "error", message: "A transcrição salva está em um idioma sem legenda disponível. Use Gerar legendas para traduzir." });
+        return;
+      }
+      const cues = segmentsToCues(saved.segments, { idPrefix: `r${Date.now().toString(36)}` });
+      if (!cues.length) {
+        setTranscribe({ phase: "error", message: "A transcrição salva não tem falas." });
+        return;
+      }
+      changeCaps((c) => setTrack(c, mediaId, { language: lang, source: "transcript", cues }));
+      setTranscribe({ phase: "idle" });
+    },
+    [changeCaps],
+  );
+
   const togglePlay = useCallback(() => {
     if (total <= 0) return;
     ensureAudio(); // gesto da pessoa: libera o áudio da prévia
@@ -1640,7 +1690,12 @@ export function StudioEditor(props: Props) {
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.defaultPrevented) return;
+      if (shortcutBlocked(e)) return;
+      if (!e.ctrlKey && !e.metaKey && e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
       if (e.key === "Escape" && focus) {
         e.preventDefault();
         exitFocus();
@@ -1669,6 +1724,12 @@ export function StudioEditor(props: Props) {
         e.preventDefault();
         setPlaying(false);
         splitHere();
+      } else if (!mod && !e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        shortcutRef.current.toggleMarker();
+      } else if (!mod && (e.key === "[" || e.key === "]")) {
+        e.preventDefault();
+        shortcutRef.current.jump(e.key === "[" ? -1 : 1);
       } else if (!mod && (e.key === "Delete" || e.key === "Backspace") && selectedTextRef.current) {
         e.preventDefault();
         removeSelectedText();
@@ -1830,6 +1891,12 @@ export function StudioEditor(props: Props) {
     setPlaying(false);
     seek(point);
   };
+  shortcutRef.current = {
+    toggleMarker: () => {
+      if (edit && total > 0 && (currentMarker !== undefined || markers.length < MAX_TIMELINE_MARKERS)) toggleMarker();
+    },
+    jump: (dir) => navigatePoint(dir < 0 ? previousPoint : nextPoint),
+  };
   const toolBtn = (k: Tool, Icon: typeof Film, label: string) => (
     <button
       type="button"
@@ -1914,6 +1981,19 @@ export function StudioEditor(props: Props) {
           ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
           actions={
             <>
+              {props.canEdit && props.brandKits && (
+                <BrandApply
+                  slug={props.slug}
+                  kits={props.brandKits}
+                  cfg={cfg}
+                  caps={caps}
+                  disabled={busy}
+                  onApply={(next, prev) => {
+                    if (next.cfg !== prev.cfg) apply(() => next.cfg);
+                    if (next.caps !== prev.caps) changeCaps(next.caps);
+                  }}
+                />
+              )}
               <Button type="button" size="icon" variant="ghost" className="size-8" onClick={undo} disabled={undoDisabled} aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)">
                 <Undo2 />
               </Button>
@@ -2321,6 +2401,8 @@ export function StudioEditor(props: Props) {
               fontError={capFontError}
               onChange={changeCaps}
               onTranscribe={(m, l, tg) => void runTranscribe(m, l, tg)}
+              findSaved={findSaved}
+              onUseSaved={applySavedTranscript}
               onSeek={(x) => {
                 setPlaying(false);
                 setT(x);
@@ -2890,6 +2972,7 @@ export function StudioEditor(props: Props) {
           </span>
           {showWaveforms && waveformPending > 0 && <span role="status" className="text-[11px]">{playing || busy ? "Ondas pausadas" : `Preparando ondas · ${waveformPending} restantes`}</span>}
           <div className="ml-auto flex flex-wrap items-center gap-0.5" role="group" aria-label="Controles da linha do tempo">
+            <Button type="button" size="icon" variant="ghost" className="size-8" onClick={() => setShortcutsOpen(true)} aria-label="Atalhos do teclado" title="Atalhos do teclado (?)" data-testid="studio-shortcuts-open"><Keyboard /></Button>
             <Button type="button" size="sm" variant={showWaveforms ? "secondary" : "ghost"} className="h-8 gap-1 px-2 text-[11px]" disabled={waveformIds.length === 0 && !showWaveforms} aria-pressed={showWaveforms} aria-label="Ondas de áudio" title="Mostrar picos do áudio original na timeline (processamento local)" onClick={() => setShowWaveforms((value) => !value)}><AudioWaveform /> Ondas</Button>
             <Button type="button" size="icon" variant="ghost" className="size-8" disabled={previousPoint === null} onClick={() => navigatePoint(previousPoint)} aria-label="Ir ao corte ou marcador anterior" title="Corte ou marcador anterior"><SkipBack /></Button>
             <Button type="button" size="icon" variant="ghost" className="size-8" disabled={nextPoint === null} onClick={() => navigatePoint(nextPoint)} aria-label="Ir ao próximo corte ou marcador" title="Próximo corte ou marcador"><SkipForward /></Button>
@@ -2972,6 +3055,7 @@ export function StudioEditor(props: Props) {
           onMoveOverlay={(id, startAtS) => apply((c) => updateOverlay(c, id, { startAtS }), `ov-time-${id}`)}
         />
       </section>
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );
 }

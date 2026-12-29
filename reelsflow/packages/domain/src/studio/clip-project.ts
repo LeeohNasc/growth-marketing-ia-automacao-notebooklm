@@ -10,6 +10,8 @@ import type { TranscribeLanguage, TranscriptSegment } from "./transcript";
 import { normalizeColor, type ClipColor } from "./color";
 import type { StudioFontId } from "./fonts";
 import { SAFE_ZONES, fitCaptionToSafeZone, type SafePlatform } from "./safe-zones";
+import { brandCaptionStyle, brandWatermark, type BrandKit } from "./brand-kit";
+import { setWatermark } from "./timeline";
 
 /**
  * Destinos: formato do quadro + altura da legenda fora das áreas que a interface de cada app cobre (botões laterais,
@@ -40,6 +42,8 @@ export type ClipProjectInput = {
   captions?: { segments: TranscriptSegment[]; language: TranscribeLanguage; preset: CaptionPreset; font?: StudioFontId } | null;
   /** Creative Library: filtro + ajustes do corte inteiro (mesma cor do Editor de vídeo; a mídia original não muda). */
   color?: ClipColor | null;
+  /** V5.0: kit de identidade visual (cópia do estilo: legenda e marca-d'água); ausente = comportamento anterior */
+  brand?: BrandKit | null;
 };
 
 export function buildClipProject(x: ClipProjectInput): { title: string; config: StudioConfig; captions: StudioCaptions | null } {
@@ -49,14 +53,20 @@ export function buildClipProject(x: ClipProjectInput): { title: string; config: 
   const clip = { ...makeClip("c1", x.mediaId, x.sourceDurationS), inS, outS, offsetX: x.offsetX ?? 0, zoom: x.zoom ?? 1, ...(color ? { color } : {}) };
   const dest = x.destination ? CLIP_DESTINATION_SPEC[x.destination] : null;
   const format = dest?.format ?? x.format;
-  const config = normalizeStudio({ version: 1, clips: [clip], music: null, ...(format && format !== "9:16" ? { format } : {}) });
+  let config = normalizeStudio({ version: 1, clips: [clip], music: null, ...(format && format !== "9:16" ? { format } : {}) });
+  const wm = x.brand ? brandWatermark(x.brand) : null;
+  if (wm) config = setWatermark(config, wm);
   let captions: StudioCaptions | null = null;
   if (x.captions) {
     // só os segmentos que tocam o trecho (o resto não aparece e ocupa espaço)
     const segs = x.captions.segments.filter((s) => s.e > inS && s.s < outS);
     const cues = segmentsToCues(segs, { idPrefix: "a" });
     if (cues.length) {
-      captions = normalizeCaptions({ version: 1, style: { balance: true, ...(dest?.safe ? fitCaptionToSafeZone({ ...CAPTION_PRESETS[x.captions.preset], y: dest.captionY }, dest.safe) : { ...CAPTION_PRESETS[x.captions.preset], ...(dest ? { y: dest.captionY } : {}) }), ...(x.captions.font ? { font: x.captions.font } : {}) }, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
+      const style = x.brand
+        ? brandCaptionStyle(x.brand, { platform: dest ? (dest.safe ?? null) : undefined, ...(dest ? { y: dest.captionY } : {}) })
+        : null;
+      if (style) captions = normalizeCaptions({ version: 1, style, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
+      else captions = normalizeCaptions({ version: 1, style: { balance: true, ...(dest?.safe ? fitCaptionToSafeZone({ ...CAPTION_PRESETS[x.captions.preset], y: dest.captionY }, dest.safe) : { ...CAPTION_PRESETS[x.captions.preset], ...(dest ? { y: dest.captionY } : {}) }), ...(x.captions.font ? { font: x.captions.font } : {}) }, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
     }
   }
   const title = (x.candidate.title || "Corte").replace(/\s+/g, " ").trim().slice(0, 110);

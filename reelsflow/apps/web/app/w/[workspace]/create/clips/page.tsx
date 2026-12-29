@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { can } from "@reelsflow/domain";
+import { can, normalizeBrandKit } from "@reelsflow/domain";
 import { StudioShell } from "@/components/studio-shell";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -36,9 +36,11 @@ export default async function AutoClipsPage({ params, searchParams }: { params: 
     createdAt: m.created_at,
     thumbUrl: m.thumbnail_path ? (thumbs.get(m.thumbnail_path) ?? null) : null,
   }));
+  const { data: kits, error: kitsErr } = await supabase.from("brand_kits").select("id, name, config").eq("workspace_id", workspace.id).order("name").limit(20);
+  const brandKits = kitsErr ? [] : (kits ?? []).map((k) => ({ id: k.id, name: k.name, kit: normalizeBrandKit(k.config) }));
   return (
     <StudioShell backHref={`/w/${slug}/create`} backLabel="Voltar para Studio" tool="Auto Clips" fill bare>
-      <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} aiAvailable={process.env.CLIPS_AI_ENABLED === "1" && can(role, "editContent")} initialMediaId={typeof initialMediaId === "string" ? initialMediaId : undefined} maxBytes={await maxUploadBytes(workspace.id)} storage={await storageCapacity(workspace.id)} />
+      <AutoClips slug={slug} workspaceId={workspace.id} userId={user.id} canEdit={can(role, "editContent")} videos={videos} captionsAvailable={!capErr} aiAvailable={process.env.CLIPS_AI_ENABLED === "1" && can(role, "editContent")} initialMediaId={typeof initialMediaId === "string" ? initialMediaId : undefined} maxBytes={await maxUploadBytes(workspace.id)} storage={await storageCapacity(workspace.id)} brandKits={brandKits} />
     </StudioShell>
   );
 }

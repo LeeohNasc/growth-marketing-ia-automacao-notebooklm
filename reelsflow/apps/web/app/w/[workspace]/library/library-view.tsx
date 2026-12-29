@@ -27,6 +27,7 @@ import {
   Upload,
   X,
   type LucideIcon,
+  Tag,
 } from "lucide-react";
 import {
   MEDIA_FAILURE_LABELS,
@@ -47,7 +48,7 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { initialActionState } from "@/lib/action-state";
-import type { LibraryItem } from "@/lib/media";
+import type { LibraryItem, LibraryTag } from "@/lib/media";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { cn } from "@/lib/utils";
 import {
@@ -64,9 +65,10 @@ import {
 } from "./actions";
 import { useConfirm } from "@/components/ui/confirm";
 import { BulkEdit } from "./bulk-edit";
+import { TagBulk, TagChip, TagManager } from "./tags-ui";
 import { formatDate } from "@/lib/format";
 
-type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean };
+type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean; tags: string[]; kind: string };
 type Props = {
   slug: string;
   canEdit: boolean;
@@ -76,6 +78,10 @@ type Props = {
   pageCount: number;
   sort: string;
   collections: { id: string; name: string }[];
+  /** V5.0: tags do workspace */
+  tags: LibraryTag[];
+  /** V5.0: kits de identidade visual (edição em massa) */
+  brandKits?: { id: string; name: string; format: "9:16" | "1:1" | "4:5" | "16:9" }[];
   filters: Filters;
   /** Área de envio (renderizada no servidor), mostrada no topo da coluna principal. */
   uploader?: React.ReactNode;
@@ -84,7 +90,10 @@ type Props = {
 const STATUS_VARIANT = { ready: "success", failed: "outline", uploaded: "secondary", processing: "secondary", uploading: "secondary" } as const;
 
 export function LibraryView(props: Props) {
-  const { slug, canEdit, items, collections, filters } = props;
+  const { slug, canEdit, items, collections, filters, tags } = props;
+  const tagById = new Map(tags.map((t) => [t.id, t]));
+  const activeTags = filters.tags.map((id) => tagById.get(id)).filter((t): t is LibraryTag => !!t);
+  const tagHref = (id: string) => href({ tags: (filters.tags.includes(id) ? filters.tags.filter((x) => x !== id) : [...filters.tags, id]).join(",") || null });
   const router = useRouter();
   const sp = useSearchParams();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -135,7 +144,7 @@ export function LibraryView(props: Props) {
 
   const currentCollection = collections.find((c) => c.id === filters.collection);
   const single = sel.length === 1 ? items.find((i) => i.id === sel[0]) : undefined;
-  const filtered = Boolean(filters.q || filters.status || filters.collection || filters.trash);
+  const filtered = Boolean(filters.q || filters.status || filters.collection || filters.trash || filters.tags.length || filters.kind);
   const darkBtn = "border-white/10 bg-sidebar-card text-white shadow-none hover:bg-sidebar-card-hover hover:text-white";
 
   return (
@@ -160,6 +169,15 @@ export function LibraryView(props: Props) {
           ))}
           {canEdit && <NewCollection slug={slug} onDone={(m) => setNotice(m)} variant="link" />}
         </SideGroup>
+        <SideGroup label="Tags">
+          {tags.length === 0 && <span className="px-2 text-xs text-muted-foreground">Nenhuma tag.</span>}
+          {tags.map((t) => (
+            <SideLink key={t.id} href={tagHref(t.id)} active={filters.tags.includes(t.id)} icon={Tag}>
+              {t.name}
+            </SideLink>
+          ))}
+          {canEdit && <TagManager slug={slug} tags={tags} onDone={(m) => (setNotice(m), router.refresh())} />}
+        </SideGroup>
         <SideGroup label="Outros">
           <SideLink href={href({ trash: filters.trash ? null : "1", collection: null, sort: null })} active={filters.trash} icon={Trash2}>
             Lixeira
@@ -177,11 +195,13 @@ export function LibraryView(props: Props) {
             {filters.collection && <input type="hidden" name="collection" value={filters.collection} />}
             {filters.trash && <input type="hidden" name="trash" value="1" />}
             {filters.view === "list" && <input type="hidden" name="view" value="list" />}
+            {filters.tags.length > 0 && <input type="hidden" name="tags" value={filters.tags.join(",")} />}
+            {filters.kind && <input type="hidden" name="kind" value={filters.kind} />}
             <Label htmlFor="q" className="sr-only">
-              Buscar por nome
+              Buscar por nome, legenda ou tag
             </Label>
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input id="q" name="q" defaultValue={filters.q} placeholder="Buscar por nome" className="h-9 pl-9" />
+            <Input id="q" name="q" defaultValue={filters.q} placeholder="Buscar por nome, legenda ou tag" className="h-9 pl-9" data-testid="library-search" />
           </form>
           {/* Filtros compactos abaixo de 1024 px (no desktop estão na coluna à esquerda). */}
           <div className="flex flex-wrap items-center gap-2 lg:hidden">
@@ -208,6 +228,22 @@ export function LibraryView(props: Props) {
               </Link>
             </Button>
           </div>
+          <NativeSelect aria-label="Tipo de arquivo" value={filters.kind} onChange={(e) => router.push(href({ kind: e.target.value }))} className="h-9 w-auto" data-testid="library-kind">
+            <option value="">Todos os tipos</option>
+            <option value="video">Vídeos</option>
+            <option value="image">Imagens</option>
+            <option value="audio">Áudios</option>
+          </NativeSelect>
+          {tags.length > 0 && (
+            <NativeSelect aria-label="Filtrar por tag" value="" onChange={(e) => e.target.value && router.push(tagHref(e.target.value))} className="h-9 w-auto max-w-44 lg:hidden" data-testid="library-tag-select">
+              <option value="">Filtrar por tag</option>
+              {tags.filter((t) => !filters.tags.includes(t.id)).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
           <span className="text-sm text-muted-foreground" aria-live="polite">
             {props.total} {props.total === 1 ? "arquivo" : "arquivos"}
             {currentCollection ? ` em “${currentCollection.name}”` : filters.trash ? " na lixeira" : ""}
@@ -236,6 +272,18 @@ export function LibraryView(props: Props) {
             </div>
           </div>
         </div>
+
+        {activeTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5" aria-label="Tags no filtro" data-testid="library-active-tags">
+            <span className="text-xs text-muted-foreground">Com todas as tags:</span>
+            {activeTags.map((t) => (
+              <TagChip key={t.id} tag={t} onRemove={() => router.push(tagHref(t.id))} />
+            ))}
+            <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs">
+              <Link href={href({ tags: null })}>Limpar tags</Link>
+            </Button>
+          </div>
+        )}
 
         {/* Ações secundárias: coleção atual, nova coleção (celular) e seleção da página. */}
         {canEdit && (items.length > 0 || currentCollection) && (
@@ -347,6 +395,14 @@ export function LibraryView(props: Props) {
                       <span className="truncate text-[0.8125rem] font-medium" title={item.name}>
                         {item.name}
                       </span>
+                      {item.tag_ids.length > 0 && (
+                        <span className="flex min-w-0 flex-wrap gap-1" data-testid="media-tags">
+                          {item.tag_ids.slice(0, 2).map((id) => tagById.get(id)).filter((t): t is LibraryTag => !!t).map((t) => (
+                            <TagChip key={t.id} tag={t} className="max-w-[7rem]" />
+                          ))}
+                          {item.tag_ids.length > 2 && <span className="text-[0.6875rem] text-muted-foreground">+{item.tag_ids.length - 2}</span>}
+                        </span>
+                      )}
                       <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                         {formatBytes(item.size_bytes)}
                         <CompatDots compat={item.compatibility as Compatibility | null} />
@@ -427,8 +483,9 @@ export function LibraryView(props: Props) {
                     Remover da coleção
                   </Button>
                 )}
+                <TagBulk slug={slug} tags={tags} mediaIds={sel} className={darkBtn} onDone={(m, ok) => { setNotice(m); if (ok) setSelected(new Set()); router.refresh(); }} />
                 {sel.length > 0 && items.some((i) => selected.has(i.id) && i.kind === "video") && (
-                  <BulkEdit slug={slug} className={darkBtn} mediaIds={items.filter((i) => selected.has(i.id) && i.kind === "video").map((i) => i.id)} onDone={() => (setSelected(new Set()), router.refresh())} />
+                  <BulkEdit slug={slug} brandKits={props.brandKits} className={darkBtn} mediaIds={items.filter((i) => selected.has(i.id) && i.kind === "video").map((i) => i.id)} onDone={() => (setSelected(new Set()), router.refresh())} />
                 )}
                 {selFailed > 0 && (
                   <Button size="sm" variant="outline" className={darkBtn} disabled={pending} onClick={() => run(() => retryProcessingAction(slug, sel), "{n} arquivo(s) enviado(s) para nova análise.")}>
