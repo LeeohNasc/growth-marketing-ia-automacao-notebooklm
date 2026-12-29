@@ -491,6 +491,8 @@ Credencial: a chave Sandbox salva no ambiente e injetada pelo proxy (nunca lida,
 | Estorno | `POST /v3/payments/{id}/refund` | ✅ `REFUNDED`; webhook em 2 s; volta imediata ao Starter; auditoria |
 | D1, verificação prévia | Candidatas no banco (sem idade mínima) = só `sub_g7o6i35r5d94ihzn`. Regra aplicada ao estado real: controlada = `abandon` em 29/12 09:23 UTC; paga/estornada = `keep` (payment_activity) | ✅ Só a abandonada elegível será afetada |
 | D1, cancelamento real | `ASAAS_ABANDON_CANCEL=1` só no projeto de homologação (`dpl_7368LQoZ44gyyYYpGCUYQpXHyo7p`) | ⏳ Conciliação de 29/12 09:23 UTC; conferência agendada para 09:45 |
+| D1, conferência (29/12 16:25 UTC) | Conciliação executou às 10:12:09 UTC. Asaas Sandbox: `sub_g7o6i35r5d94ihzn` INACTIVE/deleted=true; `pay_0_xgm2bix301do9w` e `pay_0_nxx742li9r3b8o` deleted=true. Banco: checkout `26a59ed6` expired com `abandoned_at`; assinatura de `e9fa33fd` provider_status canceled; audit 390 `billing.checkout_abandoned` result=abandoned. Paga `sub_ckrtbmhlrrsinhs8` (eb14b02a) ACTIVE, sem audit de abandono | ✅ D1 real validado |
+| Renovação, etapa 2 | Cobrança `pay_0_woqgefomacl2p8` (vencimento 28/01/2027, PENDING, ref. `eb14b02a…`) já existe | ⏸ Confirmação sandbox, cancelamento, estornos, remoção de `ASAAS_ABANDON_CANCEL` e limpeza de dados **não executados**: aguardam decisão do fundador (o workspace eb14b02a está em uso na validação do Auto Clips) |
 
 **Defeitos menores (código congelado, só registrados):**
 - **D2 (visual):** a tela de cobrança mostra "renovação/vale até 28 de janeiro", mas o período termina em 27/01 23:59 em Brasília (a data parece exibida em UTC).
