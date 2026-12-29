@@ -2888,6 +2888,7 @@ export function StudioEditor(props: Props) {
           }}
           onMoveText={(id, startS) => apply((c) => updateText(c, id, { startS }), `text-time-${id}`)}
           onTrimText={(id, patch) => apply((c) => updateText(c, id, patch), `text-trim-${id}`)}
+          onMusic={(patch) => apply((c) => updateMusic(c, patch), "music-timeline")}
           selectedSfx={selectedSfx}
           onSelectSfx={(id) => {
             setSelectedSfx(id);

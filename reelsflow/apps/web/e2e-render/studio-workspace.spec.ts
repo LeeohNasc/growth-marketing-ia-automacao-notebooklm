@@ -250,3 +250,51 @@ test("V3.1 — busca, favoritos e recentes em estilos de legenda, animações e 
   expect(bb!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
+
+test("V3.1 — faixa da música: mover, aparar começo e fim, teclado e desfazer", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html?audio-layers");
+  const bar = page.getByTestId("timeline-music");
+  await expect(bar).toBeVisible();
+  const btn = bar.getByRole("button", { name: /^Música:/ });
+  const span = async () => {
+    const m = /de (\d+):(\d+\.\d) a (\d+):(\d+\.\d)/.exec((await btn.getAttribute("aria-label"))!)!;
+    return [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])] as const;
+  };
+  const [f0, t0] = await span();
+  const drag = async (sel: string | null, dx: number) => {
+    const el = sel ? bar.getByTestId(sel) : bar;
+    await el.scrollIntoViewIfNeeded();
+    const b = (await el.boundingBox())!;
+    const x = sel ? b.x + b.width / 2 : b.x + b.width / 2;
+    await page.mouse.move(x, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, b.y + b.height / 2, { steps: 4 });
+    await page.mouse.move(x + dx, b.y + b.height / 2, { steps: 4 });
+    await page.mouse.up();
+  };
+  // aparar o fim: fica mais curta, começo igual
+  await drag("music-trim-out", -300); // curta o bastante para o movimento não esbarrar no fim do vídeo
+  const [f1, t1] = await span();
+  expect(f1).toBeCloseTo(f0, 1);
+  expect(t1).toBeLessThan(t0);
+  // mover: começo e fim andam juntos (mesma duração)
+  await drag(null, 50);
+  const [f2, t2] = await span();
+  expect(f2).toBeGreaterThan(f1);
+  expect(Math.abs(t2 - f2 - (t1 - f1))).toBeLessThanOrEqual(0.11); // exibição em décimos
+  // aparar o começo: começo anda, fim fica no lugar (o som não se desloca no vídeo)
+  await drag("music-trim-in", 40);
+  const [f3, t3] = await span();
+  expect(f3).toBeGreaterThan(f2);
+  expect(Math.abs(t3 - t2)).toBeLessThanOrEqual(0.11);
+  // teclado
+  await btn.focus();
+  await page.keyboard.press("ArrowLeft");
+  const [f4] = await span();
+  expect(f4).toBeCloseTo(f3 - 0.1, 1);
+  // desfazer até o original
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await span())[0]).toBeCloseTo(f0, 1);
+  await expect.poll(async () => (await span())[1]).toBeCloseTo(t0, 1);
+});

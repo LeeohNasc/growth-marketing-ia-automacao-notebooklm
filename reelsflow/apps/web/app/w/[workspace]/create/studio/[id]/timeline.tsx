@@ -62,7 +62,7 @@ export function Timeline({
   selectedText = null, onSelectText, onMoveText,
   selectedOverlay = null, onSelectOverlay, onMoveOverlay,
   captions = [], onSelectCaption, posters = {}, markers = [], snapping = true, showWaveforms = false, waveforms = {},
-  onTrimText, selectedSfx = null, onSelectSfx, onMoveSfx, onToggleTrack,
+  onTrimText, selectedSfx = null, onSelectSfx, onMoveSfx, onToggleTrack, onMusic,
 }: {
   cfg: StudioConfig;
   t: number;
@@ -89,6 +89,8 @@ export function Timeline({
   waveforms?: Record<string, WaveformResult>;
   /** V3: ajustar início/fim de um texto pelas bordas. */
   onTrimText?: (id: string, patch: { startS?: number; endS?: number }) => void;
+  /** V3.1: mover a música (início na linha do tempo) e aparar o começo/fim do trecho usado. */
+  onMusic?: (patch: { startAtS?: number; inS?: number; outS?: number }) => void;
   selectedSfx?: string | null;
   onSelectSfx?: (id: string) => void;
   onMoveSfx?: (id: string, atS: number) => void;
@@ -328,12 +330,45 @@ export function Timeline({
             </ul>
           )}
           <div className={cn(minor, trackMuted(cfg.audio, "music") && "opacity-50")} style={{ height: audioLaneH }} aria-label="Faixa da música">
-            {cfg.music && win ? (
-              <div className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border border-teal-400/50 bg-teal-400/10 px-2 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5")} style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}>
-                <span className="flex min-w-0 items-center gap-1"><Music size={13} className="shrink-0 text-teal-300" aria-hidden /><span className="truncate">{cfg.music.name ?? "Música"}</span></span>
-                {showWaveforms && <Waveform result={waveforms[cfg.music.mediaId]} inS={cfg.music.inS} outS={cfg.music.inS + win.to - win.from} muted={cfg.music.volume === 0} />}
-              </div>
-            ) : <p className="px-2 py-1.5 text-[11px] text-muted-foreground">{cfg.music ? "Música fora do vídeo" : "Sem música de fundo"}</p>}
+            {cfg.music && win ? (() => {
+              const m = cfg.music;
+              const len = m.outS - m.inS;
+              const movable = canEdit && Boolean(onMusic);
+              const moveTo = (v: number) => onMusic!({ startAtS: Math.max(0, Math.min(Math.max(0, total - 0.05), v)) });
+              // Aparar o começo mantém o som no mesmo lugar do vídeo (início e trecho andam juntos);
+              // o fim parte da borda visível (a música pode passar do fim do vídeo).
+              const trim = (e: DragEvent, edge: "in" | "out") => {
+                if (e.button !== 0) return;
+                e.stopPropagation(); e.preventDefault();
+                const s0 = m.startAtS, in0 = m.inS, visEnd = win.to;
+                dragPointer(e, (d) => {
+                  if (edge === "in") {
+                    const at = snapTimelineTime(Math.max(0, s0 + d / pxPerS), targets, pxPerS, snapping);
+                    const shift = Math.max(-in0, Math.min(at - s0, m.outS - in0 - MIN_CLIP_S));
+                    onMusic!({ startAtS: s0 + shift, inS: in0 + shift });
+                  } else {
+                    const end = snapTimelineTime(visEnd + d / pxPerS, targets, pxPerS, snapping);
+                    onMusic!({ outS: Math.min(m.sourceDurationS, Math.max(in0 + MIN_CLIP_S, in0 + end - s0)) });
+                  }
+                });
+              };
+              return (
+                <div data-testid="timeline-music" className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border border-teal-400/50 bg-teal-400/10 px-2 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5", movable && "cursor-grab touch-none active:cursor-grabbing")} style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}
+                  onPointerDown={(e) => { if (e.button !== 0 || !movable) return; const s0 = m.startAtS; dragPointer(e, (d) => moveTo(moveStart(s0, len, d))); }}>
+                  <button type="button" disabled={!movable} className="flex min-w-0 items-center gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+                    aria-label={`Música: ${m.name ?? "música de fundo"}, de ${formatClock(win.from, true)} a ${formatClock(win.to, true)}.${movable ? " Setas movem 0,1 s." : ""}`}
+                    onKeyDown={(e) => { if (!movable || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return; e.preventDefault(); moveTo(m.startAtS + (e.key === "ArrowLeft" ? -0.1 : 0.1)); }}>
+                    <Music size={13} className="shrink-0 text-teal-300" aria-hidden /><span className="truncate">{m.name ?? "Música"}</span>
+                  </button>
+                  {showWaveforms && <Waveform result={waveforms[m.mediaId]} inS={m.inS} outS={m.inS + win.to - win.from} muted={m.volume === 0} />}
+                  {movable && (["in", "out"] as const).map((edge) => (
+                    <span key={edge} role="presentation" data-testid={`music-trim-${edge}`} title={edge === "in" ? "Arraste para aparar o começo da música" : "Arraste para aparar o fim da música"}
+                      onPointerDown={(e) => trim(e, edge)}
+                      className={cn("absolute inset-y-0 z-10 cursor-ew-resize touch-none bg-teal-400/70 hover:bg-teal-300", coarse ? "w-5" : "w-3", edge === "in" ? "left-0" : "right-0")} />
+                  ))}
+                </div>
+              );
+            })() : <p className="px-2 py-1.5 text-[11px] text-muted-foreground">{cfg.music ? "Música fora do vídeo" : "Sem música de fundo"}</p>}
           </div>
           {markers.filter((m) => m <= total).map((m) => <span key={m} style={{ top: RULER_H, left: m * pxPerS }} className="pointer-events-none absolute bottom-0 z-10 w-px border-l border-dashed border-amber-400/70" aria-hidden />)}
           {/* Studio 5.0: cursor com cabeça e indicador do tempo atual. */}
