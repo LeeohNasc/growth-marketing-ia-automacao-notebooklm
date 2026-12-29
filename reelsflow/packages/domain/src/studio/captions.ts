@@ -12,7 +12,7 @@ import type { TextMeasurer } from "../editorial/layout";
 import { STUDIO_FONTS, STUDIO_FONT_IDS, sanitizeText, type StudioFontId } from "./text";
 import { clipSpeed, freezeLength } from "./advanced";
 import { clipStarts, locate, type StudioConfig } from "./timeline";
-import { TRANSCRIBE_LANGUAGES, type TranscribeLanguage, type TranscriptSegment } from "./transcript";
+import { TRANSCRIBE_LANGUAGES, transcriptWords, type TranscribeLanguage, type TranscriptSegment } from "./transcript";
 
 export type CaptionWord = { s: number; e: number; w: string };
 /** Trecho de legenda em segundos da ORIGEM. `words` só quando há tempos reais por palavra. */
@@ -363,7 +363,8 @@ export function segmentsToCues(
   const maxChars = Math.round(clamp(num(opts.maxChars, 84), 10, MAX_CUE_CHARS));
   const maxDur = clamp(num(opts.maxDurS, 5), 1, 30);
   const prefix = opts.idPrefix ?? "c";
-  const words: Tok[] = (opts.words ?? [])
+  // V4: sem `opts.words`, usa os tempos reais gravados na própria transcrição (se houver).
+  const words: Tok[] = (opts.words ?? transcriptWords(segments))
     .filter((w) => w && Number.isFinite(w.s) && Number.isFinite(w.e) && typeof w.w === "string")
     .map((w) => ({ s: Math.max(0, w.s), e: Math.max(w.s, w.e), w: cleanText(w.w, 60).replace(/ /g, "") }))
     .filter((w) => w.w)

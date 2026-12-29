@@ -3,7 +3,7 @@ import { readObjectBytes } from "@/lib/storage/object-store";
 import { reserveEgress } from "@/lib/storage/egress";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { TRANSCRIBE_SPOKEN, parseWhisperVerbose, transcriptLanguageMismatch, whisperLanguageCode, type TranscribeLanguage, type TranscribeSpoken, type TranscriptSegment } from "@reelsflow/domain";
+import { TRANSCRIBE_SPOKEN, hasWordTimes, parseWhisperVerbose, transcriptLanguageMismatch, whisperLanguageCode, type TranscribeLanguage, type TranscribeSpoken, type TranscriptSegment } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
 import { aiServerKey } from "@/lib/ai/server-key";
 import { createClient } from "@/lib/supabase/server";
@@ -171,7 +171,8 @@ export async function POST(request: NextRequest) {
       if (wrong.mismatch) return fail("language_mismatch", { detected: wrong.detected, message: languageMismatchMessage(wrong.detected, language) });
     }
     const detected = language === "auto" ? ((t as { detected_language?: string | null }).detected_language ?? null) : language;
-    return NextResponse.json({ ok: true, cached: true, transcript_id: t.id, segments: t.segments, duration_ms: t.duration_ms, detected }, { headers: { "cache-control": "no-store" } });
+    const wordTimes = hasWordTimes((t.segments ?? []) as TranscriptSegment[]) ? "real" : "none";
+    return NextResponse.json({ ok: true, cached: true, transcript_id: t.id, segments: t.segments, duration_ms: t.duration_ms, detected, wordTimes }, { headers: { "cache-control": "no-store" } });
   }
 
   const started = Date.now();
@@ -208,13 +209,23 @@ export async function POST(request: NextRequest) {
 
   let out: unknown;
   try {
-    const fd = new FormData();
-    fd.append("file", new Blob([bytes], { type: media.mime_type ?? "application/octet-stream" }), `media.${ext}`);
-    fd.append("model", b.model ?? "whisper-large-v3-turbo");
-    if (language !== "auto") fd.append("language", language);
-    fd.append("response_format", "verbose_json");
-    fd.append("temperature", "0");
-    const res = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: fd, signal: AbortSignal.timeout(providerTimeoutMs()) });
+    const send = (withWords: boolean) => {
+      const fd = new FormData();
+      fd.append("file", new Blob([bytes], { type: media.mime_type ?? "application/octet-stream" }), `media.${ext}`);
+      fd.append("model", b.model ?? "whisper-large-v3-turbo");
+      if (language !== "auto") fd.append("language", language);
+      fd.append("response_format", "verbose_json");
+      fd.append("temperature", "0");
+      if (withWords) {
+        // V4: tempos reais por palavra (o provedor devolve `words` além de `segments`; cobrança por duração do áudio)
+        fd.append("timestamp_granularities[]", "word");
+        fd.append("timestamp_granularities[]", "segment");
+      }
+      return fetch(url, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: fd, signal: AbortSignal.timeout(providerTimeoutMs()) });
+    };
+    let res = await send(true);
+    // Pedido recusado por parâmetro (400/422, antes de processar o áudio): tenta uma vez sem palavras, no mesmo job.
+    if (res.status === 400 || res.status === 422) res = await send(false);
     if (!res.ok) {
       await finish("error", { code: `http_${res.status}` });
       return fail(res.status === 429 ? "provider_busy" : "provider_error");
@@ -246,7 +257,7 @@ export async function POST(request: NextRequest) {
     await supabase.rpc("transcribe_set_detected_language", { p_job: b.job_id!, p_language: detected, p_server_key: serverKey }).then(() => undefined, () => undefined);
   }
   return NextResponse.json(
-    { ok: true, cached: false, transcript_id: d.transcript_id, segments: parsed.segments, duration_ms: parsed.durationMs, detected },
+    { ok: true, cached: false, transcript_id: d.transcript_id, segments: parsed.segments, duration_ms: parsed.durationMs, detected, wordTimes: parsed.words },
     { headers: { "cache-control": "no-store" } },
   );
 }

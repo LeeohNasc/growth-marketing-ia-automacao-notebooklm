@@ -7,7 +7,7 @@
  *
  * O score é uma estimativa de qualidade editorial do trecho a partir da transcrição — não prevê views nem viralização.
  */
-import type { TranscriptSegment } from "./transcript";
+import { transcriptWords, type TranscriptSegment } from "./transcript";
 
 export const CLIP_TARGETS = [15, 30, 45, 60] as const;
 export type ClipTarget = (typeof CLIP_TARGETS)[number];
@@ -149,6 +149,12 @@ function cleanSegments(segments: readonly TranscriptSegment[], media: number): T
   out.sort((a, b) => a.s - b.s || a.e - b.e);
   return out;
 }
+
+/** V4: tempos reais por palavra da transcrição (vazio em transcrições antigas). */
+const realWords = (segments: readonly TranscriptSegment[]): ClipWord[] | undefined => {
+  const w = transcriptWords(segments);
+  return w.length ? w : undefined;
+};
 
 function buildIndex(segments: readonly TranscriptSegment[], mediaDurationS: number): ClipIndex {
   const media = Math.max(0, fin(mediaDurationS) ?? 0);
@@ -349,7 +355,7 @@ export function findClipCandidates(
     let j = n - 1;
     while (j > 0 && ix.segs[j]!.e - ix.segs[0]!.s > hi) j--;
     if (ix.segs[j]!.e - ix.segs[0]!.s < CLIP_MIN_S) return [];
-    return [makeCandidate(ix, 0, j, "heuristic", opts.words)];
+    return [makeCandidate(ix, 0, j, "heuristic", opts.words ?? realWords(segments))];
   }
 
   type W = { i: number; j: number; rank: number; score: number; startS: number; endS: number };
@@ -379,7 +385,8 @@ export function findClipCandidates(
     if (picked.some((p) => overlaps(p, w))) continue;
     picked.push(w);
   }
-  return picked.map((w) => makeCandidate(ix, w.i, w.j, "heuristic", opts.words)).sort(byScore);
+  const words = opts.words ?? realWords(segments);
+  return picked.map((w) => makeCandidate(ix, w.i, w.j, "heuristic", words)).sort(byScore);
 }
 
 // ——— palavras ———

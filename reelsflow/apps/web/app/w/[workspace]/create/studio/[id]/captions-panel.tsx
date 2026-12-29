@@ -141,6 +141,8 @@ export function CaptionsPanel({
   // V3.1: revisão antes de publicar (a transcrição pode ter ouvido errado)
   const flagged = Object.values(caps.tracks).reduce((n, x) => n + flagCaptions(x.cues).length, 0);
   const firstFlag = track ? flagCaptions(track.cues)[0] : undefined;
+  // V4: o destaque palavra a palavra só é exato quando a transcrição trouxe tempos reais por palavra
+  const estimatedWords = !!track && track.cues.length > 0 && track.cues.every((c) => !c.words?.length);
 
   return (
     <div className="grid gap-3" data-testid="captions-panel">
@@ -357,6 +359,11 @@ export function CaptionsPanel({
         </Button>
       </div>
 
+      {estimatedWords && (
+        <p className="text-[11px] text-muted-foreground" data-testid="captions-estimated-words">
+          Tempos de cada palavra estimados: esta legenda não tem tempos reais por palavra (transcrição anterior à V4, SRT ou texto manual). O destaque palavra a palavra é aproximado.
+        </p>
+      )}
       {flagged > 0 && (
         <p role="status" data-testid="captions-review" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-[11px]">
           <span className="font-semibold">Revise antes de publicar:</span> {flagged} trecho(s) com possível palavra sensível (a transcrição automática pode ter ouvido errado)

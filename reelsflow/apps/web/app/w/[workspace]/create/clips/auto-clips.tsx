@@ -31,6 +31,7 @@ import {
   type TranscriptSegment,
   formatClock,
   flagCaptions,
+  hasWordTimes,
   formatDuration,
 } from "@reelsflow/domain";
 import { Stepper } from "@/components/composer/composer-ui";
@@ -827,6 +828,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
               {segSource && segments && (
                 <p className="text-xs text-success" data-testid="clips-transcript-ok">
                   Pronto: {segSource}, {segments.length} trechos.
+                  <span className="ml-1 text-muted-foreground" data-testid="clips-word-times">
+                    {hasWordTimes(segments) ? "Tempos de cada palavra: reais." : "Tempos de cada palavra: estimados (transcrição anterior à V4)."}
+                  </span>
                 </p>
               )}
             </fieldset>

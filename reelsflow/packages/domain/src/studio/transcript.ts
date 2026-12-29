@@ -6,8 +6,18 @@
 export const TRANSCRIBE_LANGUAGES = ["pt", "en", "es"] as const;
 export type TranscribeLanguage = (typeof TRANSCRIBE_LANGUAGES)[number];
 
-/** Segmento em tempo do arquivo de origem (segundos). */
-export type TranscriptSegment = { s: number; e: number; t: string };
+/**
+ * Segmento em tempo do arquivo de origem (segundos). V4: `w` = tempos REAIS de cada palavra devolvidos pelo provedor,
+ * compactos `[início, fim, palavra]` (centésimos de segundo). Ausente em transcrições antigas: nesse caso qualquer tempo
+ * por palavra é estimado e NUNCA deve ser apresentado como real (ver `hasWordTimes`).
+ */
+export type TranscriptWordTuple = [number, number, string];
+export type TranscriptSegment = { s: number; e: number; t: string; w?: TranscriptWordTuple[] };
+export type TranscriptWord = { s: number; e: number; w: string };
+
+/** Limite do JSON gravado (a coluna aceita 400 KB): acima disso as palavras são descartadas e os segmentos ficam. */
+export const TRANSCRIPT_MAX_BYTES_WITH_WORDS = 380_000;
+export const TRANSCRIPT_MAX_WORDS = 40_000;
 
 export const TRANSCRIPT_MAX_SEGMENTS = 5000;
 export const TRANSCRIPT_MAX_TEXT = 1000;
@@ -15,11 +25,12 @@ export const TRANSCRIPT_MAX_TEXT = 1000;
 export const TRANSCRIPT_DURATION_SLACK_S = 2;
 
 export type ParsedTranscript =
-  | { ok: true; segments: TranscriptSegment[]; durationMs: number }
+  | { ok: true; segments: TranscriptSegment[]; durationMs: number; words: "real" | "none" | "dropped_size" }
   | { ok: false; code: "invalid_output" | "duration_mismatch" };
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * Valida e normaliza a resposta. `mediaDurationS` é a duração conhecida da mídia (banco): uma resposta mais longa
@@ -46,7 +57,63 @@ export function parseWhisperVerbose(raw: unknown, mediaDurationS: number): Parse
     out.push({ s: r3(start), e: r3(end), t });
   }
   out.sort((a, b) => a.s - b.s);
-  return { ok: true, segments: out, durationMs: Math.round(dur * 1000) };
+  const words = parseWords((o as { words?: unknown }).words, dur);
+  if (!words) return { ok: true, segments: out, durationMs: Math.round(dur * 1000), words: "none" };
+  const withWords = attachWords(out, words);
+  if (JSON.stringify(withWords).length > TRANSCRIPT_MAX_BYTES_WITH_WORDS) {
+    return { ok: true, segments: out, durationMs: Math.round(dur * 1000), words: "dropped_size" };
+  }
+  return { ok: true, segments: withWords, durationMs: Math.round(dur * 1000), words: withWords.some((g) => g.w?.length) ? "real" : "none" };
+}
+
+/** Palavras do `verbose_json` (`timestamp_granularities[]=word`). Formato inválido → null (segue só com segmentos). */
+function parseWords(raw: unknown, dur: number): TranscriptWord[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > TRANSCRIPT_MAX_WORDS) return null;
+  const out: TranscriptWord[] = [];
+  for (const it of raw as unknown[]) {
+    if (!it || typeof it !== "object") return null;
+    const x = it as { word?: unknown; start?: unknown; end?: unknown };
+    const s = num(x.start);
+    const e = num(x.end);
+    if (s == null || e == null || typeof x.word !== "string") return null;
+    const w = x.word.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!w) continue;
+    const start = Math.max(0, Math.min(s, dur));
+    out.push({ s: start, e: Math.max(start, Math.min(e, dur)), w });
+  }
+  out.sort((a, b) => a.s - b.s);
+  return out.length ? out : null;
+}
+
+/** Cada palavra vai para o segmento que contém o seu ponto médio (palavras fora de qualquer segmento são ignoradas). */
+function attachWords(segs: TranscriptSegment[], words: TranscriptWord[]): TranscriptSegment[] {
+  let wi = 0;
+  return segs.map((g) => {
+    const mine: TranscriptWordTuple[] = [];
+    while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 < g.s - 1e-3) wi++;
+    while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 <= g.e + 1e-3) {
+      const w = words[wi++]!;
+      mine.push([r2(w.s), r2(w.e), w.w]);
+    }
+    return mine.length ? { ...g, w: mine } : g;
+  });
+}
+
+/** Verdadeiro só quando a transcrição tem tempos reais por palavra (transcrições antigas: falso). */
+export const hasWordTimes = (segments: readonly TranscriptSegment[]): boolean => segments.some((g) => Array.isArray(g.w) && g.w.length > 0);
+
+/** Palavras com tempo real, em ordem; tuplas malformadas são descartadas (dados antigos ou editados). */
+export function transcriptWords(segments: readonly TranscriptSegment[]): TranscriptWord[] {
+  const out: TranscriptWord[] = [];
+  for (const g of segments) {
+    if (!Array.isArray(g.w)) continue;
+    for (const t of g.w) {
+      if (!Array.isArray(t) || t.length !== 3) continue;
+      const [s, e, w] = t;
+      if (typeof s === "number" && typeof e === "number" && Number.isFinite(s) && Number.isFinite(e) && e >= s && typeof w === "string" && w) out.push({ s, e, w });
+    }
+  }
+  return out.sort((a, b) => a.s - b.s);
 }
 
 /** Escritas que não são o alfabeto latino (pt/en/es usam o latino). Nome em pt-BR para a mensagem. */
