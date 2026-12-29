@@ -182,3 +182,9 @@ Limitação: é volume, não reconhecimento de voz — ruído alto ou música no
 Promover o deploy anterior na Vercel (homologação) ou `git revert` dos commits V3. Projetos salvos com campos V3
 continuam abrindo na versão anterior: `audio.muted`, `audio.duck` e `audio.speech` são descartados pela
 normalização antiga; as transições voltam ao quadro parado.
+
+### V3 — correções encontradas na homologação (29/12/2026)
+
+- **Redução da música:** a análise de fala era cancelada pela re-execução do próprio efeito e o resultado virava "0 trechos". Agora não é cancelada, e uma lista vazia não é gravada. Prova no MP4 exportado na homologação (redução ligada × desligada × só a música, PCM alinhado): ganho da música entre 0,493 e 0,508 em todas as janelas de 150 ms, para 0,5 configurado.
+- **Celular:** quem rola é o documento, não o contêiner. O `scroll-padding-bottom` em `html:has(.studio5)` impede que a rolagem automática esconda controles atrás da barra inferior.
+- **Sessão ilegível:** o salvamento continua funcionando (chave `sem-sessao`); só não há oferta de recuperação.
