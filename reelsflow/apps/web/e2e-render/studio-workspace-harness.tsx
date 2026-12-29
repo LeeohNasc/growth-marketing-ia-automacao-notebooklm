@@ -8,9 +8,17 @@ const initial: StudioConfig = addText(
   addClip(addClip(EMPTY_STUDIO, makeClip("first", ids.a, 4)), makeClip("second", ids.b, 3)),
   { ...makeText("text", 0.5, 7), text: "Texto de teste" },
 );
-const captions = setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "manual", cues: [{ id: "cue", s: 1, e: 2, t: "Legenda de teste" }] });
 const root = createRoot(document.getElementById("root")!);
 const params = new URLSearchParams(location.search);
+// ?transcript (V4): legenda vinda de transcrição automática + transcrição com tempos reais por palavra (pausa de 1,6 s)
+const fromTranscript = params.has("transcript");
+const captions = fromTranscript
+  ? setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "transcript", cues: [{ id: "cue", s: 0.2, e: 0.9, t: "Oi ZELON" }, { id: "cue2", s: 2.6, e: 3.6, t: "Agora 90% mais" }] })
+  : setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "manual", cues: [{ id: "cue", s: 1, e: 2, t: "Legenda de teste" }] });
+if (fromTranscript) (window as unknown as { __fakeTranscript: unknown }).__fakeTranscript = { segments: [
+  { s: 0.2, e: 0.9, t: "Oi ZELON", w: [[0.2, 0.5, "Oi"], [0.5, 0.9, "ZELON"]] },
+  { s: 2.6, e: 3.6, t: "Agora 90% mais", w: [[2.6, 3.0, "Agora"], [3.0, 3.3, "90%"], [3.3, 3.6, "mais"]] },
+] };
 const multitrack = params.has("audio-layers");
 // ?long: um único clipe de 150 s (só a estimativa de tamanho importa; a prévia usa a mesma origem curta).
 const long = params.has("long");

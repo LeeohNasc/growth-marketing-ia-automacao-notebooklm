@@ -410,11 +410,15 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   };
 
   const approved = items.filter((x) => x.approved);
+  // V4 2.2: confirmação do cliente antes de gerar com legenda (vale para o conjunto aprovado exato)
+  const reviewKey = withCaptions && segments ? approved.map((x) => `${x.c.startS}-${x.c.endS}`).join("|") : "";
+  const [reviewedKey, setReviewedKey] = useState("");
+  const captionsReviewed = !withCaptions || !approved.length || reviewedKey === reviewKey;
   // V3.1: a legenda vai gravada no MP4; a transcrição pode ter ouvido errado (ex.: palavrão no lugar de "forte")
   const captionFlags = withCaptions && segments ? approved.flatMap((x) => flagCaptions(segments, [x.c.startS, x.c.endS]).map((f) => ({ ...f, clip: items.indexOf(x) + 1 }))) : [];
 
   async function generate() {
-    if (!sourceReady || !approved.length || !segments || running) return;
+    if (!sourceReady || !approved.length || !segments || running || !captionsReviewed) return;
     const list = approved.slice(0, MAX_BATCH);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -928,7 +932,22 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   )}
                   {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">
+                  {withCaptions && approved.length > 0 && (
+                    <>
+                    <details className="rounded-md border p-2 text-[11px]" data-testid="clips-captions-text">
+                      <summary className="cursor-pointer font-semibold">Ver o texto das legendas antes de confirmar</summary>
+                      {approved.map((x) => (
+                        <p key={x.c.id} className="mt-1"><span className="font-semibold">Corte {items.indexOf(x) + 1}:</span> {segments!.filter((g) => g.e > x.c.startS && g.s < x.c.endS).map((g) => g.t).join(" ")}</p>
+                      ))}
+                      <p className="mt-1 text-muted-foreground">Para corrigir alguma palavra: gere sem legendas ou use “Editar no Studio”.</p>
+                    </details>
+                    <label className="flex items-start gap-2 text-[11px]" data-testid="clips-captions-confirm">
+                      <input type="checkbox" className="mt-0.5" checked={captionsReviewed} onChange={(e) => setReviewedKey(e.target.checked ? reviewKey : "")} />
+                      Revisei o texto das legendas dos cortes aprovados (transcrição automática) e confirmo que está correto. Elas ficam gravadas no vídeo.
+                    </label>
+                    </>
+                  )}
+                    <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length || !captionsReviewed} data-testid="clips-generate">
                       {running ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
                       {approved.length ? `Gerar ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}` : "Aprove ao menos um corte"}
                     </Button>

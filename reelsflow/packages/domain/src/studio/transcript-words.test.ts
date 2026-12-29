@@ -55,7 +55,30 @@ describe("V4 — tempos por palavra", () => {
     const c = findClipCandidates(r.segments, { mediaDurationS: 6, target: 15 });
     expect(c[0]!.startS).toBeGreaterThanOrEqual(0);
   });
+  it("palavra esticada sobre a pausa (caso real da homologação) não se perde e termina perto do fim do segmento", () => {
+    const r = parseWhisperVerbose({
+      duration: 31,
+      segments: [{ start: 23.62, end: 26.74, text: " quem assiste sem som." }, { start: 30, end: 31, text: " Esta frase." }],
+      words: [
+        { word: "quem", start: 25.2, end: 25.44 }, { word: "assiste", start: 25.44, end: 26.04 }, { word: "sem", start: 26.04, end: 26.34 },
+        { word: "som.", start: 26.34, end: 29.9 }, { word: "Esta", start: 30, end: 30.26 }, { word: "frase.", start: 30.26, end: 30.9 },
+      ],
+    }, 31);
+    if (!r.ok) throw new Error();
+    expect(r.segments[0]!.w!.map((w) => w[2])).toEqual(["quem", "assiste", "sem", "som."]);
+    expect(r.segments[0]!.w![3]).toEqual([26.34, 26.86, "som."]);
+    expect(r.segments[1]!.w!.map((w) => w[2])).toEqual(["Esta", "frase."]);
+  });
   it("tuplas inválidas gravadas (dado editado) são descartadas", () => {
     expect(transcriptWords([{ s: 0, e: 1, t: "a", w: [[1, 0, "x"], [0, 1, ""], [0, 1, "ok"]] as never }])).toEqual([{ s: 0, e: 1, w: "ok" }]);
+  });
+});
+
+import { applyTranslation } from "./caption-translate";
+describe("V4 — tradução não leva tempos de palavras do idioma original", () => {
+  it("segmento traduzido perde `w` (o karaokê não pode mostrar palavras em outro idioma)", () => {
+    const out = applyTranslation([{ s: 0, e: 1, t: "Olá mundo", w: [[0, 0.4, "Olá"], [0.4, 1, "mundo"]] }], ["Hello world"]);
+    expect(out).toEqual([{ s: 0, e: 1, t: "Hello world" }]);
+    expect(hasWordTimes(out)).toBe(false);
   });
 });

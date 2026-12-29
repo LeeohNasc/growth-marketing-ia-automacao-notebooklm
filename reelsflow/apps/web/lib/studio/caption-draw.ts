@@ -98,7 +98,7 @@ export function drawCaptions(ctx: Ctx, cues: readonly TimelineCue[], style: Capt
         ctx.shadowBlur = L.fontPx * 0.35 * dk;
         ctx.shadowOffsetY = 0;
       }
-      ctx.fillStyle = w.active ? style.highlight : style.color;
+      ctx.fillStyle = w.active ? style.highlight : w.emph && style.emphasis ? style.emphasis : style.color;
       ctx.fillText(w.w, w.x, w.y);
       ctx.restore();
     }

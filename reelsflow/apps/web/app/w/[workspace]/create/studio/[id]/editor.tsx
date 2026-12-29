@@ -117,7 +117,8 @@ import {
   moveTextLayer,
   removeText,
   updateText,
-  setWatermark, watermarkRect, silentRanges, removeSourceRange,
+  setWatermark, watermarkRect, silentRanges, removeSourceRange, applySilenceRemoval,
+  SAFE_PLATFORMS, SAFE_PLATFORM_LABEL, SAFE_SIDE_LABEL, SAFE_ZONES, safeZoneIssues, type SafePlatform,
   formatClock,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
@@ -126,6 +127,7 @@ import { readDraft, removeDraft, useReliableSave, type PendingDraft } from "@/li
 import { Button } from "@/components/ui/button";
 import { LookPanel } from "@/components/creative/look-panel";
 import { LibrarySelect } from "@/components/creative/library-prefs";
+import { SmartSilence } from "./smart-silence";
 import { useConfirm } from "@/components/ui/confirm";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { EditorHeader, PanelSection, ResizeHandle, SaveStatus, TitleInput, usePanelSize } from "@/components/editor/workspace";
@@ -291,6 +293,12 @@ export function StudioEditor(props: Props) {
   const [capSave, setCapSave] = useState<CaptionSaveState>(props.captionsAvailable ? "idle" : "unavailable");
   const [transcribe, setTranscribe] = useState<TranscribeState>({ phase: "idle" });
   const capCues = useMemo(() => captionsOnTimeline(cfg, caps), [cfg, caps]);
+  // V4 2.2: legenda vinda de transcrição automática precisa de confirmação do próprio cliente antes de gerar o MP4.
+  // A confirmação vale para o texto exato: qualquer mudança no texto pede nova confirmação.
+  const capText = useMemo(() => capCues.map((c) => c.t).join("\n"), [capCues]);
+  const capsNeedReview = useMemo(() => capCues.length > 0 && capCues.some((c) => caps.tracks[c.mediaId]?.source === "transcript"), [capCues, caps]);
+  const [reviewedText, setReviewedText] = useState<string | null>(null);
+  const capsReviewed = !capsNeedReview || reviewedText === capText;
   const capRef = useRef({ cues: capCues, style: caps.style });
   capRef.current = { cues: capCues, style: caps.style };
   const firstCapSave = useRef(true);
@@ -381,6 +389,20 @@ export function StudioEditor(props: Props) {
   const [encodable, setEncodable] = useState<(1920 | 1280)[] | null>(null);
   const [quality, setQuality] = useState<"high" | "medium">("high");
   const [safeZones, setSafeZones] = useState(false);
+  // V4 2.4: guia por rede (estimativas conservadoras, não oficiais); escolha guardada neste navegador
+  const [safePlatform, setSafePlatformState] = useState<SafePlatform>(() => {
+    try {
+      const v = globalThis.localStorage?.getItem("zellon:studio:safe-platform");
+      return (SAFE_PLATFORMS as readonly string[]).includes(v ?? "") ? (v as SafePlatform) : "instagram_reels";
+    } catch {
+      return "instagram_reels";
+    }
+  });
+  const setSafePlatform = (p: SafePlatform) => {
+    setSafePlatformState(p);
+    try { globalThis.localStorage?.setItem("zellon:studio:safe-platform", p); } catch { /* sem armazenamento */ }
+  };
+  const safeIssues = useMemo(() => (safeZones ? safeZoneIssues(cfg, capCues.length ? caps.style : null, safePlatform) : []), [safeZones, cfg, caps.style, capCues.length, safePlatform]);
   const [render, setRender] = useState<RenderState>({ phase: "idle", progress: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoEls = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -1743,7 +1765,7 @@ export function StudioEditor(props: Props) {
 
   // ------------------------------------------------------------ exportar
   async function exportVideo() {
-    if (blocking.length || !rights || total <= 0) return;
+    if (blocking.length || !rights || !capsReviewed || total <= 0) return;
     setPlaying(false);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -2096,13 +2118,21 @@ export function StudioEditor(props: Props) {
               <div
                 aria-hidden
                 data-testid="studio-safe-zones"
+                data-platform={safePlatform}
                 className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg"
                 style={{ width: view.w, height: view.h }}
               >
-                <div className="absolute inset-x-0 top-0 bg-destructive/25" style={{ height: "14.8%" }} />
-                <div className="absolute inset-x-0 bottom-0 bg-destructive/25" style={{ height: "20.8%" }} />
-                <div className="absolute right-0 bg-destructive/20" style={{ top: "14.8%", bottom: "20.8%", width: "16%" }} />
-                <div className="absolute border-2 border-dashed border-info" style={{ top: "14.8%", bottom: "20.8%", left: "8.9%", right: "16%" }} />
+                {(() => {
+                  const z = SAFE_ZONES[safePlatform];
+                  const pc = (v: number) => `${(v * 100).toFixed(1)}%`;
+                  return (<>
+                    <div className="absolute inset-x-0 top-0 bg-destructive/25" style={{ height: pc(z.top) }} />
+                    <div className="absolute inset-x-0 bottom-0 bg-destructive/25" style={{ height: pc(z.bottom) }} />
+                    <div className="absolute left-0 bg-destructive/15" style={{ top: pc(z.top), bottom: pc(z.bottom), width: pc(z.left) }} />
+                    <div className="absolute right-0 bg-destructive/20" style={{ top: pc(z.top), bottom: pc(z.bottom), width: pc(z.right) }} />
+                    <div className="absolute border-2 border-dashed border-info" style={{ top: pc(z.top), bottom: pc(z.bottom), left: pc(z.left), right: pc(z.right) }} />
+                  </>);
+                })()}
               </div>
             ) : null}
           </div>
@@ -2168,6 +2198,12 @@ export function StudioEditor(props: Props) {
             />
           ))}
           {music && sources[music.mediaId] && <video ref={musicEl} src={sources[music.mediaId]!.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" style={{ width: 1, height: 1 }} aria-hidden tabIndex={-1} />}
+          {safeZones && safeIssues.length > 0 && (
+            <ul className="grid w-full gap-0.5 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-[11px]" data-testid="studio-safe-issues" aria-label="Alertas de zona segura">
+              {safeIssues.slice(0, 6).map((i) => <li key={`${i.kind}-${i.id}`}>{i.label}: pode ficar coberto em {SAFE_PLATFORM_LABEL[safePlatform]} ({i.sides.map((x) => SAFE_SIDE_LABEL[x]).join(", ")}).</li>)}
+              <li className="text-muted-foreground">Áreas estimadas, não oficiais: confira no aparelho. O guia não aparece no vídeo exportado.</li>
+            </ul>
+          )}
           {/* Controles: em 3 colunas quando a prévia é larga; empilhados quando a coluna central é estreita. */}
           <div className="flex w-full flex-wrap items-center justify-center gap-1.5 @md:grid @md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             {/* Zonas seguras na coluna esquerda dos controles (antes uma linha própria acima deles): a prévia ganha altura. */}
@@ -2175,6 +2211,11 @@ export function StudioEditor(props: Props) {
               <label className="order-last flex w-full items-center justify-center gap-2 text-[11px] text-muted-foreground @md:order-none @md:w-auto @md:justify-self-start">
                 <input type="checkbox" checked={safeZones} onChange={(e) => setSafeZones(e.target.checked)} data-testid="studio-safe-zones-toggle" className="accent-[var(--color-primary)]" />
                 Zonas seguras de redes sociais (só na prévia)
+                {safeZones && (
+                  <NativeSelect aria-label="Rede do guia de zonas seguras" data-testid="studio-safe-platform" value={safePlatform} onChange={(e) => setSafePlatform(e.target.value as SafePlatform)} className="h-7 text-[11px]">
+                    {SAFE_PLATFORMS.map((p) => <option key={p} value={p}>{SAFE_PLATFORM_LABEL[p]}</option>)}
+                  </NativeSelect>
+                )}
               </label>
             ) : (
               <span className="hidden @md:block" aria-hidden />
@@ -2509,6 +2550,11 @@ export function StudioEditor(props: Props) {
                 {tool === "trim" && <details className="rounded-md border p-2">
                   <summary className="cursor-pointer text-sm font-medium">Silêncios e pausas</summary>
                   <div className="mt-2 grid gap-2 text-xs">
+                    {!freezeLength(sel) && <section className="grid gap-2 rounded-md border p-2" aria-label="Remoção inteligente de silêncios">
+                      <p className="font-medium">Remoção inteligente (pela transcrição)</p>
+                      <SmartSilence supabase={supabase as never} clip={sel} clipStartS={starts[selIndex]!} disabled={!edit} onSeek={seek} onApply={(rs) => apply((c) => applySilenceRemoval(c, sel.id, rs, newId).cfg)} />
+                    </section>}
+                    <p className="font-medium">Análise de áudio local</p>
                     <p className="text-muted-foreground">Trechos com pico abaixo de 2% por pelo menos 0,5 s. Confira antes de remover; a operação pode ser desfeita.</p>
                     {!showWaveforms && <Button size="sm" type="button" variant="outline" onClick={() => setShowWaveforms(true)}>Analisar áudio local</Button>}
                     {(() => {
@@ -2711,8 +2757,14 @@ export function StudioEditor(props: Props) {
               <input type="checkbox" className="mt-0.5" checked={rights} onChange={(e) => setRights(e.target.checked)} disabled={!edit} />
               Confirmo que os vídeos e a música são meus ou que tenho autorização para usá-los e publicá-los.
             </label>
+            {capsNeedReview && (
+              <label className="flex items-start gap-2 text-xs" data-testid="captions-confirm">
+                <input type="checkbox" className="mt-0.5" checked={capsReviewed} onChange={(e) => setReviewedText(e.target.checked ? capText : null)} disabled={!edit} />
+                Revisei o texto das legendas geradas automaticamente ({capCues.length} trechos) e confirmo que está correto. As legendas ficam gravadas no vídeo.
+              </label>
+            )}
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" onClick={exportVideo} disabled={!edit || total <= 0 || blocking.length > 0 || pendingLoad || !rights}>
+              <Button type="button" onClick={exportVideo} disabled={!edit || total <= 0 || blocking.length > 0 || pendingLoad || !rights || !capsReviewed}>
                 {busy ? <Loader2 className="animate-spin" /> : <Download />} Exportar vídeo
               </Button>
               {render.phase === "rendering" && (

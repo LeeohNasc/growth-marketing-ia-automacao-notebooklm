@@ -42,7 +42,15 @@ function tableQuery(table: string) {
       }
       return q;
     },
+    order() {
+      return q;
+    },
+    limit() {
+      return q;
+    },
     maybeSingle() {
+      // V4: transcrição com tempos por palavra definida pelo harness (?transcript)
+      if (table === "studio_transcripts") return Promise.resolve({ data: (window as unknown as { __fakeTranscript?: Row }).__fakeTranscript ?? null, error: null });
       if (table === "editorial_cards" && state.card) {
         // simula o worker: ~2 consultas depois do attach, o arquivo final fica pronto
         if (state.card.render_status === "processing" && ++state.polls >= 2) state.card.render_status = "ready";

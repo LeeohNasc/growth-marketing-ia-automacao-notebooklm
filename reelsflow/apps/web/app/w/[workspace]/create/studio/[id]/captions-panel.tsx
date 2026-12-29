@@ -27,6 +27,9 @@ import {
   type TranscribeSpoken,
   formatClock,
   flagCaptions,
+  suggestCaptionFixes,
+  applyCaptionFix,
+  normalizeGlossary,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
@@ -142,6 +145,25 @@ export function CaptionsPanel({
   const flagged = Object.values(caps.tracks).reduce((n, x) => n + flagCaptions(x.cues).length, 0);
   const firstFlag = track ? flagCaptions(track.cues)[0] : undefined;
   // V4: o destaque palavra a palavra só é exato quando a transcrição trouxe tempos reais por palavra
+  // V4 2.2: glossário do cliente (nomes e termos) para SUGERIR correções da transcrição; salvo neste navegador por workspace
+  const glossaryKey = typeof window !== "undefined" ? `zellon.glossario.${window.location.pathname.split("/")[2] ?? ""}` : "";
+  const [glossary, setGlossary] = useState<string[]>(() => {
+    try {
+      return normalizeGlossary(JSON.parse(globalThis.localStorage?.getItem(glossaryKey) ?? "[]"));
+    } catch {
+      return [];
+    }
+  });
+  const saveGlossary = (text: string) => {
+    const g = normalizeGlossary(text.split(","));
+    setGlossary(g);
+    try {
+      globalThis.localStorage?.setItem(glossaryKey, JSON.stringify(g));
+    } catch {
+      /* armazenamento indisponível: vale só nesta sessão */
+    }
+  };
+  const fixes = media && track ? suggestCaptionFixes(track.cues, glossary) : [];
   const estimatedWords = !!track && track.cues.length > 0 && track.cues.every((c) => !c.words?.length);
 
   return (
@@ -359,6 +381,28 @@ export function CaptionsPanel({
         </Button>
       </div>
 
+      <section className="grid gap-2 rounded-lg border p-2" aria-label="Revisão inteligente">
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={!!st.emphasis} disabled={!edit} data-testid="captions-emphasis" onChange={(e) => onChange(setCaptionStyle(caps, { emphasis: e.target.checked ? "#ffd400" : undefined }))} />
+          Destacar a palavra importante de cada bloco (números, siglas, palavras-chave)
+          {st.emphasis && <input type="color" value={st.emphasis} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { emphasis: e.target.value }))} className="h-6 w-8 cursor-pointer rounded border bg-transparent" aria-label="Cor das palavras importantes" />}
+        </label>
+        <label className="grid gap-1 text-xs">
+          Glossário (nomes e termos corretos, separados por vírgula)
+          <input className="h-8 rounded-md border bg-background px-2 text-xs" defaultValue={glossary.join(", ")} placeholder="Ex.: Zellon, Reels, sua marca" onBlur={(e) => saveGlossary(e.target.value)} data-testid="captions-glossary" />
+        </label>
+        {fixes.length > 0 && (
+          <ul className="grid gap-1" aria-label="Correções sugeridas" data-testid="captions-fixes">
+            {fixes.slice(0, 8).map((f) => (
+              <li key={`${f.cueId}-${f.index}`} className="flex items-center justify-between gap-2 text-[11px]">
+                <span>Sugestão: “{f.from}” → “{f.to}” (glossário)</span>
+                <Button type="button" size="sm" variant="outline" disabled={!edit} onClick={() => media && onChange(applyCaptionFix(caps, media, f))}>Aplicar</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-[11px] text-muted-foreground">As sugestões nunca são aplicadas sozinhas. O tempo de cada palavra é preservado.</p>
+      </section>
       {estimatedWords && (
         <p className="text-[11px] text-muted-foreground" data-testid="captions-estimated-words">
           Tempos de cada palavra estimados: esta legenda não tem tempos reais por palavra (transcrição anterior à V4, SRT ou texto manual). O destaque palavra a palavra é aproximado.

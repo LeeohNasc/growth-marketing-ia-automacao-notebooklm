@@ -9,6 +9,7 @@ import { makeClip, normalizeStudio, type StudioConfig, type StudioFormat } from 
 import type { TranscribeLanguage, TranscriptSegment } from "./transcript";
 import { normalizeColor, type ClipColor } from "./color";
 import type { StudioFontId } from "./fonts";
+import { SAFE_ZONES, type SafePlatform } from "./safe-zones";
 
 /**
  * Destinos: formato do quadro + altura da legenda fora das áreas que a interface de cada app cobre (botões laterais,
@@ -16,12 +17,15 @@ import type { StudioFontId } from "./fonts";
  */
 export const CLIP_DESTINATIONS = ["reels", "shorts", "tiktok", "feed"] as const;
 export type ClipDestination = (typeof CLIP_DESTINATIONS)[number];
-export const CLIP_DESTINATION_SPEC: Record<ClipDestination, { label: string; format: StudioFormat; captionY: number }> = {
-  reels: { label: "Instagram Reels (9:16)", format: "9:16", captionY: 0.68 },
-  shorts: { label: "YouTube Shorts (9:16)", format: "9:16", captionY: 0.7 },
-  tiktok: { label: "TikTok (9:16)", format: "9:16", captionY: 0.62 },
+export const CLIP_DESTINATION_SPEC: Record<ClipDestination, { label: string; format: StudioFormat; captionY: number; safe?: SafePlatform }> = {
+  reels: { label: "Instagram Reels (9:16)", format: "9:16", captionY: 0.68, safe: "instagram_reels" },
+  shorts: { label: "YouTube Shorts (9:16)", format: "9:16", captionY: 0.7, safe: "youtube_shorts" },
+  tiktok: { label: "TikTok (9:16)", format: "9:16", captionY: 0.62, safe: "tiktok" },
   feed: { label: "Feed (4:5)", format: "4:5", captionY: 0.8 },
 };
+
+/** V4 2.4: largura máxima de um bloco CENTRADO que não invade as margens laterais do destino. */
+export const safeCaptionWidth = (p: SafePlatform) => Math.round((1 - 2 * Math.max(SAFE_ZONES[p].left, SAFE_ZONES[p].right)) * 1000) / 1000;
 
 export type ClipProjectInput = {
   candidate: Pick<ClipCandidate, "startS" | "endS" | "title">;
@@ -52,7 +56,7 @@ export function buildClipProject(x: ClipProjectInput): { title: string; config: 
     const segs = x.captions.segments.filter((s) => s.e > inS && s.s < outS);
     const cues = segmentsToCues(segs, { idPrefix: "a" });
     if (cues.length) {
-      captions = normalizeCaptions({ version: 1, style: { ...CAPTION_PRESETS[x.captions.preset], ...(dest ? { y: dest.captionY } : {}), ...(x.captions.font ? { font: x.captions.font } : {}) }, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
+      captions = normalizeCaptions({ version: 1, style: { ...CAPTION_PRESETS[x.captions.preset], ...(dest ? { y: dest.captionY } : {}), ...(dest?.safe ? { maxWidth: Math.min(CAPTION_PRESETS[x.captions.preset].maxWidth, safeCaptionWidth(dest.safe)) } : {}), ...(x.captions.font ? { font: x.captions.font } : {}) }, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
     }
   }
   const title = (x.candidate.title || "Corte").replace(/\s+/g, " ").trim().slice(0, 110);

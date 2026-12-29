@@ -12,6 +12,7 @@ import type { TextMeasurer } from "../editorial/layout";
 import { STUDIO_FONTS, STUDIO_FONT_IDS, sanitizeText, type StudioFontId } from "./text";
 import { clipSpeed, freezeLength } from "./advanced";
 import { clipStarts, locate, type StudioConfig } from "./timeline";
+import { balanceRows, emphasisIndex } from "./caption-smart";
 import { TRANSCRIBE_LANGUAGES, transcriptWords, type TranscribeLanguage, type TranscriptSegment } from "./transcript";
 
 export type CaptionWord = { s: number; e: number; w: string };
@@ -69,6 +70,8 @@ export type CaptionStyle = {
   reveal?: "words";
   /** escala da palavra falada (1–1,3) */
   activeScale?: number;
+  /** V4: cor de destaque da palavra importante do bloco (número, sigla ou palavra de conteúdo longa); ausente = sem destaque */
+  emphasis?: string;
 };
 
 export const CAPTION_PRESETS: Record<CaptionPreset, CaptionStyle> = {
@@ -193,6 +196,7 @@ function optionalStyle(o: Record<string, unknown>, d: CaptionStyle): Partial<Cap
   pick("anim", (v) => ((CAPTION_ANIMS as readonly string[]).includes(v as string) ? (v as CaptionAnim) : undefined));
   pick("reveal", (v) => (v === "words" ? "words" : undefined));
   pick("activeScale", nr(1, 1.3));
+  pick("emphasis", hx);
   return out;
 }
 
@@ -500,7 +504,7 @@ export function timelineToSource(cfg: StudioConfig, t: number): { mediaId: strin
 
 /* ------------------------------------------------------------------ exibição */
 
-export type CaptionChunk = { cueId: string; text: string; words: { w: string; active: boolean; shown?: boolean }[]; /** início do bloco na timeline (animação de entrada) */ start?: number };
+export type CaptionChunk = { cueId: string; text: string; words: { w: string; active: boolean; shown?: boolean; emph?: boolean }[]; /** início do bloco na timeline (animação de entrada) */ start?: number };
 
 /** Último índice com início ≤ t (busca binária). */
 function lastStartingBy(cues: readonly TimelineCue[], t: number): number {
@@ -543,15 +547,19 @@ export function captionAt(cues: readonly TimelineCue[], t: number, style: Captio
   const ws = c.words;
   if (!ws?.length) {
     const text = up(c.t);
-    return { cueId: c.cueId, text, words: text.split(" ").map((w) => ({ w, active: false })), ...(style.anim ? { start: c.start } : {}) };
+    const list = text.split(" ");
+    const ei = style.emphasis ? emphasisIndex(list) : -1;
+    return { cueId: c.cueId, text, words: list.map((w, k) => ({ w, active: false, ...(k === ei ? { emph: true } : {}) })), ...(style.anim ? { start: c.start } : {}) };
   }
   let cur = -1;
   for (let k = 0; k < ws.length && ws[k]!.s <= t + EPS; k++) cur = k;
   const [from, to] = ws.length > style.maxWords ? groupOf(ws.length, style.maxWords, Math.max(0, cur)) : [0, ws.length];
+  const ei = style.emphasis ? emphasisIndex(ws.slice(from, to).map((w) => w.w)) : -1;
   const words = ws.slice(from, to).map((w, k) => ({
     w: up(w.w),
     active: style.wordHighlight && from + k === cur,
     ...(style.reveal === "words" ? { shown: from + k <= cur } : {}),
+    ...(k === ei ? { emph: true } : {}),
   }));
   // início do bloco: o do trecho (1º grupo) ou o da 1ª palavra do grupo
   const start = from === 0 ? c.start : Math.max(c.start, ws[from]!.s);
@@ -563,7 +571,7 @@ export type CaptionLayout = {
   font: string;
   lineH: number;
   /** x = esquerda da palavra; y = meio da linha (desenhar com textBaseline "middle", textAlign "left") */
-  lines: { words: { w: string; x: number; y: number; width: number; active: boolean; shown?: boolean }[] }[];
+  lines: { words: { w: string; x: number; y: number; width: number; active: boolean; shown?: boolean; emph?: boolean }[] }[];
   box: { x: number; y: number; w: number; h: number };
 };
 
@@ -590,6 +598,9 @@ export function layoutCaption(chunk: Pick<CaptionChunk, "words">, style: Caption
     row.push(it);
   }
   if (row.length) rows.push(row);
+  // V4: evita uma palavra sozinha na última linha (só quando cabe)
+  const balanced = balanceRows(rows, (r) => r.reduce((a, x) => a + x.width, 0) + space * (r.length - 1), maxW);
+  rows.splice(0, rows.length, ...balanced);
   const lineH = fontPx * LINE_H;
   const blockH = lineH * rows.length;
   const top = style.y * H - blockH / 2;
@@ -602,7 +613,7 @@ export function layoutCaption(chunk: Pick<CaptionChunk, "words">, style: Caption
     const y = top + lineH * (li + 0.5);
     return {
       words: r.map((it) => {
-        const out = { w: it.w, x, y, width: it.width, active: it.active, ...(it.shown === false ? { shown: false } : {}) };
+        const out = { w: it.w, x, y, width: it.width, active: it.active, ...(it.shown === false ? { shown: false } : {}), ...(it.emph ? { emph: true } : {}) };
         x += it.width + space;
         return out;
       }),

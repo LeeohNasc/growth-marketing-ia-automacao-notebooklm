@@ -314,3 +314,81 @@ test("V3.1 — legenda com palavra sensível pede revisão antes de publicar (se
   await txt.blur();
   await expect(page.getByTestId("captions-review")).toHaveCount(0);
 });
+
+test("V4 2.2 — legenda automática: confirmação do cliente antes de exportar, glossário e destaque", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html?transcript");
+  await expect(page.getByTestId("timeline")).toBeVisible();
+  await page.locator("header").getByRole("button", { name: "Exportar", exact: true }).click();
+  const exportBtn = page.getByRole("button", { name: "Exportar vídeo" });
+  await page.getByText("Confirmo que os vídeos e a música são meus").click();
+  const confirm = page.getByTestId("captions-confirm").locator("input");
+  await expect(confirm).not.toBeChecked();
+  await expect(exportBtn).toBeDisabled(); // falta confirmar a legenda
+  await confirm.check();
+  await expect(exportBtn).toBeEnabled();
+  // corrigir pelo glossário muda o texto → a confirmação vale só para o texto revisado e é pedida de novo
+  await page.getByRole("tab", { name: "Legendas" }).click();
+  await page.getByTestId("captions-glossary").fill("Zellon");
+  await page.getByTestId("captions-glossary").blur();
+  const fixes = page.getByTestId("captions-fixes");
+  await expect(fixes).toContainText("“ZELON” → “Zellon”");
+  await fixes.getByRole("button", { name: "Aplicar" }).click();
+  await expect(page.getByLabel("Texto do trecho").first()).toHaveValue("Oi Zellon");
+  await expect(fixes).toHaveCount(0);
+  await page.getByTestId("captions-emphasis").check();
+  await expect(page.getByLabel("Cor das palavras importantes")).toHaveValue("#ffd400");
+  await page.locator("header").getByRole("button", { name: "Exportar", exact: true }).click();
+  await expect(page.getByTestId("captions-confirm").locator("input")).not.toBeChecked();
+  await expect(exportBtn).toBeDisabled();
+});
+
+test("V4 2.2 — legenda digitada pelo cliente (manual) não pede confirmação extra", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html");
+  await page.locator("header").getByRole("button", { name: "Exportar", exact: true }).click();
+  await expect(page.getByTestId("captions-confirm")).toHaveCount(0);
+});
+
+test("V4 2.3 — remoção inteligente de silêncios: prévia, aplicar (linha do tempo e legenda acompanham) e desfazer", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html?transcript");
+  const tl = page.getByTestId("timeline");
+  await expect(tl).toBeVisible();
+  await tl.getByRole("button", { name: /Clipe 1:/ }).click();
+  await page.getByRole("tab", { name: "Cortar", exact: true }).click();
+  await page.getByText("Silêncios e pausas").click();
+  const panel = page.getByTestId("smart-silence");
+  await expect(panel).toBeVisible();
+  // equilibrado: pausa de 0,9 a 2,6 s → remove 1,15–2,35 (mantém 0,25 s de cada lado)
+  const items = panel.getByRole("list", { name: "Prévia das remoções" }).getByRole("listitem");
+  await expect(items).toHaveCount(1);
+  await expect(items.first()).toContainText("(1.2 s)");
+  await page.getByLabel("Modo de remoção de silêncios").selectOption("suave");
+  await expect(items.first()).toContainText("(1.0 s)");
+  await page.getByLabel("Modo de remoção de silêncios").selectOption("equilibrado");
+  const clipsBefore = await tl.getByRole("button", { name: /Clipe \d+:/ }).count();
+  await panel.getByTestId("smart-silence-apply").click();
+  await expect(tl.getByRole("button", { name: /Clipe \d+:/ })).toHaveCount(clipsBefore + 1);
+  // a 2ª legenda (2,6 s da origem) agora começa 1,2 s antes na linha do tempo
+  await expect(tl.getByRole("button", { name: /^Legenda:.*Agora/ })).toHaveAttribute("aria-label", /1,4|0:01/);
+  await page.keyboard.press("Control+z");
+  await expect(tl.getByRole("button", { name: /Clipe \d+:/ })).toHaveCount(clipsBefore);
+});
+
+test("V4 2.4 — guia de zonas seguras por rede (só na prévia) e alerta da legenda", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html?transcript");
+  await expect(page.getByTestId("timeline")).toBeVisible();
+  await page.getByTestId("studio-safe-zones-toggle").check();
+  const guide = page.getByTestId("studio-safe-zones");
+  await expect(guide).toHaveAttribute("data-platform", "instagram_reels");
+  await page.getByTestId("studio-safe-platform").selectOption("tiktok");
+  await expect(guide).toHaveAttribute("data-platform", "tiktok");
+  for (const p of ["facebook_reels", "youtube_shorts"]) await page.getByTestId("studio-safe-platform").selectOption(p);
+  await expect(page.getByTestId("studio-safe-issues")).toContainText("Legenda");
+  await expect(guide).toHaveAttribute("aria-hidden", "true");
+  await page.getByTestId("studio-safe-zones-toggle").uncheck();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByTestId("studio-safe-issues")).toHaveCount(0);
+});

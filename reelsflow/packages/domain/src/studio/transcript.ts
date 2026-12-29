@@ -85,15 +85,25 @@ function parseWords(raw: unknown, dur: number): TranscriptWord[] | null {
   return out.length ? out : null;
 }
 
-/** Cada palavra vai para o segmento que contém o seu ponto médio (palavras fora de qualquer segmento são ignoradas). */
+/**
+ * Cada palavra vai para o segmento em que o seu ponto médio cai, contando até o início do segmento seguinte (o provedor
+ * devolve palavras contíguas: a última antes de uma pausa costuma "esticar" sobre o silêncio e o seu meio cai depois do
+ * fim do segmento; sem isso ela se perderia). Medido na homologação: o fim do segmento é mais fiel que o da palavra
+ * esticada, então o fim da palavra é limitado a `fim do segmento + WORD_END_SLACK_S`. Nenhum tempo é inventado.
+ */
+export const WORD_END_SLACK_S = 0.12;
 function attachWords(segs: TranscriptSegment[], words: TranscriptWord[]): TranscriptSegment[] {
   let wi = 0;
-  return segs.map((g) => {
+  return segs.map((g, i) => {
     const mine: TranscriptWordTuple[] = [];
-    while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 < g.s - 1e-3) wi++;
-    while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 <= g.e + 1e-3) {
+    const next = segs[i + 1];
+    const limit = next ? next.s : Infinity;
+    while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 < g.s - 0.5) wi++;
+    while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 < limit - 1e-3) {
       const w = words[wi++]!;
-      mine.push([r2(w.s), r2(w.e), w.w]);
+      const e = Math.min(w.e, g.e + WORD_END_SLACK_S);
+      const st = Math.min(w.s, e);
+      mine.push([r2(st), r2(Math.max(st, e)), w.w]);
     }
     return mine.length ? { ...g, w: mine } : g;
   });
