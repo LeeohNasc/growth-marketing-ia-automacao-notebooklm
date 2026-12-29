@@ -32,7 +32,7 @@ import {
   buildColorLut,
   colorKey,
   clipDuration,
-  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt, imageTransitionAt, isImageTransition,
+  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt, imageTransitionAt, isImageTransition, outgoingSourceS,
   clipGain,
   clipGainAt,
   masterGain,
@@ -299,7 +299,8 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     };
     const held = usesImageTr ? mk() : null;
     const inc = usesImageTr ? mk() : null;
-    let heldReady = false;
+    // clipe que sai durante a transição (V3): iterador próprio sobre a sobra do original depois do corte
+    let outCur: { index: number; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
     const wmOn = Boolean(cfg.watermark && opts.watermark);
     // Quadro i → clipe e tempo da origem; um iterador por clipe (tempos crescentes dentro do clipe).
     const frameClip = (i: number) => {
@@ -314,6 +315,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     const ovCur = new Map<number, {id:string; iter:AsyncGenerator<VideoSample|null,void,unknown>}>();
     releaseIterators = async () => {
       await cur?.iter.return(undefined);
+      await outCur?.iter.return(undefined);
       await Promise.all([...ovCur.values()].map(o => o.iter.return(undefined)));
       ovCur.clear();
     };
@@ -382,21 +384,43 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
       const trans = transitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration);
       const itr = usesImageTr ? imageTransitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration) : null;
-      // último quadro de um clipe seguido por transição de imagem: guardar (congelado) para o começo do próximo
-      const keepHeld = Boolean(usesImageTr && c.transition && isImageTransition(c.transition.kind) && idx + 1 < cfg.clips.length && (i + 1 >= frames || frameClip(i + 1) !== idx));
+      if (itr && held) {
+        const prev = cfg.clips[idx - 1]!;
+        if (!outCur || outCur.index !== idx) {
+          await outCur?.iter.return(undefined);
+          const first = i;
+          const stamps = (function* () {
+            for (let f = first; f < frames && frameClip(f) === idx && imageTransitionAt(cfg.clips, idx, f / fps - starts[idx]!, clipDuration); f++)
+              yield outgoingSourceS(cfg.clips, idx, f / fps - starts[idx]!, clipDuration, fps)!;
+          })();
+          outCur = { index: idx, iter: new VideoSampleSink(vTracks[prev.mediaId]!).samplesAtTimestamps(stamps) };
+        }
+        const ro = await outCur.iter.next();
+        const os = ro.done ? null : ro.value;
+        const hctx = held.getContext("2d", { willReadFrequently: true })!;
+        hctx.fillStyle = "#000";
+        hctx.fillRect(0, 0, W, H);
+        if (os) {
+          const srcT = outgoingSourceS(cfg.clips, idx, i / fps - starts[idx]!, clipDuration, fps)!;
+          paintTransformed(hctx, info[prev.mediaId]!, lay.main, transformAt(prev, srcT), (crop, d) => os.draw(hctx, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
+          os.close();
+          const plut = lutFor(prev);
+          if (plut) {
+            const himg = hctx.getImageData(0, 0, W, H);
+            applyColorLut(himg.data, W, plut, 0, W, { frame: i });
+            hctx.putImageData(himg, 0, 0);
+          }
+        }
+      }
       const hasText =
-        Boolean(itr) || keepHeld ||
+        Boolean(itr) ||
         Boolean(trans) || Boolean(ov) || Boolean(ov3) ||
         wmOn || Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
       // marca d'água, textos e, por cima, a legenda (M5)
       const overlays = () => {
         if (itr && inc) {
           inc.getContext("2d")!.drawImage(canvas, 0, 0);
-          drawTransition(ctx, inc, heldReady ? held : null, itr.kind, itr.p, W, H);
-        }
-        if (keepHeld && held) {
-          held.getContext("2d")!.drawImage(canvas, 0, 0);
-          heldReady = true;
+          drawTransition(ctx, inc, held, itr.kind, itr.p, W, H);
         }
         paintTransition(ctx, trans, W, H);
         const o = drawOverlay();
@@ -440,6 +464,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       opts.onProgress?.((i + 1) / frames);
     }
     await cur?.iter.return(undefined);
+    await outCur?.iter.return(undefined);
     await Promise.all([...ovCur.values()].map(o=>o.iter.return(undefined)));
     ovCur.clear();
     await pushAudio(totalAudio);

@@ -78,7 +78,32 @@ export function imageTransitionAt(clips: readonly TimedClip[], index: number, lo
   return { kind: tr.kind, p: Math.round(clamp(local / T, 0, 1) * 1e4) / 1e4 };
 }
 
-/** Tempo (s da origem) do quadro congelado: o último quadro exibido do clipe anterior a `index`. */
+/**
+ * Regra das transições de imagem (V3): o corte fica onde está. A transição acontece nos primeiros T s do clipe que
+ * entra e, durante ela, o clipe que sai CONTINUA EM MOVIMENTO usando o material do arquivo original que vem depois
+ * do ponto de corte ("sobra"). Nada se desloca na linha do tempo: duração total, áudio e legendas não mudam (o
+ * áudio do clipe que sai termina no corte, como sempre). Se o original não tiver sobra suficiente, o último
+ * quadro disponível fica parado pelo tempo que faltar — `transitionHandle` informa isso à interface.
+ *
+ * Tempo (s da origem) do clipe que sai no instante `local` do clipe `index` (null se não há clipe anterior).
+ */
+export function outgoingSourceS(clips: readonly (TimedClip & { sourceDurationS?: number })[], index: number, local: number, duration: (c: TimedClip) => number, fps: number): number | null {
+  const prev = clips[index - 1];
+  if (!prev) return null;
+  if (freezeLength(prev)) return sourceAt(prev, 0);
+  const last = Math.max(prev.inS, (prev.sourceDurationS ?? prev.outS) - 1 / fps);
+  const atCut = sourceAt(prev, Math.max(0, duration(prev) - 1 / fps));
+  return Math.min(last, Math.max(atCut, prev.outS + Math.max(0, local) * clipSpeed(prev)));
+}
+
+/** Sobra do original depois do corte (s da linha do tempo) e quanto da transição ficaria parado por falta dela. */
+export function transitionHandle(prev: TimedClip & { sourceDurationS?: number }, transitionS: number): { availableS: number; frozenS: number } {
+  if (freezeLength(prev)) return { availableS: 0, frozenS: transitionS };
+  const availableS = Math.max(0, ((prev.sourceDurationS ?? prev.outS) - prev.outS) / clipSpeed(prev));
+  return { availableS: round(availableS), frozenS: round(Math.max(0, transitionS - availableS)) };
+}
+
+/** Tempo (s da origem) do último quadro exibido do clipe anterior a `index` (quadro de reserva da prévia). */
 export function heldSourceS(clips: readonly TimedClip[], index: number, duration: (c: TimedClip) => number, fps: number): number | null {
   const prev = clips[index - 1];
   if (!prev) return null;

@@ -21,6 +21,10 @@ export default async function setup() {
   // vídeo horizontal com áudio AAC estéreo 48 kHz (4 s, 30 fps), vertical sem áudio, HEVC e corrompido
   ff("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "4",
      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "source.mp4"));
+  // V3 (transições em movimento): caixa amarela atravessando o quadro a 900 px/s, 1280×720, 4 s, tom de 550 Hz
+  ff("-f", "lavfi", "-i", "color=c=0x1e293b:s=1280x720:rate=30[bg];color=c=0xfacc15:s=200x480:rate=30[b];[bg][b]overlay=x='mod(t*900,1080)':y=120",
+     "-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "4",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "motion-h.mp4"));
   ff("-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "vertical-noaudio.mp4"));
   ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "2", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error", path.join(fx, "hevc.mov"));
   writeFileSync(path.join(fx, "corrupt.mp4"), randomBytes(200_000));

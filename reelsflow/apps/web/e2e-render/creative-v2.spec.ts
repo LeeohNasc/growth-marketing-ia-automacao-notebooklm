@@ -16,8 +16,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(__dirname, "samples", "creative-v2");
 mkdirSync(OUT, { recursive: true });
 const FPS = 30;
-const ID = { A: "00000000-0000-4000-8000-00000000000a", B: "00000000-0000-4000-8000-00000000000b", T: "00000000-0000-4000-8000-0000000000b1" };
-const URLS = { [ID.A]: "/fixtures/split-top.mp4", [ID.B]: "/fixtures/split-bottom.mp4", [ID.T]: "/fixtures/text-bg.mp4" };
+const ID = { A: "00000000-0000-4000-8000-00000000000a", B: "00000000-0000-4000-8000-00000000000b", T: "00000000-0000-4000-8000-0000000000b1", M: "00000000-0000-4000-8000-0000000000c2", V: "00000000-0000-4000-8000-0000000000c3" };
+const URLS = { [ID.A]: "/fixtures/split-top.mp4", [ID.B]: "/fixtures/split-bottom.mp4", [ID.T]: "/fixtures/text-bg.mp4", [ID.M]: "/fixtures/motion-h.mp4", [ID.V]: "/fixtures/long-v.mp4" };
 const BG = "#1e293b";
 type R = { data?: string; width?: number; height?: number; ms?: number; error?: string; message?: string; drawn?: number };
 type RFWin = { rf: Record<string, (...a: unknown[]) => Promise<R>> };
@@ -47,53 +47,92 @@ async function render(page: Page, cfg: unknown, name: string, extra: Record<stri
   return { f, W: r.width!, H: r.height!, ms: r.ms ?? 0 };
 }
 
-test("13 transições de imagem: quadro do MP4 = função da prévia; duração e áudio intactos", async ({ page }) => {
-  test.setTimeout(600_000);
+test("13 transições de imagem (V3): os dois clipes em movimento; quadro do MP4 = função da prévia; duração e áudio intactos", async ({ page }) => {
+  test.setTimeout(900_000);
   await open(page);
   const kinds = TRANSITION_KINDS.filter(isImageTransition);
   const rows: string[] = [];
-  // A (1–3 s) → B (1–3 s): transição de 1 s no começo de B; sem transição para obter os quadros de referência
-  const pair = (kind?: string) => ({
-    version: 1,
-    music: null,
-    clips: [
-      { id: "a", mediaId: ID.A, sourceDurationS: 6, inS: 1, outS: 3, ...(kind ? { transition: { kind, seconds: 1 } } : {}) },
-      { id: "b", mediaId: ID.B, sourceDurationS: 4, inS: 1, outS: 3 },
-    ],
-  });
+  // A = vídeo horizontal em movimento (1,0–2,5 s; o original segue até 4 s: há sobra), B = vertical em movimento.
+  // Tamanhos e proporções diferentes de propósito. Transição de 1 s no começo de B (quadros 45–74).
+  const A = (o: Record<string, unknown> = {}) => ({ id: "a", mediaId: ID.M, sourceDurationS: 4, inS: 1, outS: 2.5, ...o });
+  const B = { id: "b", mediaId: ID.V, sourceDurationS: 100, inS: 10, outS: 12 };
+  const pair = (kind?: string) => ({ version: 1, music: null, clips: [A(kind ? { transition: { kind, seconds: 1 } } : {}), B] });
   const ref = await render(page, pair(), "tr-ref.mp4");
+  // referência do clipe que sai: o mesmo clipe A sem corte (1,0–4,0 s) → quadro n = origem 1 + n/30
+  const refOut = await render(page, { version: 1, music: null, clips: [A({ outS: 4 })] }, "tr-ref-out.mp4");
   const { W, H } = ref;
-  const heldPng = path.join(OUT, "tr-held.png");
-  framePng(ref.f, 59, heldPng); // último quadro de A
-  const heldB64 = readFileSync(heldPng).toString("base64");
-  const refDur = Number(probe(ref.f, "format=duration", "v:0") || probe(ref.f, "stream=duration"));
-  for (const kind of kinds) {
-    const m = await render(page, pair(kind), `tr-${kind}.mp4`);
-    rows.push(`${kind.padEnd(10)} exportação 4 s 720p: ${m.ms} ms (sem transição: ${ref.ms} ms)`);
-    // duração idêntica e áudio presente
-    expect(probe(m.f, "stream=codec_name", "a:0")).toBe("aac");
-    const dur = Number(probe(m.f, "stream=duration"));
-    expect(Math.abs(dur - Number(probe(ref.f, "stream=duration")))).toBeLessThan(0.05);
-    for (const n of [60 + 8, 60 + 15, 60 + 24]) {
-      const p = (n - 60) / FPS / 1;
+  const refDur = Number(probe(ref.f, "stream=duration"));
+  const b64 = (f: string) => readFileSync(f).toString("base64");
+  const check = async (m: { f: string }, kind: string, frames: number[], outRef: (n: number) => string, tag: string, incRef = ref.f) => {
+    for (const n of frames) {
+      const p = (n - 45) / FPS / 1;
       const incPng = path.join(OUT, `tr-inc-${n}.png`);
-      framePng(ref.f, n, incPng);
-      const pv = await page.evaluate(([h, i, k, pp, w, hh]) => (window as unknown as RFWin).rf.transition!(h, i, k, pp, w, hh), [heldB64, readFileSync(incPng).toString("base64"), kind, p, W, H] as const);
+      framePng(incRef, n, incPng);
+      const heldPng = outRef(n);
+      const pv = await page.evaluate(([h, i, k, pp, w, hh]) => (window as unknown as RFWin).rf.transition!(h, i, k, pp, w, hh), [b64(heldPng), b64(incPng), kind, p, W, H] as const);
       expect(pv.error).toBeUndefined();
-      const pvf = path.join(OUT, `tr-${kind}-preview-${n}.png`);
+      const pvf = path.join(OUT, `tr-${tag}-preview-${n}.png`);
       writeFileSync(pvf, Buffer.from(pv.data!, "base64"));
       const got = frameN(m.f, n, W, H);
-      const want = pngRaw(pvf, W, H);
-      const inc = pngRaw(incPng, W, H);
-      const d = meanDiff(got, want, W);
-      const vsCut = meanDiff(got, inc, W);
-      rows.push(`${kind.padEnd(10)} quadro ${n} p=${p.toFixed(2)}: Δ(MP4, prévia)=${d.toFixed(2)}/255  Δ(MP4, corte seco)=${vsCut.toFixed(2)}/255`);
-      expect(d, `${kind} quadro ${n}: MP4 × prévia`).toBeLessThanOrEqual(4);
+      const d = meanDiff(got, pngRaw(pvf, W, H), W);
+      const vsCut = meanDiff(got, pngRaw(incPng, W, H), W);
+      rows.push(`${tag.padEnd(14)} quadro ${n} p=${p.toFixed(2)}: Δ(MP4, prévia)=${d.toFixed(2)}/255  Δ(MP4, corte seco)=${vsCut.toFixed(2)}/255`);
+      expect(d, `${tag} quadro ${n}: MP4 × prévia`).toBeLessThanOrEqual(4);
     }
-    // a transição precisa de fato mudar a imagem (não é corte seco) no meio da janela
-    const vs = rows.filter((r) => r.startsWith(kind.padEnd(10)) && r.includes("corte seco")).map((r) => Number(r.split("corte seco)=")[1]!.split("/")[0]));
+  };
+  const movingOut = (n: number) => {
+    const f = path.join(OUT, `tr-out-${n}.png`);
+    framePng(refOut.f, n, f);
+    return f;
+  };
+  for (const kind of kinds) {
+    const m = await render(page, pair(kind), `tr-${kind}.mp4`);
+    rows.push(`${kind.padEnd(14)} exportação 2,5 s 720p: ${m.ms} ms (sem transição: ${ref.ms} ms)`);
+    expect(probe(m.f, "stream=codec_name", "a:0")).toBe("aac");
+    expect(Math.abs(Number(probe(m.f, "stream=duration")) - refDur)).toBeLessThan(0.05);
+    await check(m, kind, [45 + 8, 45 + 15, 45 + 24], movingOut, kind);
+    const vs = rows.filter((r) => r.startsWith(kind.padEnd(14)) && r.includes("corte seco")).map((r) => Number(r.split("corte seco)=")[1]!.split("/")[0]));
     expect(Math.max(...vs), `${kind} deveria diferir do corte seco em algum ponto da janela`).toBeGreaterThan(2);
   }
+  // áudio: o PCM com transição é idêntico ao sem transição (o áudio do clipe que sai termina no corte)
+  {
+    const pcmOf = (f: string) => new Float32Array(new Uint8Array(execFileSync("ffmpeg", ["-v", "error", "-i", f, "-map", "0:a:0", "-ar", "48000", "-f", "f32le", "-"], { maxBuffer: 64 << 20 })).buffer);
+    const a = pcmOf(ref.f), b = pcmOf(path.join(OUT, "tr-dissolve.mp4"));
+    let maxD = 0;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) maxD = Math.max(maxD, Math.abs(a[i]! - b[i]!));
+    rows.push(`áudio com × sem transição: ${a.length} × ${b.length} amostras, diferença máx. ${maxD.toExponential(2)}`);
+    expect(Math.abs(a.length - b.length)).toBeLessThanOrEqual(2048);
+    expect(maxD).toBeLessThan(1e-3);
+  }
+  // o clipe que sai está de fato em movimento: dois quadros da janela diferem entre si no MP4 de referência
+  const motion = meanDiff(frameN(refOut.f, 53, W, H), frameN(refOut.f, 69, W, H), W);
+  rows.push(`movimento do clipe que sai (quadros 53 × 69 da origem): Δ=${motion.toFixed(2)}/255`);
+  expect(motion).toBeGreaterThan(5);
+  // controle negativo: a prévia com o quadro PARADO (comportamento V2) precisa ficar mais longe do MP4 que a em movimento
+  {
+    const frozen = path.join(OUT, "tr-congelado.png");
+    framePng(ref.f, 44, frozen);
+    const incPng = path.join(OUT, "tr-inc-ctrl.png");
+    framePng(ref.f, 66, incPng);
+    const mk = async (h: string) => {
+      const r = await page.evaluate(([hh, i, w, x]) => (window as unknown as RFWin).rf.transition!(hh, i, "slide_l", 0.7, w, x), [b64(h), b64(incPng), W, H] as const);
+      const f = path.join(OUT, `tr-ctrl-${h === frozen ? "parado" : "movimento"}.png`);
+      writeFileSync(f, Buffer.from(r.data!, "base64"));
+      return pngRaw(f, W, H);
+    };
+    const got = frameN(path.join(OUT, "tr-slide_l.mp4"), 66, W, H);
+    const dMove = meanDiff(got, await mk(movingOut(66)), W);
+    const dFrozen = meanDiff(got, await mk(frozen), W);
+    rows.push(`controle (slide_l, quadro 66): Δ(MP4, prévia em movimento)=${dMove.toFixed(2)}  Δ(MP4, prévia com quadro parado)=${dFrozen.toFixed(2)}`);
+    expect(dFrozen).toBeGreaterThan(dMove * 3);
+  }
+  // sem sobra no original (A termina no fim do arquivo): o último quadro disponível fica parado — regra explícita
+  const noTail = { version: 1, music: null, clips: [A({ inS: 2.5, outS: 4, transition: { kind: "dissolve", seconds: 1 } }), B] };
+  const mt = await render(page, noTail, "tr-sem-sobra.mp4");
+  const refNoTail = await render(page, { version: 1, music: null, clips: [A({ inS: 2.5, outS: 4 }), B] }, "tr-ref-sem-sobra.mp4");
+  const lastPng = path.join(OUT, "tr-ultimo-quadro.png");
+  framePng(refNoTail.f, 44, lastPng);
+  await check(mt, "dissolve", [53, 60, 69], () => lastPng, "sem-sobra", refNoTail.f);
   rows.unshift(`referência: ${W}×${H}, ${refDur.toFixed(2)} s`);
   writeFileSync(path.join(OUT, "transicoes.txt"), rows.join("\n") + "\n");
 });

@@ -1,3 +1,4 @@
+import { outgoingSourceS, transitionHandle } from "./advanced";
 import { describe, expect, it } from "vitest";
 import { TEXT_ANIMS, TEXT_ANIM_LABEL, TEXT_LOOPS, normalizeText, textAnimState, progressiveCut } from "./text";
 import { CAPTION_PRESETS, CAPTION_PRESET_IDS, CAPTION_PRESET_LABEL, captionAt, normalizeCaptionStyle, type TimelineCue } from "./captions";
@@ -155,5 +156,28 @@ describe("Creative Library V2 — efeitos sonoros e biblioteca de músicas", () 
     const r = validateCatalog([ok, { ...ok, id: "sem-prova", proofRef: "" }, { ...ok, id: "externa", url: "https://exemplo.com/a.mp3" }, { ...ok, id: "sem-licenca", license: "desconhecida" }]);
     expect(r.tracks.map((t) => t.id)).toEqual(["faixa-1"]);
     expect(r.rejected.map((x) => x.id)).toEqual(["sem-prova", "externa", "sem-licenca"]);
+  });
+});
+
+describe("V3 — clipe que sai em movimento durante a transição", () => {
+  const dur = (c: { inS: number; outS: number }) => c.outS - c.inS;
+  const A = { id: "a", mediaId: "m", inS: 1, outS: 2.5, sourceDurationS: 4 };
+  const B = { id: "b", mediaId: "n", inS: 0, outS: 2 };
+  it("segue o original depois do corte, quadro a quadro", () => {
+    expect(outgoingSourceS([A, B], 1, 0, dur, 30)).toBeCloseTo(2.5, 6);
+    expect(outgoingSourceS([A, B], 1, 0.5, dur, 30)).toBeCloseTo(3.0, 6);
+  });
+  it("sem sobra, fica no último quadro do arquivo (regra explícita)", () => {
+    expect(outgoingSourceS([A, B], 1, 5, dur, 30)).toBeCloseTo(4 - 1 / 30, 6);
+    expect(transitionHandle(A, 1)).toEqual({ availableS: 1.5, frozenS: 0 });
+    expect(transitionHandle({ ...A, outS: 3.6 }, 1)).toEqual({ availableS: 0.4, frozenS: 0.6 });
+  });
+  it("respeita a velocidade do clipe que sai", () => {
+    const fast = { ...A, speed: 2 };
+    expect(outgoingSourceS([fast, B], 1, 0.25, () => 0.75, 30)).toBeCloseTo(3.0, 6);
+    expect(transitionHandle(fast, 1).availableS).toBeCloseTo(0.75, 3);
+  });
+  it("primeiro clipe não tem clipe anterior", () => {
+    expect(outgoingSourceS([A, B], 0, 0, dur, 30)).toBeNull();
   });
 });
