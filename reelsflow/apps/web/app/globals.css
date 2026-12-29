@@ -458,3 +458,11 @@ body:has([data-editor-fullscreen]) :is([data-app-chrome], [data-mobile-tabbar]) 
     height: 22px;
   }
 }
+
+/* Creative Studio V3 — no celular a página (documento) é que rola: a rolagem automática (foco, leitor de tela,
+   scrollIntoView) não deve parar com o controle escondido atrás da barra de ferramentas fixa embaixo. */
+@media (max-width: 1023px) {
+  html:has(.studio5:not([data-studio-focus])) {
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}

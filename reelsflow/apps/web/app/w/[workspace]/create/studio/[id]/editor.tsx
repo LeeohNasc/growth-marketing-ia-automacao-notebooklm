@@ -1862,7 +1862,7 @@ export function StudioEditor(props: Props) {
         "studio5 flex h-full min-h-0 flex-col",
         // Modo foco: o editor cobre a janela inteira (acima da barra lateral, do topo e do assistente).
         // Studio 5.0: no desktop o editor ocupa a janela (como na referência aprovada); a seta do cabeçalho volta ao app.
-        focus ? "fixed inset-0 z-50 gap-2 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto max-lg:scroll-pb-[calc(4.5rem+env(safe-area-inset-bottom))] max-lg:pb-[calc(4rem+env(safe-area-inset-bottom))] lg:fixed lg:inset-0 lg:z-40 lg:overflow-hidden lg:bg-background",
+        focus ? "fixed inset-0 z-50 gap-2 overflow-hidden bg-background p-2 text-foreground sm:p-3" : "overflow-y-auto max-lg:pb-[calc(4rem+env(safe-area-inset-bottom))] lg:fixed lg:inset-0 lg:z-40 lg:overflow-hidden lg:bg-background",
       )}
     >
       {!focus && (
