@@ -160,14 +160,18 @@ Deno.test({ name: "fluxo completo com Zernio falsa e Postgres local", ignore: !D
     assert((await call(primary, wsA, { action: "finalize", attempt: abandoned.attempt, canceled: true })).ok, "cancelamento (contrato antigo)");
     await drain();
     assert(deleted.includes(abandoned.profile) && !profiles.has(abandoned.profile), "perfil vazio da tentativa cancelada removido");
-    // Dois inícios simultâneos do mesmo usuário e rede: ambos respondem; o mais recente substitui o outro.
+    // Dois inícios simultâneos do mesmo usuário e rede: nenhum é bloqueado; o mais recente substitui o outro.
+    // Se a substituição chega antes de o primeiro terminar, ele responde invalid_attempt (o link já não serviria).
     const starts = await Promise.all([start(), start()]);
-    assert(starts.every(r => r.status === 200), "nenhum início bloqueado");
-    const both = await Promise.all(starts.map(r => h.opened(r)));
-    const states = await Promise.all(both.map(b => h.status(b.attempt)));
-    const live = both[states.findIndex(s => s?.status === "pending")];
-    const old = both[states.findIndex(s => s?.status === "superseded")];
-    assert(live && old, "uma ativa e uma substituída");
+    const codes = await Promise.all(starts.map(async r => r.status === 200 ? "ok" : (await r.clone().json()).error));
+    assert(codes.includes("ok") && codes.every(c => c === "ok" || c === "invalid_attempt"), `nenhum início bloqueado: ${codes}`);
+    const both = await Promise.all(starts.filter(r => r.status === 200).map(r => h.opened(r)));
+    const states = await sql`select id, status, profile_id from app.zernio_oauth_reservations where workspace_id = ${wsA}
+      and status in ('pending', 'superseded') order by created_at desc limit 2`;
+    assert(states.filter(s => s.status === "pending").length === 1 && states.some(s => s.status === "superseded"), "uma ativa e uma substituída");
+    const liveRow = states.find(s => s.status === "pending")!, oldRow = states.find(s => s.status === "superseded")!;
+    const live = both.find(b => b.attempt === liveRow.id) ?? { attempt: liveRow.id as string, profile: liveRow.profile_id as string };
+    const old = { attempt: oldRow.id as string, profile: oldRow.profile_id as string };
     const oldAccount = h.authorize(old.profile, "instagram", 60);
     assert((await call(primary, wsA, { action: "finalize", attempt: old.attempt, account_id: oldAccount })).status === 409, "callback de tentativa substituída recusado");
     h.accounts.delete(old.profile);

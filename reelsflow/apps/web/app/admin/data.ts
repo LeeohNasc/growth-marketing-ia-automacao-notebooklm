@@ -36,6 +36,19 @@ export const getV3 = cache(async (days: 7 | 30 | 90, category: string | null = n
   return data as unknown as V3;
 });
 
+/** Limpeza automática das tentativas de conexão abandonadas (mig 72): só contagens. Falha → "Não disponível". */
+export type ZernioCleanup = {
+  configured: boolean; scheduled: boolean; last_check_at: string | null;
+  last_run: { at: string; finished_at: string | null; claimed: number; done: number; kept: number; retry: number; failed: boolean; error: string | null } | null;
+  runs_24h: number; failed_24h: number; removed_7d: number; in_progress: number; queued: number; retrying: number; kept: number;
+  kept_by_platform: Record<string, number>;
+};
+export const getZernioCleanup = cache(async (): Promise<ZernioCleanup | null> => {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_zernio_cleanup_status");
+  return error || !data ? null : (data as unknown as ZernioCleanup);
+});
+
 /** ?periodo=7|30|90 (padrão 30) para financeiro, satisfação e segurança. */
 export function periodOf3(v: string | string[] | undefined): 7 | 30 | 90 {
   const n = Number(Array.isArray(v) ? v[0] : v);

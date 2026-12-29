@@ -479,6 +479,7 @@ export type Database = {
         Returns: undefined;
       };
       admin_set_alert_levels: { Args: { p_levels: number[]; p_justification: string }; Returns: undefined };
+      admin_zernio_cleanup_status: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_fixed_cost_add: {
         Args: { p_vendor: string; p_description: string; p_amount_cents: number; p_currency: string; p_confirmed: boolean; p_source: string | null; p_justification: string };
         Returns: string;

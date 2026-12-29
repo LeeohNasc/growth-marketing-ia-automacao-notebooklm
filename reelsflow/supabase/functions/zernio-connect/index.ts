@@ -65,29 +65,56 @@ export async function discardAttemptProfile(
   }
 }
 
+export type CleanupRun = Record<CleanupResult, number> & { claimed: number; skipped?: "locked" };
+
 /**
  * Fila de limpeza (fora da requisição do usuário): tentativas substituídas, canceladas, expiradas ou com falha.
- * Cada item é arrendado no banco (duas execuções nunca pegam o mesmo); nunca bloqueia uma nova conexão.
+ * Uma execução por vez em todo o ambiente (arrendamento no banco); cada item é arrendado no banco. Fila vazia: nenhuma
+ * chamada à Zernio. Execuções com itens (e todas as do agendador) ficam registradas em app.zernio_cleanup_runs.
  */
-export async function runCleanup(deps: Pick<Deps, "sql" | "zernio">, limit = 3): Promise<Record<CleanupResult, number>> {
-  const out: Record<CleanupResult, number> = { done: 0, kept: 0, retry: 0 };
+export async function runCleanup(deps: Pick<Deps, "sql" | "zernio">, limit = 3, source: "request" | "cron" = "request"): Promise<CleanupRun> {
+  const out: CleanupRun = { done: 0, kept: 0, retry: 0, claimed: 0 };
   const sql = deps.sql();
+  let run: number | null = null;
+  let locked = false;
   try {
+    [{ locked }] = await sql<{ locked: boolean }[]>`select app.zernio_cleanup_lease(true) as locked`;
+    if (!locked) return { ...out, skipped: "locked" };
+    if (source === "cron") {
+      [{ id: run }] = await sql<{ id: number }[]>`insert into app.zernio_cleanup_runs (source) values ('cron') returning id`;
+    }
     const items = await sql<{ id: string; profile_id: string | null }[]>`select id, profile_id from app.claim_zernio_cleanup(${limit})`;
+    out.claimed = items.length;
     if (!items.length) return out;
+    if (run === null) {
+      [{ id: run }] = await sql<{ id: number }[]>`insert into app.zernio_cleanup_runs (source) values ('request') returning id`;
+    }
     const zernio = deps.zernio();
-    const inUse = async (profile: string) =>
-      (await sql`select 1 from public.social_accounts where provider_profile_id = ${profile} limit 1`).length > 0;
+    // Órfão comprovado: nenhuma conta do Zellon e nenhuma outra tentativa usa este perfil.
+    const inUse = async (profile: string, attempt: string) =>
+      (await sql`select 1 from public.social_accounts where provider_profile_id = ${profile}
+        union all select 1 from app.zernio_oauth_reservations where profile_id = ${profile} and id <> ${attempt}
+          and (status in ('pending', 'abandoned') or cleanup = 'kept') limit 1`).length > 0;
     for (const item of items) {
-      const result = await discardAttemptProfile(zernio, item.id, item.profile_id, inUse);
+      const result = await discardAttemptProfile(zernio, item.id, item.profile_id, profile => inUse(profile, item.id));
       await sql`select app.finish_zernio_cleanup(${item.id}, ${result})`;
       out[result]++;
     }
     return out;
   } catch (e) {
-    console.error(JSON.stringify({ level: "warn", msg: "zernio cleanup run failed", code: (e as { code?: string }).code }));
+    const code = String((e as { code?: string }).code ?? "unexpected").slice(0, 60);
+    console.error(JSON.stringify({ level: "warn", msg: "zernio cleanup run failed", code }));
+    if (run !== null) {
+      await sql`update app.zernio_cleanup_runs set failed = true, error_code = ${code} where id = ${run}`.catch(() => undefined);
+    }
     return out;
   } finally {
+    if (run !== null) {
+      await sql`update app.zernio_cleanup_runs set finished_at = now(), claimed = ${out.claimed}, done = ${out.done},
+        kept = ${out.kept}, retry = ${out.retry}, failed = failed or ${out.retry > 0} where id = ${run}`.catch(() => undefined);
+      await sql`select app.zernio_cleanup_alerts()`.catch(() => undefined);
+    }
+    if (locked) await sql`select app.zernio_cleanup_lease(false)`.catch(() => undefined);
     await sql.end({ timeout: 2 });
   }
 }

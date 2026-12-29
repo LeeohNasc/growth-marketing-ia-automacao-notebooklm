@@ -1,5 +1,5 @@
 import { formatBytes } from "@reelsflow/domain";
-import { deployment, getDetails, getOverview, getV3 } from "../data";
+import { deployment, getDetails, getOverview, getV3, getZernioCleanup } from "../data";
 import { IN_FLIGHT, type Level, brt, healthChecks, money, rel, sum } from "../overview";
 import { LevelChip, PageHead, Panel, Rows, n, pct } from "../ui";
 
@@ -8,7 +8,7 @@ const usd = (micros: number) => money(Math.round(micros / 10_000), "USD");
 
 /** Supervisão técnica e financeira: só indicadores com fonte confiável; o resto aparece como "Não disponível". */
 export default async function AdminInfraPage() {
-  const [o, d, v] = await Promise.all([getOverview(), getDetails(30), getV3(30)]);
+  const [o, d, v, zc] = await Promise.all([getOverview(), getDetails(30), getV3(30), getZernioCleanup()]);
   const [l1, l2, l3] = v.settings.alert_levels;
   const lvl = (p: number | null): Level => (p === null ? "unknown" : p >= l3 ? "crit" : p >= l1 ? "warn" : "ok");
   const lvlLabel = (p: number | null) => (p === null ? "Sem teto" : p >= l3 ? "Crítico" : p >= l2 ? "Alerta" : p >= l1 ? "Atenção" : "OK");
@@ -22,6 +22,11 @@ export default async function AdminInfraPage() {
   const aiLevel: Level = o.integrations.ai_errors_24h + o.integrations.transcribe_errors_24h > 0 ? "warn" : "ok";
   const emailLevel: Level = failed > 0 ? "warn" : sent > 0 ? "ok" : "unknown";
   const variable = o.costs.ai_cost_micros_month + o.costs.transcribe_cost_micros_month;
+
+  const PLAT: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube" };
+  const zcLevel: Level = !zc ? "unknown" : !zc.configured || !zc.scheduled || zc.failed_24h >= 3 ? "crit"
+    : zc.kept > 0 || zc.retrying > 0 || zc.failed_24h > 0 ? "warn" : "ok";
+  const zcLabel = !zc ? "Não disponível" : !zc.configured || !zc.scheduled ? "Não configurada" : zcLevel === "crit" ? "Falhando" : zcLevel === "warn" ? "Atenção" : "OK";
 
   const integrations: { name: string; level: Level; detail: string }[] = [
     { name: "Zernio (redes sociais)", level: zernio.level, detail: zernio.detail },
@@ -146,6 +151,24 @@ export default async function AdminInfraPage() {
             ]}
           />
           <p className="mt-2 text-xs text-muted-foreground">Os variáveis vêm do registro de cada chamada. Custos fixos de Supabase, Vercel, Zernio e domínio não estão integrados ao banco.</p>
+        </Panel>
+
+        <Panel title="Limpeza de conexões abandonadas" hint="A cada 30 min, sem depender de acessos · só perfis vazios, encerrados e sem vínculo">
+          <div className="mb-2"><LevelChip level={zcLevel} label={zcLabel} /></div>
+          {zc ? (
+            <Rows
+              rows={[
+                ["Última verificação", zc.last_check_at ? rel(zc.last_check_at) : "ainda não executada"],
+                ["Última execução com itens", zc.last_run ? `${rel(zc.last_run.at)} · ${n(zc.last_run.done)} concluído(s), ${n(zc.last_run.kept)} preservado(s), ${n(zc.last_run.retry)} adiado(s)${zc.last_run.failed ? " · com falha" : ""}` : "nenhuma"],
+                ["Execuções / com falha (24 h)", `${n(zc.runs_24h)} / ${n(zc.failed_24h)}`],
+                ["Perfis vazios removidos (7 dias)", n(zc.removed_7d)],
+                ["Conexões em andamento (intocadas)", n(zc.in_progress)],
+                ["Aguardando limpeza / em nova tentativa", `${n(zc.queued)} / ${n(zc.retrying)}`],
+                ["Preservados para revisão manual", zc.kept ? `${n(zc.kept)} · ${Object.entries(zc.kept_by_platform).map(([k, c]) => `${PLAT[k] ?? k} ${n(c)}`).join(", ")}` : "0"],
+              ]}
+            />
+          ) : NA}
+          <p className="mt-2 text-xs text-muted-foreground">Preservado = havia conta autorizada no perfil ou a remoção falhou 5 vezes. Nada é apagado nesses casos; revise na Zernio.</p>
         </Panel>
 
         <Panel title="Segurança e alertas">

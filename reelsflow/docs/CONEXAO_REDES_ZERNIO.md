@@ -30,6 +30,27 @@ Antes: uma única reserva por workspace por 15 min. Fechar a janela de autoriza�
   tentativas com espera crescente. Itens arrendados por 10 min (duas execuções nunca pegam o mesmo).
 - Reversão: `docs/rollback/20270111000071_down.sql` + função `docs/rollback/zernio-connect-v2`.
 
+## Limpeza agendada (migration 72)
+Independe de acessos de clientes e do fundador.
+- **pg_cron a cada 30 min** → `app.zernio_cleanup_tick()`: só no banco, expira as vencidas e conta a fila.
+  **Fila vazia: nenhuma chamada HTTP nem à Zernio.**
+- Com fila: `pg_net` chama a Edge Function **`zernio-cleanup`** (verify_jwt desligado; aceita só o cabeçalho
+  `x-cleanup-secret`, comparado em tempo constante com o segredo do Vault `zernio_cleanup_secret`, gerado dentro do
+  banco e nunca exibido). Sem CORS; a resposta tem só contagens.
+- **Concorrência**: uma execução por vez em todo o ambiente (`app.zernio_cleanup_lease`, atômico, vence em 5 min) +
+  arrendamento por item (`for update skip locked`); despacho repetido bloqueado por 10 min sem execução registrada.
+- **Lote**: até 5 itens por execução (≤ 15 chamadas à Zernio; o limite documentado é 60/min para 0–2 contas).
+- **O que é apagado**: só perfil vazio na Zernio, criado pela própria tentativa (externalId), de tentativa encerrada,
+  não referenciado por conta do Zellon nem por outra tentativa. A Zernio também recusa (409) perfil com conta ativa.
+- **Retentativas**: espera crescente (5, 10, 15, 20 min); após 5 falhas o perfil é preservado (`kept`).
+- **Auditoria**: `app.zernio_cleanup_runs` (origem, itens, resultado, código de erro, sem dados de cliente).
+- **Painel** (Infraestrutura → "Limpeza de conexões abandonadas") e alertas em `ops_alerts`: `zernio_cleanup_kept`
+  (revisão manual), `zernio_cleanup_failing` (3 execuções seguidas com falha), `zernio_cleanup_stalled` (fila parada há
+  mais de 2 h ou rotina não configurada). Resolvem-se sozinhos.
+- **Custo**: Zernio cobra por conta conectada; "Profiles are free and unlimited on current plans" (docs.zernio.com,
+  pricing/social). pg_cron/pg_net incluídos no Supabase. Edge Function: no máximo 48 chamadas/dia, só com fila.
+- Reversão: `docs/rollback/20270111000072_down.sql`.
+
 ## Segurança (verificado em teste)
 - Desligada → 404; sem token/token inválido → 401; fora do workspace ou editor → 403.
 - Conta devolvida pela Zernio com outro `profileId` é ignorada; outro workspace não alcança as contas.
@@ -41,6 +62,8 @@ Antes: uma única reserva por workspace por 15 min. Fechar a janela de autoriza�
 |---|---|
 | `connect-flow.test.ts` (vitest) | 5/5 |
 | `client.test.ts` (corpos de erro) | 33/33 na suíte do cliente |
+| `zernio-cleanup/index.test.ts` (Deno: autenticação, matriz de segurança, concorrência, lote, retentativas, alertas) | 2/2 |
+| `supabase/tests/src/zernio-cleanup.test.ts` (painel e permissões) | 3/3 |
 | `zernio-connect/index.test.ts` (Deno + Zernio falsa + Postgres local) | 5/5 (inclui 4 redes: janela fechada, cancelamento, troca de rede, reconexão imediata, simultâneas, callback antigo, duplicidade, limite, isolamento, limpeza) |
 | UI (Playwright, interruptor ligado/desligado, axe, 390 px) | 9/9 |
 | E2E CI | 72/72 |
