@@ -59,3 +59,25 @@ describe("V4 2.3 — silêncios pelas lacunas entre palavras", () => {
     expect(applySilenceRemoval(cfg, "zz", [{ from: 1, to: 2 }], () => "x").cfg).toBe(cfg);
   });
 });
+
+describe("V4.1 — confirmação pelo áudio", () => {
+  // Caso real da homologação: a transcrição antiga perdeu a palavra "som." (26,34–26,81); só por palavras, a lacuna
+  // 26,34→30,0 parecia silêncio e o corte pegava fala. O áudio mostra som até 26,85.
+  const ws: TranscriptWord[] = [{ s: 25.44, e: 26.04, w: "assiste" }, { s: 26.04, e: 26.34, w: "sem" }, { s: 30, e: 30.26, w: "Esta" }];
+  const silence = [{ from: 26.85, to: 29.95 }];
+  it("só palavras corta sobre a fala perdida; com áudio, o corte começa depois do som", () => {
+    const only = planSilenceRemoval(ws, { inS: 25.4, outS: 30.3 }, "equilibrado");
+    expect(only.removals[0]!.from).toBeLessThan(26.81);
+    const audio = planSilenceRemoval(ws, { inS: 25.4, outS: 30.3 }, "equilibrado", undefined, silence);
+    expect(audio.removals).toEqual([{ from: 27.1, to: 29.7 }]);
+  });
+  it("palavra contígua (o provedor engoliu a pausa): o áudio recupera a pausa", () => {
+    const glued: TranscriptWord[] = [{ s: 18.56, e: 19.42, w: "maior." }, { s: 19.42, e: 19.92, w: "O" }];
+    expect(planSilenceRemoval(glued, { inS: 18.5, outS: 20 }, "dinamico").removals).toEqual([]);
+    const p = planSilenceRemoval(glued, { inS: 18.5, outS: 20 }, "dinamico", undefined, [{ from: 19.05, to: 19.8 }]);
+    expect(p.removals).toEqual([{ from: 19.2, to: 19.62 }]); // fala real recomeça em 19,825
+  });
+  it("som contínuo (música/palavra não reconhecida) sem silêncio medido: não corta", () => {
+    expect(planSilenceRemoval(ws, { inS: 25.4, outS: 30.3 }, "dinamico", undefined, []).removals).toEqual([]);
+  });
+});

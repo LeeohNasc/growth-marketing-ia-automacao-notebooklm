@@ -82,3 +82,26 @@ describe("V4 — tradução não leva tempos de palavras do idioma original", ()
     expect(hasWordTimes(out)).toBe(false);
   });
 });
+
+describe("V4.1 — palavra no limite do trecho não some da legenda", () => {
+  it("primeira palavra com o meio antes do início do trecho continua no texto e com tempo", () => {
+    const segs = [
+      { s: 0, e: 4.4, t: "Agora vem.", w: [[2.36, 2.62, "Agora"], [2.62, 4.4, "vem."]] as [number, number, string][] },
+      { s: 5.3, e: 7.76, t: "O ritmo.", w: [[5.1, 5.3, "O"], [5.3, 7.7, "ritmo."]] as [number, number, string][] },
+    ];
+    const cues = segmentsToCues(segs, { idPrefix: "c" });
+    expect(cues.map((c) => c.t)).toEqual(["Agora vem.", "O ritmo."]);
+    expect(cues[1]!.words!.map((w) => w.w)).toEqual(["O", "ritmo."]);
+  });
+});
+
+describe("V4.1 — atribuição palavra→trecho na transcrição (attachWords)", () => {
+  it("1ª palavra do trecho que começa antes do trecho vai para o trecho certo; palavra esticada continua no anterior", () => {
+    const raw = { duration: 8, segments: [{ start: 0, end: 4.4, text: "Agora vem." }, { start: 5.3, end: 7.76, text: "O ritmo." }],
+      words: [{ start: 2.36, end: 2.62, word: "Agora" }, { start: 2.62, end: 4.4, word: "vem." }, { start: 5.1, end: 5.3, word: "O" }, { start: 5.3, end: 7.7, word: "ritmo." }] };
+    const r = parseWhisperVerbose(raw, 8);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.segments.map((g) => g.w?.map((w) => w[2]))).toEqual([["Agora", "vem."], ["O", "ritmo."]]);
+  });
+});

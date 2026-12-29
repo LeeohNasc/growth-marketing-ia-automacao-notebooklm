@@ -45,12 +45,20 @@ function tableQuery(table: string) {
     order() {
       return q;
     },
+    in() {
+      return q;
+    },
     limit() {
+      // V4: transcrições salvas da mídia (?transcript / ?old-transcript no harness do Studio)
+      if (table === "studio_transcripts") {
+        const t = (window as unknown as { __fakeTranscript?: Row }).__fakeTranscript;
+        const list = Promise.resolve({ data: t ? [t] : [], error: null });
+        // lista (Studio) ou .maybeSingle() (Auto Clips)
+        return { then: list.then.bind(list), maybeSingle: () => Promise.resolve({ data: t ?? null, error: null }) };
+      }
       return q;
     },
     maybeSingle() {
-      // V4: transcrição com tempos por palavra definida pelo harness (?transcript)
-      if (table === "studio_transcripts") return Promise.resolve({ data: (window as unknown as { __fakeTranscript?: Row }).__fakeTranscript ?? null, error: null });
       if (table === "editorial_cards" && state.card) {
         // simula o worker: ~2 consultas depois do attach, o arquivo final fica pronto
         if (state.card.render_status === "processing" && ++state.polls >= 2) state.card.render_status = "ready";

@@ -92,12 +92,22 @@ function parseWords(raw: unknown, dur: number): TranscriptWord[] | null {
  * esticada, então o fim da palavra é limitado a `fim do segmento + WORD_END_SLACK_S`. Nenhum tempo é inventado.
  */
 export const WORD_END_SLACK_S = 0.12;
+/**
+ * V4.1: ponto de corte entre o trecho atual e o próximo para atribuir palavras (pelo meio da palavra).
+ * O provedor começa a 1ª palavra de um trecho um pouco ANTES do início do trecho; por isso o corte é 0,5 s antes do
+ * próximo início, mas nunca antes do fim do trecho atual nem depois do início do próximo.
+ */
+export function wordCut(seg: { e: number }, next: { s: number } | undefined): number {
+  if (!next) return Infinity;
+  return Math.min(next.s, Math.max(seg.e, next.s - 0.5));
+}
+
 function attachWords(segs: TranscriptSegment[], words: TranscriptWord[]): TranscriptSegment[] {
   let wi = 0;
   return segs.map((g, i) => {
     const mine: TranscriptWordTuple[] = [];
     const next = segs[i + 1];
-    const limit = next ? next.s : Infinity;
+    const limit = wordCut(g, next);
     while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 < g.s - 0.5) wi++;
     while (wi < words.length && (words[wi]!.s + words[wi]!.e) / 2 < limit - 1e-3) {
       const w = words[wi++]!;

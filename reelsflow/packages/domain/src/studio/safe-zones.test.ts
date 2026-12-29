@@ -37,3 +37,16 @@ describe("V4 2.4 — margens de segurança", () => {
     expect(safeZoneIssues({ ...base, format: "4:5", texts: [text(0.02)] }, null, "tiktok")).toEqual([]);
   });
 });
+
+import { fitCaptionToSafeZone } from "./safe-zones";
+describe("V4.1 — legenda ajustada à rede", () => {
+  it("para cada rede, a legenda ajustada não gera alerta; já ajustada devolve o mesmo objeto", () => {
+    const st = { ...CAPTION_PRESETS.bold, y: 0.9 };
+    for (const p of SAFE_PLATFORMS) {
+      const f = fitCaptionToSafeZone(st, p);
+      expect(safeZoneIssues(base, f, p)).toEqual([]);
+      expect(fitCaptionToSafeZone(f, p)).toBe(f);
+      expect(f.size).toBe(st.size);
+    }
+  });
+});

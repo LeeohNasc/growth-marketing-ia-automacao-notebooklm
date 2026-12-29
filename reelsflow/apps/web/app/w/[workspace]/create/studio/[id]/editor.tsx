@@ -118,7 +118,7 @@ import {
   removeText,
   updateText,
   setWatermark, watermarkRect, silentRanges, removeSourceRange, applySilenceRemoval,
-  SAFE_PLATFORMS, SAFE_PLATFORM_LABEL, SAFE_SIDE_LABEL, SAFE_ZONES, safeZoneIssues, type SafePlatform,
+  SAFE_PLATFORMS, SAFE_PLATFORM_LABEL, SAFE_SIDE_LABEL, SAFE_ZONES, safeZoneIssues, fitCaptionToSafeZone, setCaptionStyle, type SafePlatform,
   formatClock,
 } from "@reelsflow/domain";
 import { Alert } from "@/components/ui/alert";
@@ -532,6 +532,12 @@ export function StudioEditor(props: Props) {
   }
   const blocking = shownIssues.filter((i) => i.blocking);
   const sel = cfg.clips.find((c) => c.id === selected) ?? null;
+  // V4.1: silêncios do áudio (envelope de picos já calculado para a forma de onda) para confirmar os cortes.
+  const selWave = sel ? waveforms[sel.mediaId] : undefined;
+  const selAudioSilence = useMemo(
+    () => (!showWaveforms || !selWave ? undefined : selWave.status === "ready" ? silentRanges(selWave.envelope, 0, selWave.envelope.durationS, 0.02, 0.2) : null),
+    [selWave, showWaveforms],
+  );
   const selIndex = sel ? cfg.clips.indexOf(sel) : -1;
 
   // ------------------------------------------------------------ histórico (desfazer/refazer)
@@ -2201,6 +2207,11 @@ export function StudioEditor(props: Props) {
           {safeZones && safeIssues.length > 0 && (
             <ul className="grid w-full gap-0.5 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-[11px]" data-testid="studio-safe-issues" aria-label="Alertas de zona segura">
               {safeIssues.slice(0, 6).map((i) => <li key={`${i.kind}-${i.id}`}>{i.label}: pode ficar coberto em {SAFE_PLATFORM_LABEL[safePlatform]} ({i.sides.map((x) => SAFE_SIDE_LABEL[x]).join(", ")}).</li>)}
+              {safeIssues.some((i) => i.kind === "caption") && edit && (
+                <li><Button type="button" size="sm" variant="outline" data-testid="studio-safe-fit-captions" onClick={() => changeCaps((c) => setCaptionStyle(c, fitCaptionToSafeZone(c.style, safePlatform)))}>
+                  Ajustar legenda para {SAFE_PLATFORM_LABEL[safePlatform]}
+                </Button></li>
+              )}
               <li className="text-muted-foreground">Áreas estimadas, não oficiais: confira no aparelho. O guia não aparece no vídeo exportado.</li>
             </ul>
           )}
@@ -2552,7 +2563,8 @@ export function StudioEditor(props: Props) {
                   <div className="mt-2 grid gap-2 text-xs">
                     {!freezeLength(sel) && <section className="grid gap-2 rounded-md border p-2" aria-label="Remoção inteligente de silêncios">
                       <p className="font-medium">Remoção inteligente (pela transcrição)</p>
-                      <SmartSilence supabase={supabase as never} clip={sel} clipStartS={starts[selIndex]!} disabled={!edit} onSeek={seek} onApply={(rs) => apply((c) => applySilenceRemoval(c, sel.id, rs, newId).cfg)} />
+                      <SmartSilence supabase={supabase as never} clip={sel} clipStartS={starts[selIndex]!} disabled={!edit} onSeek={seek} onApply={(rs) => apply((c) => applySilenceRemoval(c, sel.id, rs, newId).cfg)}
+                        audioSilence={selAudioSilence} onAnalyze={showWaveforms ? undefined : () => setShowWaveforms(true)} />
                     </section>}
                     <p className="font-medium">Análise de áudio local</p>
                     <p className="text-muted-foreground">Trechos com pico abaixo de 2% por pelo menos 0,5 s. Confira antes de remover; a operação pode ser desfeita.</p>

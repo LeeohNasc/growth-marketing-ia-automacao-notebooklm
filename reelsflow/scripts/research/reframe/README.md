@@ -25,13 +25,18 @@ O tempo total é dominado pela decodificação do vídeo, não pelo detector.
 1. **Precisão:** nenhum vídeo com rostos humanos autorizados foi usado. Os dois vídeos acima não têm rostos
    (`frames_with_face = 0`); eles medem só desempenho e o comportamento de fallback (recorte central). A precisão
    em vídeo real (perfil, óculos, pouca luz, várias pessoas, troca de falante) é **desconhecida**.
-2. **Licença:** a licença MIT do YuNet consta no repositório opencv_zoo, mas não foi conferida na fonte oficial
-   nesta sessão; OpenCV é Apache-2.0. Conferir antes de qualquer uso comercial.
+2. **Licença:** confirmada na fonte oficial em 29/12/2026 (V4.1): o arquivo `LICENSE` da pasta
+   `models/face_detection_yunet` do opencv_zoo diz "MIT License — Copyright (c) 2020 Shiqi Yu", e o README da pasta
+   diz que todos os arquivos dela (inclui o `.onnx`) estão sob MIT, sem restrição de uso comercial. OpenCV é
+   Apache-2.0. **Pendente:** os termos dos dados de TREINO do modelo (repositório upstream libfacedetection.train)
+   não foram conferidos; isso precisa de análise antes de uso comercial.
 3. **Celulares reais:** não medido. No navegador seria preciso OpenCV.js/ONNX Runtime Web (vários MB) ou outro
    detector; a `FaceDetector` (Shape Detection API) do Chromium não existe no Linux e é experimental nas demais
    plataformas. Alternativa: rodar no worker (servidor), o que muda custo e arquitetura e exige decisão.
-4. **Escolha do falante:** "rosto maior/contínuo" não é "quem está falando". Sem detecção de fala ativa, em
-   entrevistas o recorte pode ficar no ouvinte.
+4. **Rosto ≠ falante:** o protótipo só ACOMPANHA um rosto (o maior/contínuo); ele não identifica quem está falando
+   nem reconhece pessoas (não há reconhecimento facial nem dados biométricos guardados). Em entrevistas o recorte
+   pode ficar no ouvinte. Identificar o falante exigiria combinar a boca em movimento com a voz (detecção de fala
+   ativa), o que não foi feito e também depende de validação com vídeos humanos autorizados.
 
 ## Critérios para integrar (proposta)
 - ≥ 95% dos quadros com rosto visível corretamente enquadrados num conjunto de vídeos autorizados (≥ 10 vídeos,

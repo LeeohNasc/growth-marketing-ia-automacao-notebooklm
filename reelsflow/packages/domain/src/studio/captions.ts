@@ -13,7 +13,7 @@ import { STUDIO_FONTS, STUDIO_FONT_IDS, sanitizeText, type StudioFontId } from "
 import { clipSpeed, freezeLength } from "./advanced";
 import { clipStarts, locate, type StudioConfig } from "./timeline";
 import { balanceRows, emphasisIndex } from "./caption-smart";
-import { TRANSCRIBE_LANGUAGES, transcriptWords, type TranscribeLanguage, type TranscriptSegment } from "./transcript";
+import { TRANSCRIBE_LANGUAGES, transcriptWords, wordCut, type TranscribeLanguage, type TranscriptSegment } from "./transcript";
 
 export type CaptionWord = { s: number; e: number; w: string };
 /** Trecho de legenda em segundos da ORIGEM. `words` só quando há tempos reais por palavra. */
@@ -72,6 +72,8 @@ export type CaptionStyle = {
   activeScale?: number;
   /** V4: cor de destaque da palavra importante do bloco (número, sigla ou palavra de conteúdo longa); ausente = sem destaque */
   emphasis?: string;
+  /** V4.1: quebra de linha equilibrada (sem palavra sozinha na última linha). Ausente = quebra original (projetos antigos). */
+  balance?: boolean;
 };
 
 export const CAPTION_PRESETS: Record<CaptionPreset, CaptionStyle> = {
@@ -197,6 +199,7 @@ function optionalStyle(o: Record<string, unknown>, d: CaptionStyle): Partial<Cap
   pick("reveal", (v) => (v === "words" ? "words" : undefined));
   pick("activeScale", nr(1, 1.3));
   pick("emphasis", hx);
+  pick("balance", bl);
   return out;
 }
 
@@ -381,10 +384,14 @@ export function segmentsToCues(
 
   const out: Omit<CaptionCue, "id">[] = [];
   let wi = 0;
-  for (const seg of segs) {
-    while (wi < words.length && mid(words[wi]!) < seg.s - 1e-3) wi++;
+  for (let si = 0; si < segs.length; si++) {
+    const seg = segs[si]!;
+    // V4.1: mesma regra de attachWords — a palavra pertence ao trecho até o início do próximo (tolerância de 0,5 s
+    // antes do início). Antes, uma palavra com o meio poucos centésimos antes do trecho sumia da legenda.
+    const cut = wordCut(seg, segs[si + 1]);
+    while (wi < words.length && mid(words[wi]!) < seg.s - 0.5) wi++;
     const segWords: Tok[] = [];
-    while (wi < words.length && mid(words[wi]!) <= seg.e + 1e-3) segWords.push(words[wi++]!);
+    while (wi < words.length && mid(words[wi]!) < cut - 1e-3) segWords.push(words[wi++]!);
     const timed = segWords.length > 0;
     let toks: Tok[];
     if (timed) toks = segWords;
@@ -598,9 +605,11 @@ export function layoutCaption(chunk: Pick<CaptionChunk, "words">, style: Caption
     row.push(it);
   }
   if (row.length) rows.push(row);
-  // V4: evita uma palavra sozinha na última linha (só quando cabe)
-  const balanced = balanceRows(rows, (r) => r.reduce((a, x) => a + x.width, 0) + space * (r.length - 1), maxW);
-  rows.splice(0, rows.length, ...balanced);
+  // V4: evita uma palavra sozinha na última linha (só quando cabe e o estilo pede; projetos antigos ficam iguais)
+  if (style.balance) {
+    const balanced = balanceRows(rows, (r) => r.reduce((a, x) => a + x.width, 0) + space * (r.length - 1), maxW);
+    rows.splice(0, rows.length, ...balanced);
+  }
   const lineH = fontPx * LINE_H;
   const blockH = lineH * rows.length;
   const top = style.y * H - blockH / 2;

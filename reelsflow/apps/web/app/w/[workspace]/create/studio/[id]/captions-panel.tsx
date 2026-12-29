@@ -387,6 +387,10 @@ export function CaptionsPanel({
           Destacar a palavra importante de cada bloco (números, siglas, palavras-chave)
           {st.emphasis && <input type="color" value={st.emphasis} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { emphasis: e.target.value }))} className="h-6 w-8 cursor-pointer rounded border bg-transparent" aria-label="Cor das palavras importantes" />}
         </label>
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={!!st.balance} disabled={!edit} data-testid="captions-balance" onChange={(e) => onChange(setCaptionStyle(caps, { balance: e.target.checked || undefined }))} />
+          Equilibrar as linhas (evita uma palavra sozinha na última linha)
+        </label>
         <label className="grid gap-1 text-xs">
           Glossário (nomes e termos corretos, separados por vírgula)
           <input className="h-8 rounded-md border bg-background px-2 text-xs" defaultValue={glossary.join(", ")} placeholder="Ex.: Zellon, Reels, sua marca" onBlur={(e) => saveGlossary(e.target.value)} data-testid="captions-glossary" />

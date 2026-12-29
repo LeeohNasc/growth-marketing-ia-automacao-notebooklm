@@ -3,7 +3,9 @@ import { addClip, addOverlay, addText, EMPTY_CAPTIONS, EMPTY_STUDIO, makeClip, m
 import { StudioEditor } from "../app/w/[workspace]/create/studio/[id]/editor";
 import { ConfirmProvider } from "../components/ui/confirm";
 
-const ids = { a: "source.mp4", b: "vertical-noaudio.mp4" };
+const params0 = new URLSearchParams(location.search);
+// V4: com transcrição, o 1º vídeo é "fala" simulada (tom em 1–2 s e 3–3,5 s, silêncio no resto) para confirmar pelo áudio
+const ids = { a: params0.has("transcript") || params0.has("old-transcript") ? "speech-bursts.mp4" : "source.mp4", b: "vertical-noaudio.mp4" };
 const initial: StudioConfig = addText(
   addClip(addClip(EMPTY_STUDIO, makeClip("first", ids.a, 4)), makeClip("second", ids.b, 3)),
   { ...makeText("text", 0.5, 7), text: "Texto de teste" },
@@ -13,11 +15,13 @@ const params = new URLSearchParams(location.search);
 // ?transcript (V4): legenda vinda de transcrição automática + transcrição com tempos reais por palavra (pausa de 1,6 s)
 const fromTranscript = params.has("transcript");
 const captions = fromTranscript
-  ? setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "transcript", cues: [{ id: "cue", s: 0.2, e: 0.9, t: "Oi ZELON" }, { id: "cue2", s: 2.6, e: 3.6, t: "Agora 90% mais" }] })
+  ? setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "transcript", cues: [{ id: "cue", s: 1, e: 2, t: "Oi ZELON" }, { id: "cue2", s: 3, e: 3.5, t: "Agora 90% mais" }] })
   : setTrack(EMPTY_CAPTIONS, ids.a, { language: "pt", source: "manual", cues: [{ id: "cue", s: 1, e: 2, t: "Legenda de teste" }] });
+// ?old-transcript: transcrição anterior à V4 (sem tempos por palavra)
+if (params.has("old-transcript")) (window as unknown as { __fakeTranscript: unknown }).__fakeTranscript = { segments: [{ s: 0.2, e: 0.9, t: "Oi" }, { s: 2.6, e: 3.6, t: "Agora" }] };
 if (fromTranscript) (window as unknown as { __fakeTranscript: unknown }).__fakeTranscript = { segments: [
-  { s: 0.2, e: 0.9, t: "Oi ZELON", w: [[0.2, 0.5, "Oi"], [0.5, 0.9, "ZELON"]] },
-  { s: 2.6, e: 3.6, t: "Agora 90% mais", w: [[2.6, 3.0, "Agora"], [3.0, 3.3, "90%"], [3.3, 3.6, "mais"]] },
+  { s: 1, e: 2, t: "Oi ZELON", w: [[1, 1.4, "Oi"], [1.4, 2, "ZELON"]] },
+  { s: 3, e: 3.5, t: "Agora 90% mais", w: [[3, 3.2, "Agora"], [3.2, 3.35, "90%"], [3.35, 3.5, "mais"]] },
 ] };
 const multitrack = params.has("audio-layers");
 // ?long: um único clipe de 150 s (só a estimativa de tamanho importa; a prévia usa a mesma origem curta).

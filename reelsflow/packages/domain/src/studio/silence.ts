@@ -40,8 +40,11 @@ export function planSilenceRemoval(
   range: { inS: number; outS: number },
   mode: SilenceMode,
   custom?: { minGapS?: number; keepS?: number },
+  /** V4.1: trechos silenciosos medidos no áudio (tempo da origem). Com eles, só corta onde o áudio confirma. */
+  audioSilence?: readonly { from: number; to: number }[],
 ): SilencePlan {
   const { minGapS, keepS } = silenceSettings(mode, custom);
+  if (audioSilence) return planWithAudio(words, range, minGapS, keepS, audioSilence);
   const ws = words.filter((w) => w.e > range.inS && w.s < range.outS).sort((a, b) => a.s - b.s);
   const out: SilenceRemoval[] = [];
   let kept = 0;
@@ -60,6 +63,44 @@ export function planSilenceRemoval(
   }
   const last = ws[ws.length - 1]!;
   if (range.outS - last.e >= minGapS) push(last.e + keepS, range.outS);
+  return { removals: out, removedS: r3(out.reduce((a, x) => a + (x.to - x.from), 0)), keptPauses: kept };
+}
+
+/** Menor duração de palavra considerada: o silêncio só pode começar depois do início da palavra + isto. */
+export const MIN_WORD_S = 0.15;
+
+/**
+ * V4.1 — palavras + áudio. O início das palavras é preciso (±0,08 s medido); o fim pode vir esticado sobre a pausa.
+ * Janela de corte entre duas palavras = [início da palavra + 0,15 s, início da próxima]; dentro dela, o maior trecho
+ * que o áudio mede como silêncio. Recupera pausas que o provedor "engoliu" e não corta onde há som (palavra não
+ * reconhecida, música).
+ */
+function planWithAudio(words: readonly TranscriptWord[], range: { inS: number; outS: number }, minGapS: number, keepS: number, silence: readonly { from: number; to: number }[]): SilencePlan {
+  const ws = words.filter((w) => w.e > range.inS && w.s < range.outS).sort((a, b) => a.s - b.s);
+  if (!ws.length) return { removals: [], removedS: 0, keptPauses: 0 };
+  const out: SilenceRemoval[] = [];
+  let kept = 0;
+  // Fim da janela: com palavras "coladas", o início informado da próxima palavra também é falso (= fim da anterior);
+  // por isso a janela vai até o fim da próxima palavra − 0,15 s, mas só corta onde o áudio mede silêncio.
+  const nextEnd = (w: TranscriptWord) => Math.max(w.s, w.e - MIN_WORD_S);
+  const windows: { a: number; b: number; edge: "start" | "mid" | "end" }[] = [{ a: range.inS, b: nextEnd(ws[0]!), edge: "start" }];
+  for (let i = 0; i + 1 < ws.length; i++) windows.push({ a: ws[i]!.s + MIN_WORD_S, b: nextEnd(ws[i + 1]!), edge: "mid" });
+  windows.push({ a: ws[ws.length - 1]!.s + MIN_WORD_S, b: range.outS, edge: "end" });
+  for (const w of windows) {
+    if (w.b - w.a <= 0) continue;
+    let best: { from: number; to: number } | null = null;
+    for (const r of silence) {
+      const from = Math.max(w.a, r.from);
+      const to = Math.min(w.b, r.to);
+      if (to > from && (!best || to - from > best.to - best.from)) best = { from, to };
+    }
+    if (!best) continue;
+    const len = best.to - best.from;
+    if (len < minGapS) { if (len > 0.15) kept++; continue; }
+    const from = r3(w.edge === "start" && best.from <= range.inS + 1e-3 ? range.inS : best.from + keepS);
+    const to = r3(w.edge === "end" && best.to >= range.outS - 1e-3 ? range.outS : best.to - keepS);
+    if (to - from >= MIN_REMOVAL_S && out.length < MAX_REMOVALS) out.push({ from, to });
+  }
   return { removals: out, removedS: r3(out.reduce((a, x) => a + (x.to - x.from), 0)), keptPauses: kept };
 }
 

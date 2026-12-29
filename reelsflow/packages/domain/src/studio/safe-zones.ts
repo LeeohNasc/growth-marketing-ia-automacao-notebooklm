@@ -89,3 +89,21 @@ export function safeZoneIssues(cfg: StudioConfig, caption: Pick<CaptionStyle, "s
 }
 
 export const SAFE_SIDE_LABEL: Record<SafeIssue["sides"][number], string> = { top: "topo", bottom: "base", left: "lado esquerdo", right: "lado direito" };
+
+/**
+ * V4.1: legenda ajustada à área segura da rede — largura máxima ≤ largura segura centrada e altura (y) dentro de
+ * [topo, 1 − base]. Mantém o resto do estilo. Se já couber, devolve o mesmo objeto (nada a desfazer).
+ */
+export function fitCaptionToSafeZone<T extends Pick<CaptionStyle, "size" | "y" | "maxWidth">>(style: T, platform: SafePlatform, W = 1080, H = 1920): T {
+  const z = SAFE_ZONES[platform];
+  const maxW = Math.round((1 - 2 * Math.max(z.left, z.right)) * 1000) / 1000;
+  const maxWidth = Math.min(style.maxWidth, maxW);
+  const box = captionBox({ ...style, maxWidth }, W, H);
+  const half = box.h / 2;
+  const lo = z.top + half;
+  const hi = 1 - z.bottom - half;
+  const y = lo > hi ? (z.top + 1 - z.bottom) / 2 : Math.min(hi, Math.max(lo, style.y));
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  if (r(y) === style.y && maxWidth === style.maxWidth) return style;
+  return { ...style, maxWidth, y: r(y) };
+}

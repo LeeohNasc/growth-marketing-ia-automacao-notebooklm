@@ -100,7 +100,7 @@ export function Timeline({
   const coarse = useCoarse();
   const RULER_H = coarse ? 40 : 30;
   const VIDEO_H = coarse ? 76 : 64;
-  const LANE_H = coarse ? 44 : 30;
+  const LANE_H = coarse ? 48 : 30; // V4.1: blocos de 44 px no toque (faixa − borda − margens)
   const tracks = ([2,3] as const).filter(k=>(cfg.overlays??[]).some(o=>(o.track??2)===k));
   const videoH = showWaveforms ? VIDEO_H + 22 : VIDEO_H;
   const audioLaneH = showWaveforms ? LANE_H + 22 : LANE_H;
@@ -158,7 +158,7 @@ export function Timeline({
           <button type="button" data-testid={`timeline-mute-${mute}`} aria-pressed={off} disabled={!canEdit}
             aria-label={off ? `Restaurar o som da faixa ${name}` : `Silenciar a faixa ${name}`} title={off ? "Faixa silenciada: toque para restaurar" : "Silenciar a faixa"}
             onClick={() => onToggleTrack(mute)}
-            className={cn("grid size-7 shrink-0 place-items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", off ? "bg-destructive/20 text-destructive" : tone)}>
+            className={cn("relative grid shrink-0 place-items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", coarse ? "size-10 before:absolute before:-inset-1 before:content-['']" : "size-7", off ? "bg-destructive/20 text-destructive" : tone)}>
             {off ? <VolumeX size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
           </button>
         ) : <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", tone)} aria-hidden><Icon size={13} /></span>}
@@ -255,7 +255,7 @@ export function Timeline({
                 const lower = prev ? prev.startAtS + overlayDuration(prev) : 0;
                 const upper = (next?.startAtS ?? total) - overlayDuration(o);
                 return (
-                <li key={o.id} className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border px-1.5 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5", canEdit && "cursor-grab touch-none active:cursor-grabbing", selectedOverlay === o.id ? "border-primary bg-primary/30" : "border-sky-400/50 bg-sky-400/15", o.startAtS >= total && "opacity-50")}
+                <li key={o.id} className={cn("absolute flex items-center gap-1 overflow-hidden rounded border px-1.5 text-[11px]", coarse ? "inset-y-px" : "inset-y-0.5", showWaveforms && "flex-col items-stretch justify-center gap-0.5", canEdit && "cursor-grab touch-none active:cursor-grabbing", selectedOverlay === o.id ? "border-primary bg-primary/30" : "border-sky-400/50 bg-sky-400/15", o.startAtS >= total && "opacity-50")}
                   style={{ left: o.startAtS * pxPerS, width: overlayDuration(o) * pxPerS }}
                   onPointerDown={(e) => { if (e.button !== 0) return; onSelectOverlay?.(o.id); if (canEdit && onMoveOverlay && upper >= lower) dragPointer(e, (d) => onMoveOverlay(o.id, Math.max(lower, Math.min(upper, moveStart(o.startAtS, overlayDuration(o), d))))); }}>
                   <span className="flex min-w-0 items-center gap-1"><PictureInPicture2 size={13} className="shrink-0" aria-hidden />
@@ -286,7 +286,7 @@ export function Timeline({
                           onTrimText(x.id, edge === "startS" ? { startS: Math.min(v, x.endS - 0.2), endS: x.endS } : { endS: Math.max(v, x.startS + 0.2) });
                         });
                       }}
-                      className={cn("absolute inset-y-0 z-10 cursor-ew-resize touch-none bg-primary/80 hover:bg-primary", coarse ? "w-5" : "w-3", edge === "startS" ? "left-0" : "right-0")} />
+                      className={cn("absolute inset-y-0 z-10 cursor-ew-resize touch-none bg-primary/80 hover:bg-primary", coarse ? "w-5 before:absolute before:inset-y-0 before:-inset-x-2 before:content-['']" : "w-3", edge === "startS" ? "left-0" : "right-0")} />
                   ))}
                 </li>
               ))}
@@ -297,10 +297,10 @@ export function Timeline({
             <div className={minor} style={{ height: LANE_H }} aria-label="Faixa de legendas">
               {captions.map((cue, i) => (
                 <button key={`${cue.clipId}-${cue.cueId}-${i}`} type="button" title={cue.t}
-                  className="absolute inset-y-1 overflow-hidden truncate rounded-md border border-amber-400/50 bg-amber-400/15 px-1.5 text-left text-[10px] leading-5 hover:bg-amber-400/25 focus-visible:ring-2 focus-visible:ring-ring"
+                  className={cn("absolute rounded-md border border-amber-400/50 bg-amber-400/15 px-1.5 text-left text-[10px] leading-5 hover:bg-amber-400/25 focus-visible:ring-2 focus-visible:ring-ring", coarse ? "inset-y-0.5 before:absolute before:inset-y-0 before:left-1/2 before:w-11 before:-translate-x-1/2 before:content-['']" : "inset-y-1 overflow-hidden")}
                   style={{ left: cue.start * pxPerS, width: (cue.end - cue.start) * pxPerS }}
                   aria-label={`Legenda: ${cue.t}, ${fmt(cue.start)}`}
-                  onClick={() => { onSeek(cue.start); onSelectCaption?.(cue); }}>{cue.t}</button>
+                  onClick={() => { onSeek(cue.start); onSelectCaption?.(cue); }}><span className="block truncate">{cue.t}</span></button>
               ))}
             </div>
           )}
@@ -353,7 +353,7 @@ export function Timeline({
                 });
               };
               return (
-                <div data-testid="timeline-music" className={cn("absolute inset-y-0.5 flex items-center gap-1 overflow-hidden rounded border border-teal-400/50 bg-teal-400/10 px-2 text-[11px]", showWaveforms && "flex-col items-stretch justify-center gap-0.5", movable && "cursor-grab touch-none active:cursor-grabbing")} style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}
+                <div data-testid="timeline-music" className={cn("absolute flex items-center gap-1 overflow-hidden rounded border border-teal-400/50 bg-teal-400/10 px-2 text-[11px]", coarse ? "inset-y-px" : "inset-y-0.5", showWaveforms && "flex-col items-stretch justify-center gap-0.5", movable && "cursor-grab touch-none active:cursor-grabbing")} style={{ left: win.from * pxPerS, width: (win.to - win.from) * pxPerS }}
                   onPointerDown={(e) => { if (e.button !== 0 || !movable) return; const s0 = m.startAtS; dragPointer(e, (d) => moveTo(moveStart(s0, len, d))); }}>
                   <button type="button" disabled={!movable} className="flex min-w-0 items-center gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
                     aria-label={`Música: ${m.name ?? "música de fundo"}, de ${formatClock(win.from, true)} a ${formatClock(win.to, true)}.${movable ? " Setas movem 0,1 s." : ""}`}
@@ -364,7 +364,7 @@ export function Timeline({
                   {movable && (["in", "out"] as const).map((edge) => (
                     <span key={edge} role="presentation" data-testid={`music-trim-${edge}`} title={edge === "in" ? "Arraste para aparar o começo da música" : "Arraste para aparar o fim da música"}
                       onPointerDown={(e) => trim(e, edge)}
-                      className={cn("absolute inset-y-0 z-10 cursor-ew-resize touch-none bg-teal-400/70 hover:bg-teal-300", coarse ? "w-5" : "w-3", edge === "in" ? "left-0" : "right-0")} />
+                      className={cn("absolute inset-y-0 z-10 cursor-ew-resize touch-none bg-teal-400/70 hover:bg-teal-300", coarse ? "w-5 before:absolute before:inset-y-0 before:-inset-x-2 before:content-['']" : "w-3", edge === "in" ? "left-0" : "right-0")} />
                   ))}
                 </div>
               );

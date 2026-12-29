@@ -350,7 +350,7 @@ test("V4 2.2 — legenda digitada pelo cliente (manual) não pede confirmação 
   await expect(page.getByTestId("captions-confirm")).toHaveCount(0);
 });
 
-test("V4 2.3 — remoção inteligente de silêncios: prévia, aplicar (linha do tempo e legenda acompanham) e desfazer", async ({ page }) => {
+test("V4 2.3 — remoção inteligente de silêncios: confirma pelo áudio, prévia, aplicar (linha do tempo e legenda acompanham) e desfazer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/studio-workspace.html?transcript");
   const tl = page.getByTestId("timeline");
@@ -358,22 +358,40 @@ test("V4 2.3 — remoção inteligente de silêncios: prévia, aplicar (linha do
   await tl.getByRole("button", { name: /Clipe 1:/ }).click();
   await page.getByRole("tab", { name: "Cortar", exact: true }).click();
   await page.getByText("Silêncios e pausas").click();
+  // sem análise de áudio não há plano: o painel pede a análise local
+  const needs = page.getByTestId("smart-silence-needs-audio");
+  await expect(needs).toBeVisible();
+  await needs.getByRole("button", { name: "Analisar áudio local" }).click();
   const panel = page.getByTestId("smart-silence");
-  await expect(panel).toBeVisible();
-  // equilibrado: pausa de 0,9 a 2,6 s → remove 1,15–2,35 (mantém 0,25 s de cada lado)
+  await expect(panel).toBeVisible({ timeout: 30000 });
+  await page.getByLabel("Modo de remoção de silêncios").selectOption("dinamico");
+  // silêncio medido 0–1 s (antes da fala) e 2–3 s (entre as frases); 3,5–4 s (0,5 s) fica: menor que o mínimo
   const items = panel.getByRole("list", { name: "Prévia das remoções" }).getByRole("listitem");
-  await expect(items).toHaveCount(1);
-  await expect(items.first()).toContainText("(1.2 s)");
-  await page.getByLabel("Modo de remoção de silêncios").selectOption("suave");
-  await expect(items.first()).toContainText("(1.0 s)");
-  await page.getByLabel("Modo de remoção de silêncios").selectOption("equilibrado");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(1)).toContainText(/0:02\.[12] – 0:02\.[89]/);
   const clipsBefore = await tl.getByRole("button", { name: /Clipe \d+:/ }).count();
+  const capBefore = await tl.getByRole("button", { name: /^Legenda:.*Agora/ }).boundingBox();
   await panel.getByTestId("smart-silence-apply").click();
   await expect(tl.getByRole("button", { name: /Clipe \d+:/ })).toHaveCount(clipsBefore + 1);
-  // a 2ª legenda (2,6 s da origem) agora começa 1,2 s antes na linha do tempo
-  await expect(tl.getByRole("button", { name: /^Legenda:.*Agora/ })).toHaveAttribute("aria-label", /1,4|0:01/);
+  // a legenda (tempo da origem) acompanha: começa antes na linha do tempo
+  const capAfter = await tl.getByRole("button", { name: /^Legenda:.*Agora/ }).boundingBox();
+  expect(capAfter!.x).toBeLessThan(capBefore!.x - 10);
   await page.keyboard.press("Control+z");
   await expect(tl.getByRole("button", { name: /Clipe \d+:/ })).toHaveCount(clipsBefore);
+  expect((await tl.getByRole("button", { name: /^Legenda:.*Agora/ }).boundingBox())!.x).toBeCloseTo(capBefore!.x, 0);
+});
+
+test("V4.1 — transcrição antiga (sem tempos por palavra): aviso claro e nenhum corte estimado", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html?old-transcript");
+  const tl = page.getByTestId("timeline");
+  await tl.getByRole("button", { name: /Clipe 1:/ }).click();
+  await page.getByRole("tab", { name: "Cortar", exact: true }).click();
+  await page.getByText("Silêncios e pausas").click();
+  const msg = page.getByTestId("smart-silence-unavailable");
+  await expect(msg).toHaveAttribute("data-reason", "old");
+  await expect(msg).toContainText("anterior à V4");
+  await expect(page.getByTestId("smart-silence-apply")).toHaveCount(0);
 });
 
 test("V4 2.4 — guia de zonas seguras por rede (só na prévia) e alerta da legenda", async ({ page }) => {
@@ -387,6 +405,10 @@ test("V4 2.4 — guia de zonas seguras por rede (só na prévia) e alerta da leg
   await expect(guide).toHaveAttribute("data-platform", "tiktok");
   for (const p of ["facebook_reels", "youtube_shorts"]) await page.getByTestId("studio-safe-platform").selectOption(p);
   await expect(page.getByTestId("studio-safe-issues")).toContainText("Legenda");
+  // V4.1: ajuste da legenda à rede escolhida em um clique (largura e altura); o alerta da legenda some
+  await page.getByTestId("studio-safe-fit-captions").click();
+  await expect(page.getByTestId("studio-safe-issues").or(page.getByTestId("studio-safe-zones")).first()).toBeVisible();
+  await expect(page.getByTestId("studio-safe-issues").getByText(/^Legenda:/)).toHaveCount(0);
   await expect(guide).toHaveAttribute("aria-hidden", "true");
   await page.getByTestId("studio-safe-zones-toggle").uncheck();
   await expect(guide).toHaveCount(0);

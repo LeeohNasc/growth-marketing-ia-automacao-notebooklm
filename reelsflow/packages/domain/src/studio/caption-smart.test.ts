@@ -28,7 +28,7 @@ describe("V4 2.2 — legendas inteligentes", () => {
     expect(balanceRows([["um", "dois"], ["três"]], w, 20)).toEqual([["um", "dois"], ["três"]]);
     expect(balanceRows([["aaaa", "bbbb", "cccc"], ["dddddddddddd"]], w, 12)).toEqual([["aaaa", "bbbb", "cccc"], ["dddddddddddd"]]);
     const measure = (s: string) => s.length * 10;
-    const L = layoutCaption({ words: "uma frase longa que quebra em duas linhas aqui".split(" ").map((x) => ({ w: x, active: false })) }, { ...CAPTION_PRESETS.classic, maxWidth: 0.4 }, 1000, 1000, measure);
+    const L = layoutCaption({ words: "uma frase longa que quebra em duas linhas aqui".split(" ").map((x) => ({ w: x, active: false })) }, { ...CAPTION_PRESETS.classic, maxWidth: 0.4, balance: true }, 1000, 1000, measure);
     expect(L.lines[L.lines.length - 1]!.words.length).toBeGreaterThan(1);
   });
   it("glossário sugere a grafia do cliente (caso real ZELON → Zellon) e preserva pontuação; não toca palavras boas", () => {
@@ -43,5 +43,33 @@ describe("V4 2.2 — legendas inteligentes", () => {
     expect(r.words![2]).toEqual({ s: 1.5, e: 2, w: "Zellon." });
     expect(replaceCueWord(cue, 9, "x")).toBeNull();
     expect(replaceCueWord(cue, 0, "duas palavras")).toBeNull();
+  });
+});
+
+import { normalizeCaptions, CAPTION_PRESETS as P } from "./captions";
+import { buildClipProject } from "./clip-project";
+describe("V4.1 — compatibilidade com projetos antigos", () => {
+  // Legenda salva antes da V4 (sem emphasis/balance; trechos sem tempos por palavra)
+  const old = { version: 1, style: { preset: "classic", font: "inter", weight: 700, size: 0.055, y: 0.78, maxWidth: 0.85, color: "#ffffff", highlight: "#ffd400", stroke: true, box: false, uppercase: false, wordHighlight: false, maxWords: 12 },
+    tracks: { m: { language: "pt", source: "transcript", cues: [{ id: "a", s: 0, e: 2, t: "um dois três quatro cinco seis sete oito nove dez onze doze" }] } } };
+  it("abre igual: nenhum campo novo é gravado no estilo", () => {
+    const c = normalizeCaptions(old);
+    expect(c.style.emphasis).toBeUndefined();
+    expect(c.style.balance).toBeUndefined();
+    expect(c.tracks.m!.cues[0]!.words).toBeUndefined();
+  });
+  it("quebra de linha original preservada sem `balance`; equilibrada só quando pedida", () => {
+    const measure = (t: string) => t.length * 10;
+    // 4 palavras de 40 px (+10 de espaço) em 150 px: guloso = [3, 1]; equilibrado = [2, 2]
+    const chunk = { words: ["aaaa", "bbbb", "cccc", "dddd"].map((w) => ({ w, active: false })) };
+    const st = { ...P.classic, maxWidth: 0.15, size: 0.05 };
+    const rows = (balance?: boolean) => layoutCaption(chunk, { ...st, ...(balance ? { balance } : {}) }, 1000, 1000, measure).lines.map((l) => l.words.length);
+    expect(rows()).toEqual([3, 1]);
+    expect(rows(true)).toEqual([2, 2]);
+  });
+  it("Auto Clips novo liga o equilíbrio; destino Feed mantém a largura do preset", () => {
+    const p = buildClipProject({ candidate: { startS: 0, endS: 5, title: "x" }, mediaId: "m", sourceDurationS: 10, destination: "feed", captions: { segments: [{ s: 0, e: 2, t: "Olá" }], language: "pt", preset: "classic" } });
+    expect(p.captions!.style.balance).toBe(true);
+    expect(p.captions!.style.maxWidth).toBe(P.classic.maxWidth);
   });
 });

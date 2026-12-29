@@ -9,7 +9,7 @@ import { makeClip, normalizeStudio, type StudioConfig, type StudioFormat } from 
 import type { TranscribeLanguage, TranscriptSegment } from "./transcript";
 import { normalizeColor, type ClipColor } from "./color";
 import type { StudioFontId } from "./fonts";
-import { SAFE_ZONES, type SafePlatform } from "./safe-zones";
+import { SAFE_ZONES, fitCaptionToSafeZone, type SafePlatform } from "./safe-zones";
 
 /**
  * Destinos: formato do quadro + altura da legenda fora das áreas que a interface de cada app cobre (botões laterais,
@@ -56,7 +56,7 @@ export function buildClipProject(x: ClipProjectInput): { title: string; config: 
     const segs = x.captions.segments.filter((s) => s.e > inS && s.s < outS);
     const cues = segmentsToCues(segs, { idPrefix: "a" });
     if (cues.length) {
-      captions = normalizeCaptions({ version: 1, style: { ...CAPTION_PRESETS[x.captions.preset], ...(dest ? { y: dest.captionY } : {}), ...(dest?.safe ? { maxWidth: Math.min(CAPTION_PRESETS[x.captions.preset].maxWidth, safeCaptionWidth(dest.safe)) } : {}), ...(x.captions.font ? { font: x.captions.font } : {}) }, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
+      captions = normalizeCaptions({ version: 1, style: { balance: true, ...(dest?.safe ? fitCaptionToSafeZone({ ...CAPTION_PRESETS[x.captions.preset], y: dest.captionY }, dest.safe) : { ...CAPTION_PRESETS[x.captions.preset], ...(dest ? { y: dest.captionY } : {}) }), ...(x.captions.font ? { font: x.captions.font } : {}) }, tracks: { [x.mediaId]: { language: x.captions.language, source: "transcript", cues } } });
     }
   }
   const title = (x.candidate.title || "Corte").replace(/\s+/g, " ").trim().slice(0, 110);
