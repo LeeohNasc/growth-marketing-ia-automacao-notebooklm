@@ -73,6 +73,10 @@ describe("V3 áudio — detecção local de som", () => {
     rms[200] = 0.3; // estalo de 20 ms → descartado
     expect(detectSoundRegions(rms, hop)).toEqual([[0.4, 2.2]]);
   });
+  it("fala contínua, sem pausas, conta como som do começo ao fim", () => {
+    const rms = new Array(150).fill(0.09); // ≈ -21 dBFS o tempo todo
+    expect(detectSoundRegions(rms, 0.02)).toEqual([[0, 3]]);
+  });
   it("silêncio total não gera trechos; listas são limpas", () => {
     expect(detectSoundRegions(new Array(100).fill(0), 0.02)).toEqual([]);
     expect(normalizeRegions([[2, 1], [1.5, 3], ["x", 1], [5, 5]])).toEqual([[1, 3]]);

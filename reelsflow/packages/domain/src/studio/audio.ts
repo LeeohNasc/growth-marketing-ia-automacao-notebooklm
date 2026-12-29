@@ -133,7 +133,7 @@ export function normalizeRegions(raw: unknown): [number, number][] {
 
 /**
  * Detecção local de trechos com som (fala) a partir da energia RMS em janelas de `hopS` s (sem IA nem API).
- * Limiar: o maior entre −45 dBFS e o ruído de fundo (percentil 20) + 10 dB. Trechos < 0,15 s são descartados,
+ * Limiar: o maior entre −45 dBFS e o menor entre (ruído de fundo, percentil 20, + 10 dB) e −30 dBFS. Trechos < 0,15 s são descartados,
  * pausas < 0,35 s são unidas. É uma aproximação: ruído alto ou música no próprio vídeo também contam como "som".
  */
 export function detectSoundRegions(rms: ArrayLike<number>, hopS: number): [number, number][] {
@@ -142,7 +142,8 @@ export function detectSoundRegions(rms: ArrayLike<number>, hopS: number): [numbe
   const db = Array.from({ length: n }, (_, i) => 20 * Math.log10(Math.max(1e-9, rms[i]!)));
   const sorted = [...db].sort((a, b) => a - b);
   const floor = sorted[Math.floor(n * 0.2)]!;
-  const thr = Math.max(-45, floor + 10);
+  // o limite de -30 dBFS garante que fala contínua (sem pausas) ou áudio sempre alto também conte como som
+  const thr = Math.max(-45, Math.min(floor + 10, -30));
   const raw: [number, number][] = [];
   let start = -1;
   for (let i = 0; i <= n; i++) {

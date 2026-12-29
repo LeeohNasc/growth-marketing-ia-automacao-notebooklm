@@ -574,20 +574,16 @@ export function StudioEditor(props: Props) {
   const detected = useRef(new Map<string, [number, number][]>());
   useEffect(() => {
     if (!cfg.audio?.duck || !cfg.music || detecting) return;
-    const pending = studioMediaIds({ ...cfg, music: null }).find((id) => !cfg.audio?.speech?.[id] && sources[id]);
+    // sem trechos gravados (ou lista vazia de uma análise anterior): analisa uma vez por sessão; vazio não é gravado
+    const pending = studioMediaIds({ ...cfg, music: null }).find((id) => !cfg.audio?.speech?.[id]?.length && sources[id] && !detected.current.has(id));
     if (!pending) return;
-    const known = detected.current.get(pending);
-    if (known) {
-      applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: known } }));
-      return;
-    }
     setDetecting(pending);
     const ac = new AbortController();
     void measureSoundRegions(sources[pending]!.blob, ac.signal)
       .catch(() => [] as [number, number][])
       .then((r) => {
         detected.current.set(pending, r);
-        applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: r } }));
+        if (r.length) applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: r } }));
       })
       .finally(() => setDetecting(null));
     return () => ac.abort();
@@ -800,10 +796,14 @@ export function StudioEditor(props: Props) {
   const [draft, setDraft] = useState<PendingDraft<Persisted> | null>(null);
   useEffect(() => {
     let alive = true;
-    void supabase.auth.getSession().then(({ data }) => {
+    // se a sessão não puder ser lida, o salvamento continua (chave "sem-sessao"); só não há oferta de recuperação
+    void Promise.resolve()
+      .then(() => supabase.auth.getSession())
+      .catch(() => ({ data: { session: null } }))
+      .then(({ data }) => {
       const id = data.session?.user.id ?? null;
       if (!alive) return;
-      setUid(id);
+      setUid(id ?? "sem-sessao");
       if (!id || !props.canEdit) return;
       const key = `zellon:studio:pendente:${props.workspaceId}:${props.project.id}:${id}`;
       const d = readDraft<Persisted>(key);

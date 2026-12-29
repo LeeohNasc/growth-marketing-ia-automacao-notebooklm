@@ -108,6 +108,8 @@ const client = {
     }),
   },
 };
+// sessão local simulada (o Studio usa o id do usuário na chave do rascunho de recuperação)
+const auth = { async getSession() { return { data: { session: { user: { id: "00000000-0000-4000-8000-0000000000aa" } } }, error: null }; } };
 export function createClient() {
-  return client;
+  return Object.assign(client, { auth });
 }

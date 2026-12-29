@@ -28,7 +28,7 @@ export function SfxPanel({ list, t, total, edit, onChange, onPreview, onSeek, ne
   const [q, setQ] = useState("");
   const [view, setView] = useState<"all" | "fav" | "recent">("all");
   const prefs = useLibraryPrefs("sfx", SFX_IDS);
-  const shown = SFX_CATALOG.filter((s) => matches(q, s.label, s.category))
+  const shown = SFX_CATALOG.filter((s) => matches(q, s.label, s.category, s.id.replace(/_/g, " ")))
     .filter((s) => view === "all" || (view === "fav" ? prefs.isFav(s.id) : prefs.recent.includes(s.id)))
     .sort((a, b) => (view === "recent" ? prefs.recent.indexOf(a.id) - prefs.recent.indexOf(b.id) : 0));
   const insert = (id: SfxId) => {
@@ -53,7 +53,7 @@ export function SfxPanel({ list, t, total, edit, onChange, onPreview, onSeek, ne
           <h3 className="text-sm font-semibold">Efeitos sonoros</h3>
           <span className="text-[11px] text-muted-foreground">Originais Zellon AI · livres de direitos</span>
         </div>
-        <LibrarySearch value={q} onChange={setQ} label="Buscar efeito sonoro" placeholder="Buscar efeito (ex.: whoosh, sino)" />
+        <LibrarySearch value={q} onChange={setQ} label="Buscar efeito sonoro" placeholder="Buscar efeito (ex.: whoosh, campainha)" />
         <div className="flex gap-1" role="tablist" aria-label="Mostrar efeitos">
           {([["all", "Todos"], ["fav", `Favoritos (${prefs.fav.length})`], ["recent", "Recentes"]] as const).map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}

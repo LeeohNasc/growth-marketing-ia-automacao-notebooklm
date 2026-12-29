@@ -26,7 +26,13 @@ test("Editor de vídeo: filtro por trecho, intensidade, antes/depois, restaurar 
   const look = page.locator("#studio-clip-color [data-creative-look]");
   await expect(look).toBeVisible();
   // 5 categorias × 6 filtros (+ Original)
-  await expect(look.getByRole("tab")).toHaveCount(5);
+  // V3: Favoritos e Recentes antes das 5 categorias; busca sem acento
+  await expect(look.getByRole("tab")).toHaveCount(7);
+  await expect(look.getByRole("tab", { name: /Favoritos/ })).toBeVisible();
+  await expect(look.getByRole("tab", { name: "Recentes" })).toBeVisible();
+  await look.getByLabel("Buscar filtro").fill("retro");
+  await expect(look.locator("[data-filter]:not([data-filter='none'])").first()).toBeVisible();
+  await look.getByLabel("Buscar filtro").fill("");
   for (const cat of ["Natural", "Cinema", "Retrô", "Estilo", "Preto e branco"]) {
     await look.getByRole("tab", { name: cat }).click();
     await expect(look.locator("[data-filter]:not([data-filter='none'])")).toHaveCount(6);

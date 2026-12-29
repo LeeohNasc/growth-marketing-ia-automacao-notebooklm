@@ -154,7 +154,7 @@ não tiver sobra suficiente, o último quadro disponível fica parado pelo tempo
 
 ## Redução da música durante a fala
 
-Detecção por energia RMS em janelas de 20 ms, no navegador (limiar: −45 dBFS ou ruído de fundo + 10 dB; pausas
+Detecção por energia RMS em janelas de 20 ms, no navegador (limiar: o maior entre −45 dBFS e o menor entre ruído de fundo + 10 dB e −30 dBFS, para que fala contínua também conte; pausas
 < 0,35 s unidas; trechos < 0,15 s descartados). Os trechos são guardados em segundos **da origem** de cada vídeo,
 então cortar, mover ou mudar a velocidade mantém a redução certa. Ataque de 0,15 s e liberação de 0,4 s.
 Limitação: é volume, não reconhecimento de voz — ruído alto ou música no próprio vídeo também reduzem a música.
