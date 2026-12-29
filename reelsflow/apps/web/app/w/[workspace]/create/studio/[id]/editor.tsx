@@ -46,16 +46,13 @@ import {
   adjacentTimelinePoint,
   MAX_TIMELINE_MARKERS,
   normalizeTimelineMarkers,
-  COLOR_ADJUST_KEYS,
-  COLOR_PRESETS,
-  COLOR_PRESET_IDS,
-  NEUTRAL_COLOR,
   STUDIO_FORMATS,
   STUDIO_FORMAT_LABEL,
   setStudioFormat,
   studioOutputSize,
   addClip,
   applyColorLut,
+  STUDIO_OUTPUT,
   applyColorToAll,
   buildColorLut,
   clipGainAt,
@@ -95,10 +92,8 @@ import {
   updateClip,
   updateMusic,
   validateStudio,
-  type ClipColor,
   type ColorLut,
   type History,
-  type StudioClip,
   type StudioConfig,
   type StudioCaptions,
   type TranscribeLanguage,
@@ -125,6 +120,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { measureSourceLoudness } from "@/lib/studio/loudness";
 import { Button } from "@/components/ui/button";
+import { LookPanel } from "@/components/creative/look-panel";
 import { useConfirm } from "@/components/ui/confirm";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { EditorHeader, PanelSection, ResizeHandle, SaveStatus, TitleInput, usePanelSize } from "@/components/editor/workspace";
@@ -175,13 +171,6 @@ type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error
 
 /** Largura máxima do quadro processado com cor DURANTE a reprodução (pausado, usa o buffer inteiro). */
 const COLOR_PLAY_W = 540;
-const COLOR_LABELS: Record<(typeof COLOR_ADJUST_KEYS)[number], string> = {
-  exposure: "Exposição",
-  brightness: "Brilho",
-  contrast: "Contraste",
-  saturation: "Saturação",
-  temperature: "Temperatura",
-};
 const TL_MIN = 152;
 const TL_MAX = 360;
 const TL_DEFAULT = 300;
@@ -825,7 +814,7 @@ export function StudioEditor(props: Props) {
         wctx.fillRect(0, 0, ww, wh);
         paintTransformed(wctx, frame, { x: M.x * sk, y: M.y * sk, w: M.w * sk, h: M.h * sk }, tf, (crop, d) => wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
         const img = wctx.getImageData(0, 0, ww, wh);
-        applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww);
+        applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww, { frame: Math.round(tRef.current * STUDIO_OUTPUT.fps) });
         wctx.putImageData(img, 0, 0);
         ctx.drawImage(work, 0, 0, OUT.width, OUT.height);
         if (compareRef.current) {
@@ -1583,8 +1572,6 @@ export function StudioEditor(props: Props) {
   );
   const music = cfg.music;
   // Cor do clipe selecionado e do clipe sob o cursor (a comparação só aparece quando há cor para comparar).
-  const selColor: ClipColor = sel?.color ?? NEUTRAL_COLOR;
-  const setColor = (clip: StudioClip, next: ClipColor, group?: string) => apply((c) => setClipColor(c, clip.id, next), group);
   const atCursor = locate(cfg, t)?.clip ?? null;
   const canCompare = Boolean(atCursor && !isNeutralColor(atCursor.color));
   // Colunas do desktop: trilho de ferramentas, Biblioteca (recolhível), prévia (o que sobra), Propriedades (recolhível).
@@ -2249,42 +2236,17 @@ export function StudioEditor(props: Props) {
                 </span>
               }
             >
-              <fieldset className="grid gap-3" disabled={!edit}>
-                <legend className="sr-only">Filtro e correção de cor</legend>
-                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtro">
-                  {COLOR_PRESET_IDS.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={selColor.preset === id}
-                      onClick={() => setColor(sel, { ...selColor, preset: id, intensity: id === "none" ? 1 : selColor.preset === "none" ? 1 : selColor.intensity })}
-                      className={cn(
-                        "rounded-lg border px-1.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                        selColor.preset === id ? "border-primary bg-primary/20 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                      )}
-                    >
-                      {COLOR_PRESETS[id].label}
-                    </button>
-                  ))}
-                </div>
-                {slider("Intensidade", selColor.intensity, 0, 1, 0.01, `${Math.round(selColor.intensity * 100)}%`, (v) => setColor(sel, { ...selColor, intensity: v }, `ci-${sel.id}`), !edit || selColor.preset === "none")}
-                {COLOR_ADJUST_KEYS.map((k) => (
-                  <div key={k} className="contents">
-                    {slider(COLOR_LABELS[k], selColor.adjust[k], -1, 1, 0.01, `${selColor.adjust[k] > 0 ? "+" : ""}${Math.round(selColor.adjust[k] * 100)}`, (v) =>
-                      setColor(sel, { ...selColor, adjust: { ...selColor.adjust, [k]: v } }, `c-${k}-${sel.id}`),
-                    )}
-                  </div>
-                ))}
-                <div className="flex flex-wrap gap-1.5">
-                  <Button type="button" size="sm" variant="ghost" disabled={!edit || isNeutralColor(sel.color)} onClick={() => apply((c) => setClipColor(c, sel.id, null))}>
-                    <RotateCcw /> Zerar cor
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled={!edit || cfg.clips.length < 2} onClick={() => apply((c) => applyColorToAll(c, sel.id))}>
-                    Aplicar a todos os clipes
-                  </Button>
-                </div>
-                <p className="text-[11px] text-muted-foreground">A prévia usa o mesmo cálculo de cor do arquivo exportado. Os vídeos originais não são alterados.</p>
-              </fieldset>
+              <LookPanel
+                value={sel.color}
+                disabled={!edit}
+                onChange={(next, group) => apply((c) => setClipColor(c, sel.id, next), group ? `${group}-${sel.id}` : undefined)}
+                source={() => lastFrame.current[sel.mediaId] ?? videoEls.current[sel.mediaId] ?? null}
+                sourceKey={`${sel.id}:${sel.mediaId}`}
+                compare={compare}
+                onCompare={setCompare}
+                scope={{ label: "Aplicar ao vídeo completo", onApplyAll: () => apply((c) => applyColorToAll(c, sel.id)), disabled: cfg.clips.length < 2 }}
+                note="Aplicado a este trecho (clipe). A prévia usa o mesmo cálculo do arquivo exportado; os vídeos originais não são alterados."
+              />
             </PanelSection>
           )}
 

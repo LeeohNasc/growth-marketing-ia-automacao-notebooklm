@@ -1,5 +1,6 @@
 import { CAPTION_PRESETS, normalizeCaptionStyle, type CaptionCue, type CaptionStyle, type TimelineCue } from "../studio/captions";
 import { TRANSCRIBE_LANGUAGES, type TranscribeLanguage } from "../studio/transcript";
+import { normalizeColor, type ClipColor } from "../studio/color";
 /**
  * Tela Dividida (Split Screen) — regras puras de composição, sem I/O.
  * Usadas pela prévia E pelo arquivo final (mesmas contas = mesmo enquadramento).
@@ -25,6 +26,8 @@ export type ClipConfig = {
   /** Posição do recorte: -1 (esquerda/topo) … 0 (centro) … 1 (direita/base). */
   offsetX: number;
   offsetY: number;
+  /** Creative Library: filtro + ajustes desta metade (ausente = original). Mesma função de cor do Studio. */
+  color?: ClipColor;
 };
 
 export type AudioMode = "top" | "bottom" | "mix" | "mute";
@@ -194,6 +197,7 @@ export function normalizeSplit(raw: unknown): SplitConfig {
       zoom: clamp(num(x.zoom, 1), 1, 3),
       offsetX: clamp(num(x.offsetX, 0), -1, 1),
       offsetY: clamp(num(x.offsetY, 0), -1, 1),
+      ...((c) => (c ? { color: c } : {}))(normalizeColor(x.color)),
     };
   };
   const a = (r.audio ?? {}) as Partial<SplitConfig["audio"]>;

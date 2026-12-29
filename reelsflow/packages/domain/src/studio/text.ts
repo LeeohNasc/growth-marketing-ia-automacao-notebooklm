@@ -8,16 +8,8 @@
  */
 import { wrapText, type TextMeasurer } from "../editorial/layout";
 
-/** Fontes OFL 1.1 servidas pelo app (arquivos e licenças em apps/web/public/fonts). */
-export const STUDIO_FONTS = {
-  inter: { family: "Inter", label: "Inter", weights: [400, 700, 900] },
-  montserrat: { family: "Montserrat", label: "Montserrat", weights: [400, 700, 900] },
-  bebas: { family: "Bebas Neue", label: "Bebas Neue", weights: [400] },
-  anton: { family: "Anton", label: "Anton", weights: [400] },
-  playfair: { family: "Playfair Display", label: "Playfair Display", weights: [400, 700, 900] },
-} as const;
-export type StudioFontId = keyof typeof STUDIO_FONTS;
-export const STUDIO_FONT_IDS = Object.keys(STUDIO_FONTS) as StudioFontId[];
+export { FONT_CATEGORIES, STUDIO_FONTS, STUDIO_FONT_IDS, type FontCategory, type StudioFontId } from "./fonts";
+import { STUDIO_FONTS, STUDIO_FONT_IDS, type StudioFontId } from "./fonts";
 
 export const TEXT_ANIMS = ["none", "fade", "rise", "pop"] as const;
 export type TextAnim = (typeof TEXT_ANIMS)[number];

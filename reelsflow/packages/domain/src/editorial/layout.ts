@@ -15,6 +15,9 @@
  *  └──────────────────────────────────────┘
  */
 
+import { STUDIO_FONTS, STUDIO_FONT_IDS, type StudioFontId } from "../studio/fonts";
+import { normalizeColor, type ClipColor } from "../studio/color";
+
 export const EDITORIAL_TEMPLATE_TYPE = "editorial_card" as const;
 /** Mudanças que alteram o desenho incrementam a versão (rascunhos antigos continuam renderizando igual). */
 export const EDITORIAL_TEMPLATE_VERSION = 2;
@@ -57,7 +60,26 @@ export type CardStyle = {
   showSafeArea?: boolean;
   /** Selo de identidade visual ao lado do nome (próprio do Zellon AI; NÃO imita o selo oficial de verificação). */
   badge?: { enabled: boolean };
+  /** Creative Library: fonte da manchete (ausente = Inter). Nome e @ continuam em Inter (identidade do card). */
+  headlineFont?: StudioFontId;
+  /** Creative Library: filtro + ajustes aplicados só à mídia (foto/vídeo), nunca aos textos. */
+  look?: ClipColor;
 };
+
+/** Família CSS da manchete: a fonte escolhida, com a pilha do card como reserva (emoji continuam funcionando). */
+export function headlineFamily(id: StudioFontId | undefined): string {
+  const f = id && id !== "inter" && STUDIO_FONTS[id] ? `"${STUDIO_FONTS[id].family}", ` : "";
+  return f + CARD_FONT_FAMILY;
+}
+
+/** Normaliza as escolhas criativas do card vindas do banco (valores desconhecidos são descartados). */
+export function normalizeCardCreative(style: Partial<CardStyle>): Pick<CardStyle, "headlineFont" | "look"> {
+  const out: Pick<CardStyle, "headlineFont" | "look"> = {};
+  if (style.headlineFont && style.headlineFont !== "inter" && STUDIO_FONT_IDS.includes(style.headlineFont)) out.headlineFont = style.headlineFont;
+  const look = normalizeColor(style.look);
+  if (look) out.look = look;
+  return out;
+}
 
 export const DEFAULT_CARD_STYLE: CardStyle = {
   preset: "classic",
@@ -294,7 +316,7 @@ export function computeCardLayout(content: CardContent, styleIn: Partial<CardSty
   // Manchete: tamanho escolhido pelo usuário (redução EXPLÍCITA; nunca automática nem truncada).
   const scale = clamp(style.headlineScale, 0.7, 1);
   const hSize = Math.round(M.headlineSize * u * scale);
-  const headlineFont = `400 ${hSize}px ${f}`;
+  const headlineFont = `400 ${hSize}px ${headlineFamily(style.headlineFont)}`;
   const lineHeight = Math.round(hSize * M.headlineLine);
   const lines = wrapText(content.headline, colW, headlineFont, measure);
   const firstBase = afterHeaderY + M.headlineTop * u + lineHeight;

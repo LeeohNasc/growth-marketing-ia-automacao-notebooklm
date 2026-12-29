@@ -6,6 +6,10 @@ import { ArrowRight, AudioLines, Check, Download, FileText, FileUp, Link2, Loade
 import { EditorHeader, ResizeHandle, usePanelSize } from "@/components/editor/workspace";
 import {
   CAPTION_PRESET_IDS,
+  CAPTION_PRESETS,
+  COLOR_PRESETS,
+  type ClipColor,
+  type StudioFontId,
   classifyImportUrl,
   CAPTION_PRESET_LABEL,
   CLIP_SCORE_DISCLAIMER,
@@ -30,6 +34,8 @@ import {
 } from "@reelsflow/domain";
 import { Stepper } from "@/components/composer/composer-ui";
 import { Button } from "@/components/ui/button";
+import { LookPanel } from "@/components/creative/look-panel";
+import { FontPicker } from "@/components/creative/font-picker";
 import { NativeSelect } from "@/components/ui/input";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
@@ -119,6 +125,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [withCaptions, setWithCaptions] = useState(true);
   const [preset, setPreset] = useState<CaptionPreset>("bold");
   const [resolution, setResolution] = useState<1920 | 1280>(1920);
+  // Creative Library: fonte da legenda (null = a do estilo) e cor aplicada a todos os cortes gerados
+  const [captionFont, setCaptionFont] = useState<StudioFontId | null>(null);
+  const [look, setLook] = useState<ClipColor | null>(null);
   const [destination, setDestination] = useState<ClipDestination>("reels");
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [running, setRunning] = useState(false);
@@ -425,7 +434,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         sourceDurationS: src.durationS,
         offsetX: x.offsetX,
         destination,
-        captions: withCaptions ? { segments, language: lang, preset } : null,
+        captions: withCaptions ? { segments, language: lang, preset, ...(captionFont ? { font: captionFont } : {}) } : null,
+        color: look,
       });
       let projectId: string | undefined;
       try {
@@ -881,7 +891,26 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                         <option value="1280">Média (720p)</option>
                       </NativeSelect>
                     </label>
+                    <div className="col-span-2 grid gap-1">
+                      Fonte da legenda
+                      <FontPicker label="Fonte da legenda" value={captionFont ?? CAPTION_PRESETS[preset].font} disabled={running || !withCaptions} onChange={setCaptionFont} />
+                    </div>
                   </div>
+                  <details className="rounded-lg border" data-testid="clips-look">
+                    <summary className="cursor-pointer select-none px-2.5 py-1.5 text-xs font-semibold">
+                      Filtro e ajustes{look ? ` · ${COLOR_PRESETS[look.preset].label}` : ""} <span className="font-normal text-muted-foreground">(todos os cortes)</span>
+                    </summary>
+                    <div className="px-2.5 pb-2.5">
+                      <LookPanel
+                        value={look}
+                        disabled={running || !canEdit}
+                        onChange={(next) => setLook(next)}
+                        source={() => videoEl.current}
+                        sourceKey={mediaId ?? ""}
+                        note="Aplicado ao corte inteiro, no arquivo gerado e no projeto do Studio (dá para ajustar depois por trecho). O vídeo original não é alterado."
+                      />
+                    </div>
+                  </details>
                   {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">

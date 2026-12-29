@@ -5,17 +5,16 @@ import {
   MAX_TEXTS,
   MAX_TEXT_CHARS,
   STUDIO_FONTS,
-  STUDIO_FONT_IDS,
   TEXT_ANIMS,
   TEXT_ANIM_LABEL,
   sanitizeText,
-  type StudioFontId,
   type StudioText,
   type TextAnim,
   formatClock,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
+import { FontPicker } from "@/components/creative/font-picker";
 import { cn } from "@/lib/utils";
 
 type Patch = Partial<Omit<StudioText, "id">>;
@@ -143,16 +142,17 @@ export function TextPanel({
           </label>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-[11px] text-muted-foreground">
+            <div className="grid gap-1 text-[11px] text-muted-foreground">
               Fonte
-              <NativeSelect aria-label="Fonte" value={sel.font} onChange={(e) => onUpdate(sel.id, { font: e.target.value as StudioFontId })}>
-                {STUDIO_FONT_IDS.map((f) => (
-                  <option key={f} value={f}>
-                    {STUDIO_FONTS[f].label}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
+              <FontPicker
+                value={sel.font}
+                onChange={(f) => {
+                  const ws = STUDIO_FONTS[f].weights as readonly number[];
+                  const weight = ws.reduce((best, w) => (Math.abs(w - sel.weight) < Math.abs(best - sel.weight) ? w : best), ws[0]!);
+                  onUpdate(sel.id, { font: f, weight });
+                }}
+              />
+            </div>
             <label className="grid gap-1 text-[11px] text-muted-foreground">
               Peso
               <NativeSelect aria-label="Peso da fonte" value={sel.weight} disabled={STUDIO_FONTS[sel.font].weights.length < 2} onChange={(e) => onUpdate(sel.id, { weight: Number(e.target.value) })}>

@@ -26,6 +26,7 @@ import {
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
+import { FontPicker } from "@/components/creative/font-picker";
 import { cn } from "@/lib/utils";
 
 export type CaptionSaveState = "idle" | "pending" | "saved" | "error" | "unavailable";
@@ -247,6 +248,10 @@ export function CaptionsPanel({
             ))}
           </NativeSelect>
         </label>
+        <div className="grid gap-1 text-[11px] text-muted-foreground">
+          Fonte
+          <FontPicker label="Fonte da legenda" value={st.font} disabled={!edit} onChange={(font) => onChange(setCaptionStyle(caps, { font }))} />
+        </div>
         <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
           <span className="text-muted-foreground">Tamanho</span>
           <input type="range" min={0.03} max={0.12} step={0.005} value={st.size} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { size: Number(e.target.value) }))} className="accent-[var(--color-primary)]" />

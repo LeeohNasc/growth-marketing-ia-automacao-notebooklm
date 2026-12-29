@@ -21,6 +21,32 @@ import { canvasReader } from "@/lib/media/canvas-readback";
 import { blobTarget } from "@/lib/media/blob-target";
 import type { CaptionStyle, TimelineCue } from "@reelsflow/domain";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
+import { applyColorLut, buildColorLut, type ColorLut, type SplitConfig as SplitCfg, type SplitRect as SplitR } from "@reelsflow/domain";
+
+/** Creative Library: processamento de cor de cada metade (null = original). */
+export function splitLuts(cfg: Pick<SplitCfg, "top" | "bottom">): Record<"top" | "bottom", ColorLut | null> {
+  return { top: buildColorLut(cfg.top.color), bottom: buildColorLut(cfg.bottom.color) };
+}
+
+/** Aplica a cor de cada metade nas suas linhas (prévia e arquivo final usam esta mesma função). */
+export function applySplitColor(
+  rgba: Uint8ClampedArray,
+  width: number,
+  rects: Record<"top" | "bottom", SplitR>,
+  luts: Record<"top" | "bottom", ColorLut | null>,
+  frame: number,
+  scale = 1,
+  x0 = 0,
+): void {
+  for (const s of ["top", "bottom"] as const) {
+    const lut = luts[s];
+    if (!lut) continue;
+    const r = rects[s];
+    const y0 = Math.round(r.y * scale);
+    const y1 = Math.round((r.y + r.h) * scale);
+    applyColorLut(rgba, width, lut, x0, width, { y0, y1, frame, rect: { x: 0, y: y0, w: width, h: y1 - y0 } });
+  }
+}
 import {
   BT709_LIMITED,
   SPLIT_OUTPUT,
@@ -294,6 +320,7 @@ export async function renderSplitVideo(
 
     const caps = opts.captions?.cues.length ? opts.captions : null;
     if (caps) await ensureCaptionFont(caps.style);
+    const luts = splitLuts(cfg);
     for (let i = 0; i < frames; i++) {
       if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Renderização cancelada.");
       ctx.fillStyle = "#000";
@@ -307,6 +334,12 @@ export async function renderSplitVideo(
           sample.draw(ctx, c.x, c.y, c.w, c.h, d.x, d.y, d.w, d.h);
           sample.close();
         }
+      }
+      // Creative Library: cor de cada metade (mesma função da prévia), antes das legendas (a legenda não recebe filtro)
+      if (luts.top || luts.bottom) {
+        const img = await readFrame();
+        applySplitColor(img.data, W, rects, luts, i);
+        ctx.putImageData(img, 0, 0);
       }
       // legendas gravadas no quadro: mesma função e mesmo tempo da prévia
       if (caps) drawCaptions(ctx, caps.cues, caps.style, i / fps, W, H);

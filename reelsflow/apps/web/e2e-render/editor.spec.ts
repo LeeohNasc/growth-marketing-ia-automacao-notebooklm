@@ -198,7 +198,7 @@ test("celular: prévia acima dos controles, sem rolagem horizontal", async ({ pa
   await mount(page, baseCard({ page_name: "Pipocou", username: "pipocoumemes", headline: "🚨 VEJA | Manchete no celular" }));
   await page.getByLabel("Arquivo da foto").setInputFiles(path.join(FX, "photo1.jpg"));
   await page.waitForTimeout(250);
-  const canvasBox = await page.locator("canvas").boundingBox();
+  const canvasBox = await page.locator("canvas[role='img']").boundingBox();
   const formBox = await page.getByRole("form", { name: "Configuração do card" }).boundingBox();
   expect(canvasBox!.y).toBeLessThan(formBox!.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

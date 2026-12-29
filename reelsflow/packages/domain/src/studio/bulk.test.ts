@@ -24,7 +24,7 @@ describe("edição em massa", () => {
     expect(buildBulkStudio(M, DEFAULT_BULK_PRESET, []).captions).toBeNull();
   });
   it("normaliza entrada desconhecida para valores seguros", () => {
-    expect(normalizeBulkPreset({ format: "3:2", color: "neon", speed: 9, captions: "x", captionPreset: "?", language: "fr" })).toEqual({ ...DEFAULT_BULK_PRESET, captions: true });
+    expect(normalizeBulkPreset({ format: "3:2", color: "inexistente", speed: 9, captions: "x", captionPreset: "?", language: "fr" })).toEqual({ ...DEFAULT_BULK_PRESET, captions: true });
     expect(normalizeBulkPreset({ captions: false }).captions).toBe(false);
   });
 });

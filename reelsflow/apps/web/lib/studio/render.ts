@@ -370,7 +370,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       let img = await readFrame();
       let rgba = img.data;
       if (lut) {
-        applyColorLut(rgba, W, lut);
+        applyColorLut(rgba, W, lut, 0, W, { frame: i });
         if (hasText) {
           ctx.putImageData(img, 0, 0);
           withText = overlays();

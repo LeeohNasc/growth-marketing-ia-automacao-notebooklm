@@ -31,6 +31,7 @@ import {
   type SplitSlot,
   formatClock,
   normalizeSplit,
+  normalizeCaptionStyle,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -39,7 +40,9 @@ import { isStaleStudioRender } from "@reelsflow/domain";
 import { makeThumbnail } from "@/lib/upload/thumbnail";
 import type { CardRenderStatus } from "@/lib/database.types";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
-import { SplitRenderError, probeSplitSource, renderSplitVideo, type SplitSourceInfo } from "@/lib/split/render";
+import { SplitRenderError, applySplitColor, probeSplitSource, renderSplitVideo, splitLuts, type SplitSourceInfo } from "@/lib/split/render";
+import { LookPanel } from "@/components/creative/look-panel";
+import { FontPicker } from "@/components/creative/font-picker";
 import { createClient } from "@/lib/supabase/client";
 import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
 import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
@@ -103,7 +106,10 @@ export function SplitEditor(props: Props) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rights, setRights] = useState(false);
-  const [tab, setTab] = useState<"fontes" | "enquadramento" | "trechos" | "audio" | "legendas">("fontes");
+  const [tab, setTab] = useState<"fontes" | "enquadramento" | "cor" | "trechos" | "audio" | "legendas">("fontes");
+  // Creative Library: metade em edição de cor e comparação antes/depois (só na prévia)
+  const [colorSlot, setColorSlot] = useState<SplitSlot>("top");
+  const [compare, setCompare] = useState(false);
   const tRef = useRef(0);
   const [render, setRender] = useState<{ phase: "idle" | "rendering" | "uploading" | "done" | "error"; progress: number; message?: string; url?: string; mediaId?: string; audioPath?: string }>({ phase: "idle", progress: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -312,13 +318,32 @@ export function SplitEditor(props: Props) {
         ctx.fillText(loading[s] ?? `Vídeo ${NAME[s]}`, r.x + r.w / 2, r.y + r.h / 2);
       }
     }
+    // Creative Library: mesma função de cor do arquivo final, aplicada nas linhas de cada metade
+    const luts = splitLuts(cfg);
+    if (luts.top || luts.bottom) {
+      const img = ctx.getImageData(0, 0, c.width, c.height);
+      applySplitColor(img.data, c.width, rects, luts, Math.round(tRef.current * SPLIT_OUTPUT.fps), c.width / SPLIT_OUTPUT.width, compare ? Math.floor(c.width / 2) : 0);
+      ctx.putImageData(img, 0, 0);
+      if (compare) {
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.fillRect(SPLIT_OUTPUT.width / 2 - 2, 0, 4, SPLIT_OUTPUT.height);
+        ctx.font = "700 40px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        for (const [txt, x] of [["Antes", SPLIT_OUTPUT.width / 4], ["Depois", (SPLIT_OUTPUT.width * 3) / 4]] as const) {
+          ctx.fillStyle = "rgba(0,0,0,0.6)";
+          ctx.fillRect(x - 100, 36, 200, 64);
+          ctx.fillStyle = "#fff";
+          ctx.fillText(txt, x, 82);
+        }
+      }
+    }
     // linha de divisão (só na prévia, para orientar)
     ctx.fillStyle = "rgba(255,255,255,0.35)";
     ctx.fillRect(0, rects.bottom.y - 1, SPLIT_OUTPUT.width, 2);
     // legendas: mesma função e mesmo tempo da exportação
     if (cap?.on && timelineCues.length) drawCaptions(ctx, timelineCues, cap.style, tRef.current, SPLIT_OUTPUT.width, SPLIT_OUTPUT.height);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, src, loading, timelineCues]);
+  }, [cfg, src, loading, timelineCues, compare]);
 
   useEffect(() => {
     if (!capKey || !capMedia || !cap) return;
@@ -703,6 +728,7 @@ export function SplitEditor(props: Props) {
               tabs={[
                 { key: "fontes", label: "Fontes" },
                 { key: "enquadramento", label: "Enquadramento" },
+                { key: "cor", label: "Cor" },
                 { key: "trechos", label: "Trechos" },
                 { key: "audio", label: "Áudio", badge: silent ? <VolumeX className="size-3.5 text-warning" aria-label="áudio silenciado" /> : undefined },
                 { key: "legendas", label: "Legendas" },
@@ -924,6 +950,35 @@ export function SplitEditor(props: Props) {
               </PanelSection>
             </EditorTabPanel>
 
+            <EditorTabPanel idPrefix="sp" tab="cor" current={tab} className="gap-0">
+              <PanelSection title="Filtros e ajustes">
+                <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-muted/40 p-1" role="tablist" aria-label="Metade">
+                  {SLOTS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      role="tab"
+                      aria-selected={colorSlot === s}
+                      onClick={() => setColorSlot(s)}
+                      className={`rounded-md px-2 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${colorSlot === s ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                    >
+                      Vídeo {NAME[s]}
+                    </button>
+                  ))}
+                </div>
+                <LookPanel
+                  value={cfg[colorSlot].color}
+                  disabled={!edit}
+                  onChange={(next) => setCfg((c) => normalizeSplit({ ...c, [colorSlot]: { ...c[colorSlot], color: next ?? undefined } }))}
+                  source={() => lastFrame.current[colorSlot] ?? null}
+                  sourceKey={`${colorSlot}:${src[colorSlot]?.mediaId ?? ""}`}
+                  compare={compare}
+                  onCompare={setCompare}
+                  scope={{ label: "Aplicar às duas metades", onApplyAll: () => setCfg((c) => normalizeSplit({ ...c, top: { ...c.top, color: c[colorSlot].color }, bottom: { ...c.bottom, color: c[colorSlot].color } })) }}
+                  note={`Aplicado ao vídeo ${NAME[colorSlot]} inteiro. A prévia usa o mesmo cálculo do arquivo exportado; os vídeos originais não são alterados.`}
+                />
+              </PanelSection>
+            </EditorTabPanel>
             <EditorTabPanel idPrefix="sp" tab="legendas" current={tab} className="gap-0">
               <PanelSection title="Legendas automáticas">
                 <label className="flex items-center gap-2 text-sm">
@@ -988,6 +1043,10 @@ export function SplitEditor(props: Props) {
                         ))}
                       </NativeSelect>
                     </label>
+                    <div className="grid gap-1 text-xs text-muted-foreground">
+                      Fonte
+                      <FontPicker label="Fonte da legenda" value={cap.style.font} disabled={!edit} onChange={(font) => setCap({ style: normalizeCaptionStyle({ ...cap.style, font }) })} />
+                    </div>
                     <label className="grid grid-cols-[6rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
                       <span className="text-muted-foreground">Posição</span>
                       <input type="range" min={0.1} max={0.92} step={0.01} value={cap.style.y} disabled={!edit} aria-label="Posição vertical da legenda" onChange={(e) => setCap({ style: { ...cap.style, y: Number(e.target.value) } })} />

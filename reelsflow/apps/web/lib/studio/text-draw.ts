@@ -2,36 +2,14 @@
  * M3 — desenho dos textos sobrepostos. UMA função para a prévia e para a exportação (mesmo layout, mesma fonte,
  * mesma animação), aplicada DEPOIS da cor do clipe (o texto não recebe o filtro).
  *
- * Fontes: OFL 1.1, servidas pelo app (public/fonts/studio, arquivos originais; Inter em public/fonts). A exportação
+ * Fontes: as 15 da Creative Library (OFL 1.1, lib/creative/fonts.ts; Inter em public/fonts). A exportação
  * espera cada fonte usada carregar e FALHA com mensagem se alguma não carregar — nunca troca de fonte em silêncio.
  */
 import { STUDIO_FONTS, layoutText, textAnimState, textFont, textsAt, type StudioFontId, type StudioText, type TextLayout } from "@reelsflow/domain";
-import { ensureCardFonts } from "@/lib/editorial/fonts";
-
-const FILES: Record<Exclude<StudioFontId, "inter">, { url: string; weight: string }> = {
-  montserrat: { url: "/fonts/studio/Montserrat-wght.ttf", weight: "100 900" },
-  bebas: { url: "/fonts/studio/BebasNeue-Regular.ttf", weight: "400" },
-  anton: { url: "/fonts/studio/Anton-Regular.ttf", weight: "400" },
-  playfair: { url: "/fonts/studio/PlayfairDisplay-wght.ttf", weight: "400 900" },
-};
-const loading = new Map<StudioFontId, Promise<void>>();
+import { loadFont as loadCreativeFont } from "@/lib/creative/fonts";
 
 function loadFont(id: StudioFontId): Promise<void> {
-  let p = loading.get(id);
-  if (!p) {
-    p = (async () => {
-      if (id === "inter") return ensureCardFonts();
-      const f = FILES[id];
-      const face = new FontFace(STUDIO_FONTS[id].family, `url(${f.url}) format('truetype')`, { weight: f.weight, style: "normal" });
-      document.fonts.add(face);
-      await face.load();
-    })().catch((e) => {
-      loading.delete(id);
-      throw e;
-    });
-    loading.set(id, p);
-  }
-  return p;
+  return loadCreativeFont(id);
 }
 
 export class StudioFontError extends Error {}

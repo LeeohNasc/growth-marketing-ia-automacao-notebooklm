@@ -1,4 +1,18 @@
-import { CLASSIC_COLORS, computeCardLayout, fitMedia, type CardContent, type CardLayout, type CardStyle, type FocalPoint, type TextMeasurer } from "@reelsflow/domain";
+import { CLASSIC_COLORS, applyColorLut, buildColorLut, colorKey, computeCardLayout, fitMedia, type CardContent, type CardLayout, type CardStyle, type ClipColor, type ColorLut, type FocalPoint, type TextMeasurer } from "@reelsflow/domain";
+
+// Creative Library: processamento de cor reaproveitado entre quadros (a máscara da vinheta fica guardada nele).
+const lutCache = new Map<string, ColorLut | null>();
+function lutFor(look: ClipColor | undefined): ColorLut | null {
+  const k = colorKey(look);
+  if (!k) return null;
+  let l = lutCache.get(k);
+  if (l === undefined) {
+    if (lutCache.size > 16) lutCache.clear();
+    l = buildColorLut(look);
+    lutCache.set(k, l);
+  }
+  return l;
+}
 
 /**
  * Qualquer coisa desenhável no card: imagem decodificada, quadro de vídeo (VideoSample) ou o
@@ -26,6 +40,12 @@ export type CardDrawInput = {
   preview?: boolean;
   /** Só na prévia e só se ligado: guias da área segura (nunca no arquivo final). */
   showSafeArea?: boolean;
+  /** Creative Library: filtro + ajustes da mídia (não afeta textos, avatar nem fundo). */
+  look?: ClipColor;
+  /** Índice do quadro (30 fps) para o grão; 0 em imagens. */
+  frame?: number;
+  /** Comparação antes/depois na prévia: só a metade direita de cada mídia recebe a cor. */
+  compare?: boolean;
 };
 
 /** Medidor de texto com cache, usando o mesmo motor de fontes do canvas que vai desenhar. */
@@ -73,6 +93,19 @@ export function drawCard(ctx: Ctx, input: CardDrawInput): void {
       ctx.fillText(l.slots.length > 1 ? `Imagem ${i + 1}` : "Foto ou vídeo", slot.x + slot.w / 2, slot.y + slot.h / 2);
     }
     ctx.restore();
+    // Creative Library: a mesma função de cor do arquivo final, só nos pixels desta mídia
+    const lut = m ? lutFor(input.look) : null;
+    if (lut) {
+      const x = Math.max(0, Math.floor(slot.x));
+      const y = Math.max(0, Math.floor(slot.y));
+      const w = Math.min(l.width - x, Math.ceil(slot.x + slot.w) - x);
+      const h = Math.min(l.height - y, Math.ceil(slot.y + slot.h) - y);
+      if (w > 0 && h > 0) {
+        const img = ctx.getImageData(x, y, w, h);
+        applyColorLut(img.data, w, lut, input.compare ? Math.floor(w / 2) : 0, w, { frame: input.frame ?? 0 });
+        ctx.putImageData(img, x, y);
+      }
+    }
   });
   if (l.divider) {
     ctx.fillStyle = CLASSIC_COLORS.divider;
