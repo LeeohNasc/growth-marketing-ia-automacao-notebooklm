@@ -119,3 +119,25 @@ Commits: `b771915` (2.1), `8e36315` (2.1 correção, 2.2–2.5). Deploy de homol
 | 2.5 Reenquadramento | **Experimental, não integrado** | `scripts/research/reframe`: YuNet 3,4 ms/quadro (p50, 320 px), 8,5× o tempo real em 1080p, 176 MB | Precisão em rostos humanos não medida (sem vídeo autorizado); licença do modelo e celulares reais não validados |
 
 Silero/VAD continua experimental. Custo de IA da V4 até aqui: **467 µ$ (US$ 0,000467)** de US$ 0,01.
+
+## 9. V4.1 (29/12/2026, homologação)
+
+Commit `b3bec09`; deploy `dpl_CYgwvaH5BqFDQSz32x5KthK5rWNz` (rollback: promover `dpl_AHhUcyNK1JBB2yqVfALgBC2eKbLj`).
+
+**Validação da transcrição por palavra (real).** Vídeo de 26,66 s (trecho do vídeo sintético, a partir de 14,6 s) para
+caber no saldo do ambiente sem alterar cota: 27 s faturados, **300 µ$**, 1,5 s de latência; teto total 595/600 s;
+nenhuma configuração alterada (nada a restaurar). Contra o roteiro: as 6 frases começam e terminam a ±0,10 s;
+"som." termina em 12,26 s (real 12,21; antes da correção, 3,7 s de erro); 42/42 palavras com tempo nas legendas,
+0 fora da fala. Custo de IA total da V4: **767 µ$** de 10 000 µ$.
+
+**Pausas (áudio + palavras).** Pausas medidas pelo envelope de áudio erram ≤ 0,05 s (palavras: até 0,18 s). Na
+transcrição antiga (palavra "som." perdida), só por palavras havia 1 corte sobre fala em cada modo; com a
+confirmação pelo áudio, 0 nos dois vídeos e em todos os modos. Limitação: o limiar (pico ≤ 0,02) vale para áudio
+limpo; com ruído ou música de fundo contínuos, nenhum silêncio é detectado (não corta). Sem validação com voz humana.
+
+**Demais itens.** Legenda ajustada à rede (Auto Clips automático pelo destino; Studio em um clique); teste
+automatizado da confirmação no Auto Clips; projetos antigos mantêm a quebra de linha original (`balance` opcional);
+aviso de transcrição antiga; toque no celular ≥ 44 px (legenda curta, silenciar, blocos).
+
+**Reenquadramento.** Licença MIT do YuNet confirmada na fonte oficial; termos dos dados de treino, vídeos humanos
+autorizados, celulares reais e identificação do falante continuam pendentes. Continua protótipo isolado.

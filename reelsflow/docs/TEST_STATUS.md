@@ -572,3 +572,13 @@ Autorização: cota de IA até US$ 0,01 com vídeo sintético de cerca de 1 min.
   aumentar cota não está autorizado). Coberta por teste unitário com os tempos reais medidos.
 - Reenquadramento: protótipo isolado, 5 testes de lógica; não integrado.
 - Dados criados: mídia `zellon-v4-palavras-pausas-b` (sem transcrição) e 1 projeto do Studio no workspace do Auto Clips. Nada excluído.
+
+## V4.1 (29/12/2026, homologação)
+- Domínio 507 passados; e2e-render 117 passados, 6 ignorados, 0 falhas (novos: confirmação no Auto Clips, toque no
+  celular, transcrição antiga).
+- Transcrição real de 27 s (`zellon-v41-palavras-27s`): 300 µ$, sem alterar cotas; tempos e legendas conferidos
+  contra o roteiro (scratchpad `v4/v41-check.ts`, `v4/v41-audio.ts`, `v4/v4-old-audio.ts`).
+- Homologação (`v4/h2.cjs`, sem IA): pede análise de áudio local; cortes dentro das pausas reais; aplicar 1→3,
+  desfazer/refazer; ajuste da legenda ao TikTok elimina alertas nas 4 redes; nenhuma chamada paga; 0 erros.
+- Dados criados (nada excluído): mídia `zellon-v41-palavras-27s` + transcrição; 1 projeto do Studio no workspace do
+  Auto Clips.
