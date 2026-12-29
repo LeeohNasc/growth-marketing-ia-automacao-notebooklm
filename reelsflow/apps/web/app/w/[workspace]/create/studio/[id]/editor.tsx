@@ -578,15 +578,17 @@ export function StudioEditor(props: Props) {
     const pending = studioMediaIds({ ...cfg, music: null }).find((id) => !cfg.audio?.speech?.[id]?.length && sources[id] && !detected.current.has(id));
     if (!pending) return;
     setDetecting(pending);
-    const ac = new AbortController();
-    void measureSoundRegions(sources[pending]!.blob, ac.signal)
-      .catch(() => [] as [number, number][])
-      .then((r) => {
-        detected.current.set(pending, r);
-        if (r.length) applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: r } }));
-      })
+    // Sem cancelamento na limpeza do efeito: a troca de `detecting` re-executa o efeito e abortaria a própria
+    // análise. O resultado vale por mídia, então aplicá-lo depois de outras edições continua correto.
+    void measureSoundRegions(sources[pending]!.blob)
+      .then(
+        (r) => {
+          detected.current.set(pending, r);
+          if (r.length) applySilently((c) => setStudioAudio(c, { speech: { ...(c.audio?.speech ?? {}), [pending]: r } }));
+        },
+        () => detected.current.set(pending, []),
+      )
       .finally(() => setDetecting(null));
-    return () => ac.abort();
   }, [cfg, sources, detecting, applySilently]);
   const toggleTrack = (k: AudioTrack) =>
     apply((c) => {
