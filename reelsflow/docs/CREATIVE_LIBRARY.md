@@ -188,3 +188,17 @@ normalização antiga; as transições voltam ao quadro parado.
 - **Redução da música:** a análise de fala era cancelada pela re-execução do próprio efeito e o resultado virava "0 trechos". Agora não é cancelada, e uma lista vazia não é gravada. Prova no MP4 exportado na homologação (redução ligada × desligada × só a música, PCM alinhado): ganho da música entre 0,493 e 0,508 em todas as janelas de 150 ms, para 0,5 configurado.
 - **Celular:** quem rola é o documento, não o contêiner. O `scroll-padding-bottom` em `html:has(.studio5)` impede que a rolagem automática esconda controles atrás da barra inferior.
 - **Sessão ilegível:** o salvamento continua funcionando (chave `sem-sessao`); só não há oferta de recuperação.
+
+## Creative Studio V3.1 — quality gate
+
+| Item | O que mudou | Evidência |
+|---|---|---|
+| Clique, digitação, aplausos | Ressintetizados no mesmo script (CC0, sem amostras de terceiros): filtros de 2ª ordem, corpo ressonante, ambiência curta. Os outros 17 efeitos continuam idênticos byte a byte. | Energia acima de 16 kHz: 30,8% → 1,3% (clique); 37,5% → 5,0% (digitação); 15,4% → 0,3% (aplausos). **Aprovação auditiva pendente (humana).** |
+| Busca / favoritos / recentes | `LibrarySelect` (seletor nativo + favoritos e recentes no topo + busca opcional) em: estilo e animação da legenda, animações de texto (entrada, saída, contínua), transição (Studio); estilo da legenda (Tela Dividida, Auto Clips). | `studio-workspace.spec` "V3.1 — busca…": nenhuma opção some, nenhuma se repete, o valor salvo não muda, persiste após recarregar, 44 px no celular. |
+| Faixa da música | Antes só exibia o trecho. Agora: arrastar move; alças aparam começo (o som fica no mesmo lugar do vídeo) e fim; setas movem 0,1 s; desfazer funciona. | `studio-workspace.spec` "V3.1 — faixa da música…". |
+| Sincronia | Sem mudança de código: auditoria. | `sync-v31.spec`: 13 marcas após corte, 2×, 0,5× e transição; bipe a 0 ms do previsto; quadro a ≤ ½ quadro (limite da amostragem em 2×). Na transição, o vídeo do clipe que sai continua sem som (regra da V3). |
+| Detecção de voz | Só estudo (ver `docs/VAD_STUDY_V31.md`). Produto inalterado. | Corpus sintético. |
+
+Roteiro para aparelhos reais: `docs/ROTEIRO_CELULAR_V31.md` (**não executado**).
+
+**Reversão V3.1:** `git revert` dos commits V3.1 (de ee37ea6 em diante) ou promover o deploy anterior da homologação. Sem migrations.
