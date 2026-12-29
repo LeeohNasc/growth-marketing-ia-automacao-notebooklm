@@ -119,3 +119,66 @@ Cada fase é um commit isolado em `claude/zellon-estabilizacao`. Para voltar, us
 deploy da homologação. Os projetos salvos com campos V2 continuam abrindo na V1: os campos desconhecidos são
 ignorados pela normalização. Um texto com animação nova cai em "nenhuma", uma transição nova vira corte seco, um
 estilo novo vira "Clássico" e os efeitos sonoros somem da mistura.
+
+---
+
+# Creative Studio V3.0
+
+Evolução dos editores existentes, sem reconstruí-los. Nenhuma migration, API paga ou serviço novo.
+
+## Reaproveitado (já existia e foi mantido)
+
+Linha do tempo com zoom, encaixe magnético, cursor com tempo, marcadores locais, dividir, duplicar clipe e texto,
+cortar pelas bordas, ondas de áudio, desfazer/refazer; volume, fade, recorte e importação de áudio próprio;
+normalização de loudness (BS.1770) local; limitador de −1 dBFS; salvamento confiável da Tela Dividida
+(`lib/editor/reliable-save.ts`), agora também no Studio.
+
+## O que mudou
+
+| Área | Mudança |
+|---|---|
+| Transições | O clipe que sai **continua em movimento** durante a transição (usa a sobra do arquivo original depois do corte). |
+| Linha do tempo | Faixa "Efeitos" com marcadores arrastáveis (encaixe; setas movem 0,1 s); silenciar/restaurar faixas pelo rótulo; alças de início/fim dos textos; faixas de 44 px e alças largas em telas de toque. |
+| Áudio | Silenciar faixas inteiras (Vídeos, Música, Efeitos) sem perder os volumes; reduzir a música durante a fala (30–85 %), com detecção local. |
+| Efeitos sonoros | Masterização comum: passa-altas de 25 Hz, volume de curto prazo −16 dBFS, limitador suave com teto de −1 dBFS. Diferença de volume entre efeitos caiu de ~27 dB para 3,9 dB. |
+| Biblioteca | Busca (sem acento), favoritos e recentes nos efeitos sonoros e nos filtros; duplicar efeito; estrela no filtro ativo. |
+| Celular | Barra de ferramentas fixa embaixo (com área segura), painel da ferramenta recolhível, alvos de 44 px em telas de toque. |
+| Salvamento (Studio) | Envios em ordem, "Salvo" só com uma linha confirmada, novas tentativas automáticas, botão "Tentar agora", rascunho local por usuário com "Recuperar alterações", aviso ao fechar a aba. |
+
+## Regra das transições (explícita)
+
+O corte fica onde está. A transição ocupa os primeiros T s do clipe que entra (T = duração escolhida, no máximo
+metade do clipe). Durante ela, o clipe que sai mostra o material do original que vem **depois** do ponto de corte.
+Nada se desloca: duração total, áudio (o do clipe que sai termina no corte) e legendas não mudam. Se o original
+não tiver sobra suficiente, o último quadro disponível fica parado pelo tempo que faltar, e o painel diz quanto.
+
+## Redução da música durante a fala
+
+Detecção por energia RMS em janelas de 20 ms, no navegador (limiar: −45 dBFS ou ruído de fundo + 10 dB; pausas
+< 0,35 s unidas; trechos < 0,15 s descartados). Os trechos são guardados em segundos **da origem** de cada vídeo,
+então cortar, mover ou mudar a velocidade mantém a redução certa. Ataque de 0,15 s e liberação de 0,4 s.
+Limitação: é volume, não reconhecimento de voz — ruído alto ou música no próprio vídeo também reduzem a música.
+
+## Disponibilidade por editor (V3)
+
+| Recurso | Studio | Tela Dividida | Auto Clips | Card |
+|---|---|---|---|---|
+| Transições em movimento | ✓ | — | — | — |
+| Faixa de efeitos / silenciar faixas / redução da música | ✓ | — | — | — |
+| Busca, favoritos e recentes de filtros | ✓ | ✓ | ✓ | ✓ |
+| Busca, favoritos e recentes de efeitos sonoros | ✓ | — | — | — |
+| Barra inferior e alvos de 44 px no celular | ✓ | — | — | — |
+| Salvamento confiável com recuperação | ✓ | ✓ (já tinha) | — | — |
+
+## Isolamento
+
+- Favoritos e recentes guardam só IDs do catálogo público, neste aparelho.
+- O rascunho de recuperação fica no aparelho, numa chave com workspace, projeto **e usuário**; só é oferecido ao
+  mesmo usuário ao abrir o mesmo projeto, que o banco autoriza pelo RLS. Expira em 7 dias.
+- Os trechos de fala detectados ficam na configuração do próprio projeto (mesmo RLS do projeto).
+
+## Reversão
+
+Promover o deploy anterior na Vercel (homologação) ou `git revert` dos commits V3. Projetos salvos com campos V3
+continuam abrindo na versão anterior: `audio.muted`, `audio.duck` e `audio.speech` são descartados pela
+normalização antiga; as transições voltam ao quadro parado.
