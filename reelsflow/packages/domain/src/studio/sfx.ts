@@ -10,15 +10,15 @@
 
 export const SFX_LICENSE = { license: "CC0-1.0", author: "Zellon AI (sintetizado por scripts/creative/generate_sfx.py)" } as const;
 export const SFX_CATALOG = [
-  { id: "click", label: "Clique", category: "interface", durationS: 0.06 },
+  { id: "click", label: "Clique", category: "interface", durationS: 0.09 },
   { id: "soft_transition", label: "Transição suave", category: "transição", durationS: 0.9 },
   { id: "impact", label: "Impacto", category: "impacto", durationS: 0.9 },
   { id: "pop", label: "Pop", category: "interface", durationS: 0.12 },
   { id: "notification", label: "Notificação", category: "interface", durationS: 0.43 },
   { id: "whoosh", label: "Whoosh", category: "transição", durationS: 0.7 },
-  { id: "typing", label: "Digitação", category: "ambiente", durationS: 1.2 },
+  { id: "typing", label: "Digitação", category: "ambiente", durationS: 1.25 },
   { id: "beat", label: "Batida", category: "ritmo", durationS: 0.45 },
-  { id: "applause", label: "Aplausos (sintético)", category: "reação", durationS: 2.2 },
+  { id: "applause", label: "Aplausos (sintético)", category: "reação", durationS: 2.4 },
   { id: "suspense", label: "Suspense", category: "clima", durationS: 2.0 },
   { id: "laugh", label: "Risada (sintética)", category: "reação", durationS: 1.3 },
   { id: "success", label: "Sucesso", category: "interface", durationS: 0.67 },

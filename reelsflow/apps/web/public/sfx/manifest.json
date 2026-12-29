@@ -7,9 +7,9 @@
       "id": "click",
       "label": "Clique",
       "category": "interface",
-      "durationS": 0.06,
-      "peak": 0.891,
-      "shortTermDb": -18.3
+      "durationS": 0.09,
+      "peak": 0.888,
+      "shortTermDb": -17.2
     },
     {
       "id": "soft_transition",
@@ -55,9 +55,9 @@
       "id": "typing",
       "label": "Digitação",
       "category": "ambiente",
-      "durationS": 1.2,
+      "durationS": 1.25,
       "peak": 0.891,
-      "shortTermDb": -19.9
+      "shortTermDb": -18.0
     },
     {
       "id": "beat",
@@ -71,8 +71,8 @@
       "id": "applause",
       "label": "Aplausos (sintético)",
       "category": "reação",
-      "durationS": 2.2,
-      "peak": 0.887,
+      "durationS": 2.4,
+      "peak": 0.827,
       "shortTermDb": -16.0
     },
     {

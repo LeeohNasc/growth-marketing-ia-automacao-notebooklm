@@ -83,7 +83,7 @@ def norm(y, peak=0.89):
     return fade_tail(y / m * peak)
 
 
-def click():
+def _click_v2():
     d = 0.06
     return norm(highpass(noise(int(SR * d)), 2000) * env(int(SR * d), 0.0005, 0.012) + tone(2400, d) * env(int(SR * d), 0.0005, 0.01) * 0.5)
 
@@ -126,7 +126,7 @@ def whoosh():
     return norm((lo * (1 - ramp) + hi * ramp) * sh, 0.8)
 
 
-def typing():
+def _typing_v2():
     out = np.zeros(int(SR * 1.2))
     times = np.cumsum(rng.uniform(0.07, 0.15, 10))
     for s in times:
@@ -147,7 +147,7 @@ def beat():
     return norm(np.tanh(2 * kick))
 
 
-def applause():
+def _applause_v2():
     d = 2.2
     out = np.zeros(int(SR * d))
     for _ in range(900):
@@ -270,6 +270,82 @@ def cinematic_impact():
     hit = lowpass(noise(n), 2500) * env(n, 0.001, 0.12)
     tail = lowpass(noise(n), 300) * env(n, 0.05, 1.2, 3) * 0.4
     return norm(np.tanh(2.2 * (boom + 0.7 * hit + tail)), 0.9)
+
+
+# ------------------------------------------------------------------ V3.1: clique, digitação e aplausos
+# Auditoria V3: os três tinham energia forte acima de 10–16 kHz (ruído com só um passa-altas, ou passa-baixas de
+# 1 polo, que quase não corta) e soavam ásperos. Continuam 100% sintetizados aqui (mesma procedência, CC0).
+# As versões V2 seguem acima e são executadas e descartadas só para consumir o gerador aleatório compartilhado
+# na mesma quantidade: assim os outros 17 efeitos continuam idênticos byte a byte.
+local = np.random.default_rng(20261231)
+
+
+def lp(x, cutoff, order=2):
+    for _ in range(order):
+        x = lowpass(x, cutoff)
+    return x
+
+
+def band(x, lo, hi, order=2):
+    return lp(highpass(x, lo), hi, order)
+
+
+def reso(f, d, decay):
+    """modo ressonante amortecido (corpo da tecla, do plástico ou das mãos)"""
+    n = int(SR * d)
+    return np.sin(2 * np.pi * f * np.arange(n) / SR) * np.exp(-np.arange(n) / (SR * decay))
+
+
+def room(y, seconds=0.22, wet=0.18):
+    """ambiência curta: convolução por FFT com cauda de ruído filtrado (sem bibliotecas externas)"""
+    n = int(SR * seconds)
+    ir = lp(local.standard_normal(n), 3500, 2) * np.exp(-np.arange(n) / (SR * seconds / 5))
+    ir /= np.sqrt(np.sum(ir ** 2)) or 1
+    m = len(y) + n - 1
+    k = 1 << (m - 1).bit_length()
+    w = np.fft.irfft(np.fft.rfft(y, k) * np.fft.rfft(ir, k), k)[: len(y)]
+    return y + wet * w
+
+
+def click():
+    _click_v2()
+    d = 0.07
+    n = int(SR * d)
+    press = band(local.standard_normal(n), 1200, 5500) * env(n, 0.0004, 0.006) + reso(1700, d, 0.006) * 0.5 + reso(420, d, 0.012) * 0.35
+    release = band(local.standard_normal(n), 1500, 6000) * env(n, 0.0004, 0.004) * 0.45 + reso(2100, d, 0.004) * 0.25
+    return norm(mix(press, at(release, 0.028))[: int(SR * 0.09)])
+
+
+def typing():
+    _typing_v2()
+    out = np.zeros(int(SR * 1.25))
+    s = 0.02
+    while s < 1.1:
+        n = int(SR * 0.05)
+        f = local.uniform(260, 380)
+        hit = band(local.standard_normal(n), 1100, 7000) * env(n, 0.0003, 0.008) * 1.4 + reso(f, 0.05, 0.008) * 0.25 + reso(f * 6.1, 0.05, 0.003) * 0.2
+        rel = band(local.standard_normal(n), 1400, 7000) * env(n, 0.0003, 0.004) * 0.5
+        k = mix(hit, at(rel, local.uniform(0.045, 0.07))) * local.uniform(0.55, 1)
+        i = int(SR * s)
+        out[i : i + len(k)] += k[: len(out) - i]
+        s += local.uniform(0.07, 0.16) * (2.2 if local.random() < 0.12 else 1)  # pausas ocasionais, como quem digita
+    return norm(room(out, 0.12, 0.12), 0.7)
+
+
+def applause():
+    _applause_v2()
+    d = 2.4
+    out = np.zeros(int(SR * d))
+    for _ in range(1100):
+        s = local.uniform(0, d - 0.04)
+        n = int(SR * 0.02)
+        fc = local.uniform(900, 2600)  # cada par de mãos tem um "tom" diferente
+        c = band(local.standard_normal(n), fc * 0.5, fc * 2.2) * env(n, 0.0005, 0.005) + reso(fc, 0.02, 0.003) * 0.3
+        i = int(SR * s)
+        out[i : i + n] += c * local.uniform(0.25, 1)
+    n = len(out)
+    sh = np.minimum(1, np.arange(n) / (0.3 * SR)) * np.minimum(1, (n - np.arange(n)) / (0.7 * SR))
+    return norm(lp(room(out * sh, 0.35, 0.3), 9000, 1), 0.7)
 
 
 # id, rótulo (pt-BR), categoria, função
