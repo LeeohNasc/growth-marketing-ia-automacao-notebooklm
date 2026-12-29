@@ -27,7 +27,7 @@ import {
  *  - Tela Dividida: cor só na metade escolhida; Card: cor só na mídia e fonte da manchete no arquivo.
  */
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(__dirname, "..", "test-results", "creative-samples");
+const OUT = path.join(__dirname, "samples", "creative");
 mkdirSync(OUT, { recursive: true });
 const ID = { A: "00000000-0000-4000-8000-00000000000a", B: "00000000-0000-4000-8000-00000000000b" };
 const URLS = { [ID.A]: "/fixtures/split-top.mp4", [ID.B]: "/fixtures/split-bottom.mp4" };

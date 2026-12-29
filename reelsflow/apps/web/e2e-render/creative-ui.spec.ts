@@ -9,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
  * e o que é gravado no projeto. Também gera as capturas de tela do relatório.
  */
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(__dirname, "..", "test-results", "creative-shots");
+const OUT = path.join(__dirname, "samples", "creative-shots");
 mkdirSync(OUT, { recursive: true });
 const FX = path.join(__dirname, "site", "fixtures");
 const WS = "11111111-1111-4111-8111-111111111111";
