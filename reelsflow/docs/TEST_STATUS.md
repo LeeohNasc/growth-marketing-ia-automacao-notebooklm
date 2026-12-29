@@ -537,3 +537,27 @@ Segredos ZERNIO_API_KEY, ZERNIO_SELF_CONNECT e APP_URL cadastrados pelo respons�
 
 Não validado (depende de pessoa/aprovação): autorização OAuth no Instagram, reconexão/desconexão de conta real,
 agendamento + publicação real. Limite atual da conta Zernio: 60 req/min (faixa até 2 contas).
+
+## Auto Clips: jornada completa na homologação (29/12/2026)
+
+Autorização: cota de IA até US$ 0,01 com vídeo sintético de cerca de 1 min. Ambiente: homologação `oejdfucnvrsusdbjkfmm`, workspace sintético `eb14b02a`.
+
+| Etapa | Evidência | Resultado |
+|---|---|---|
+| Importação | `zellon-teste-sintetico-autoclips.mp4` (60,5 s, 1280x720, fala espeak pt-BR, 14,8 MB) → media `6f507287` ready | ✅ |
+| Transcrição automática | 1 job, 61 s faturados, 13 trechos, idioma pt; 3 s de espera | ✅ Erros reais: "forte"→palavrão (2x), "corte"→"Codate", "porque"→"poda", "Zellon"→"ZELON" |
+| Cortes inteligentes (IA) | 1 requisição `gpt-oss-20b`, 787 + 261 tokens; 2 cortes (0:00–0:29 nota 85; 0:30–1:00 nota 80), 0 descartados | ✅ |
+| Personalização | Título, enquadramento 0,3, estilo karaokê, filtro `clean`, 720p, só 1 corte aprovado | ✅ |
+| Exportação MP4 | `corte-1.mp4`: H.264 720x1280 30 fps + AAC, 29,65 s, 11,0 MB; legenda queimada visível; áudio alinhado à origem em 0,00 s | ✅ |
+| Biblioteca | media `95285db3` "Teste V3.1 — dicas de vídeo curto" ready 720x1280 29 653 ms, no mesmo workspace | ✅ |
+| Edição no Studio | Projeto `c44eb17f`: 1 clipe, 9 legendas na faixa; nome e estilo (karaokê→bold) gravados no banco | ✅ |
+| Isolamento | Usuário de outro cliente (JWT simulado, RLS): 0 mídias, 0 transcrições, 0 projetos, 0 registros de IA desse workspace | ✅ |
+| Consumo de IA | ai_requests 82→83 (+228 µ$); transcribe_jobs 10→11 (+678 µ$) | ✅ **Total US$ 0,000906** (9% do autorizado). A análise foi pedida 2 vezes (o script falhou num seletor e foi repetido); a 2ª veio do cache de idempotência de 10 min (`lib/ai/clips-cache.ts`), sem nova chamada nem novo registro |
+
+- **Defeito encontrado e corrigido:** a legenda queimada no MP4 trazia um palavrão que a transcrição ouviu no lugar de "forte".
+  - Correção: `caption-safety.ts` + aviso no Auto Clips (`clips-caption-warning`) e no Studio (`captions-review`).
+  - Não censura nem bloqueia; orienta gerar sem legenda ou corrigir no Studio.
+  - Testes: 3 de domínio + 1 e2e.
+  - Conferido na homologação (`dpl_JD7hYCH3bPgLQyfkg6SiPx2aBMU7`; regressão e2e-render 110 ok, 6 pulados, 0 falhas; domínio 474 ok): sem aviso no corte 0:13–0:45, que não tem a palavra; com aviso ao ajustar para 0:09. Nenhuma chamada paga nessa conferência.
+- **Limites:** o vídeo é sintético (voz espeak, fala sem rosto). Não prova a precisão com voz humana real, sotaques, música de fundo ou vários falantes.
+- **Observação:** há 3 mídias "Vídeo sem título" em `uploading` no workspace sintético, de testes anteriores. Não foram removidas: aguardam o inventário de limpeza.
