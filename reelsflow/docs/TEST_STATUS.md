@@ -561,3 +561,14 @@ Autorização: cota de IA até US$ 0,01 com vídeo sintético de cerca de 1 min.
   - Conferido na homologação (`dpl_JD7hYCH3bPgLQyfkg6SiPx2aBMU7`; regressão e2e-render 110 ok, 6 pulados, 0 falhas; domínio 474 ok): sem aviso no corte 0:13–0:45, que não tem a palavra; com aviso ao ajustar para 0:09. Nenhuma chamada paga nessa conferência.
 - **Limites:** o vídeo é sintético (voz espeak, fala sem rosto). Não prova a precisão com voz humana real, sotaques, música de fundo ou vários falantes.
 - **Observação:** há 3 mídias "Vídeo sem título" em `uploading` no workspace sintético, de testes anteriores. Não foram removidas: aguardam o inventário de limpeza.
+
+## V4.0 Intelligent Clipping — 2.1 a 2.5 (29/12/2026, homologação)
+- Domínio: 498 testes passados. e2e-render: 114 passados, 6 ignorados, 0 falhas (inclui 4 novos da V4).
+- Homologação (cliente do Auto Clips, sem IA e sem cota, `scratchpad/v4/h1.cjs`): transcrição salva com tempos reais →
+  cortes sem IA → confirmação da legenda bloqueia "gerar" até marcada → projeto no Studio → remoção de silêncios
+  (suave −1,8 s / equilibrado −2,6 s / dinâmico −3,5 s; aplicar e desfazer) → zonas seguras das 4 redes com alertas.
+  Nenhuma chamada a /api/studio/transcribe ou /clips; nenhum erro de página.
+- Revalidação da correção 2.1 com nova transcrição: **não executada** (limite total de transcrição do ambiente;
+  aumentar cota não está autorizado). Coberta por teste unitário com os tempos reais medidos.
+- Reenquadramento: protótipo isolado, 5 testes de lógica; não integrado.
+- Dados criados: mídia `zellon-v4-palavras-pausas-b` (sem transcrição) e 1 projeto do Studio no workspace do Auto Clips. Nada excluído.

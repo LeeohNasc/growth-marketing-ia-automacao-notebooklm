@@ -104,3 +104,18 @@ Convenções: **Fato** = verificado no código ou em teste; **Hipótese** = não
 ## 7. Evidência da validação real do Auto Clips (homologação, 29/12/2026)
 
 Ver `docs/TEST_STATUS.md`, seção "Auto Clips: jornada completa".
+
+## 8. Implementação V4 (29/12/2026, homologação) — situação por etapa
+
+Commits: `b771915` (2.1), `8e36315` (2.1 correção, 2.2–2.5). Deploy de homologação `dpl_AHhUcyNK1JBB2yqVfALgBC2eKbLj`
+(rollback: promover `dpl_28HUewYefpbTfcCogzDoUfPrHEtN`). Nenhuma migration; nenhuma alteração em produção.
+
+| Etapa | Situação | Evidência | Limitação |
+|---|---|---|---|
+| 2.1 Tempos por palavra | Implementada; medida 1× real | 1 job: 42 s faturados, 467 µ$, 1,5 s de latência; `wordTimes=real`; cache por sha256 mantido; transcrições antigas marcadas "estimados" | Provedor devolve palavras contíguas: pausas < ~0,8 s somem e as longas ficam ~0,4 s menores. Correção da atribuição palavra→trecho validada por teste com o caso real, **não** por nova transcrição: limite total do ambiente (600 s, 568 usados) recusou o teste com 429 antes de qualquer cobrança |
+| 2.2 Legendas inteligentes | Implementada | karaokê usa tempos reais; destaque opcional; quebra equilibrada; glossário do cliente sugere correções (aplicar mantém tempos); revisão de palavras sensíveis (V3.1); confirmação obrigatória do texto antes de exportar/gerar quando a legenda é automática; homologação: "gerar" bloqueado até confirmar | Sugestões só por glossário + semelhança de grafia (não por IA); destaque é heurístico. Agendamento/publicação não foram alterados |
+| 2.3 Silêncios | Implementada | 4 modos; prévia com ouvir/desmarcar; homologação: equilibrado = 2 pausas (−2,6 s), cortes dentro das pausas reais; aplicar 1→3 clipes; desfazer/refazer ok | Depende de tempos reais (vídeos antigos: indisponível, sem estimativa). Pausas curtas não detectáveis (limitação 2.1) |
+| 2.4 Zonas seguras | Implementada | guia por rede + alertas (texto, legenda, PiP, marca d'água); render/worker não referenciam o guia | Áreas **estimadas**, não oficiais; conferência em aparelho real pendente |
+| 2.5 Reenquadramento | **Experimental, não integrado** | `scripts/research/reframe`: YuNet 3,4 ms/quadro (p50, 320 px), 8,5× o tempo real em 1080p, 176 MB | Precisão em rostos humanos não medida (sem vídeo autorizado); licença do modelo e celulares reais não validados |
+
+Silero/VAD continua experimental. Custo de IA da V4 até aqui: **467 µ$ (US$ 0,000467)** de US$ 0,01.
