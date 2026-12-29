@@ -298,3 +298,19 @@ test("V3.1 — faixa da música: mover, aparar começo e fim, teclado e desfazer
   await expect.poll(async () => (await span())[0]).toBeCloseTo(f0, 1);
   await expect.poll(async () => (await span())[1]).toBeCloseTo(t0, 1);
 });
+
+test("V3.1 — legenda com palavra sensível pede revisão antes de publicar (sem bloquear nem alterar o texto)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html");
+  await expect(page.getByTestId("timeline")).toBeVisible();
+  await page.getByRole("tab", { name: "Legendas" }).click();
+  await expect(page.getByTestId("captions-review")).toHaveCount(0);
+  const txt = page.getByLabel("Texto do trecho").first();
+  await txt.fill("Comece com uma pergunta foda-te");
+  await txt.blur();
+  await expect(page.getByTestId("captions-review")).toContainText("foda-te");
+  await expect(txt).toHaveValue("Comece com uma pergunta foda-te");
+  await txt.fill("Comece com uma pergunta forte");
+  await txt.blur();
+  await expect(page.getByTestId("captions-review")).toHaveCount(0);
+});

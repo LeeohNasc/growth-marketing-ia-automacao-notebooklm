@@ -30,6 +30,7 @@ import {
   type TranscribeLanguage,
   type TranscriptSegment,
   formatClock,
+  flagCaptions,
   formatDuration,
 } from "@reelsflow/domain";
 import { Stepper } from "@/components/composer/composer-ui";
@@ -408,6 +409,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   };
 
   const approved = items.filter((x) => x.approved);
+  // V3.1: a legenda vai gravada no MP4; a transcrição pode ter ouvido errado (ex.: palavrão no lugar de "forte")
+  const captionFlags = withCaptions && segments ? approved.flatMap((x) => flagCaptions(segments, [x.c.startS, x.c.endS]).map((f) => ({ ...f, clip: items.indexOf(x) + 1 }))) : [];
 
   async function generate() {
     if (!sourceReady || !approved.length || !segments || running) return;
@@ -906,6 +909,19 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                       />
                     </div>
                   </details>
+                  {captionFlags.length > 0 && (
+                    <div role="status" data-testid="clips-caption-warning" className="grid gap-1 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px]">
+                      <p className="font-semibold text-foreground">Revise as legendas antes de publicar</p>
+                      <p className="text-muted-foreground">A transcrição automática pode ter ouvido errado. Possíveis palavras sensíveis nos cortes aprovados:</p>
+                      <ul className="grid gap-0.5 pl-4 [list-style:disc]">
+                        {captionFlags.slice(0, 6).map((f, i) => (
+                          <li key={i}>Corte {f.clip}, {fmt(f.s)}: “{f.words.join("”, “")}” — <span className="text-muted-foreground">{f.t}</span></li>
+                        ))}
+                        {captionFlags.length > 6 && <li className="text-muted-foreground">e mais {captionFlags.length - 6} trecho(s)</li>}
+                      </ul>
+                      <p className="text-muted-foreground">As legendas ficam gravadas no vídeo. Gere sem legendas ou corrija o texto no Studio (“Editar no Studio”) e exporte de lá.</p>
+                    </div>
+                  )}
                   {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">

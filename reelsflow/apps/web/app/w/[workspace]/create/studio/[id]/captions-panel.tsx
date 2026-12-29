@@ -26,6 +26,7 @@ import {
   type TranscribeLanguage,
   type TranscribeSpoken,
   formatClock,
+  flagCaptions,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
@@ -137,6 +138,9 @@ export function CaptionsPanel({
   const firstIdx = here && here.mediaId === media ? Math.max(0, cues.findIndex((c) => c.e >= here.sourceS) - 5) : 0;
   const shown = cues.slice(firstIdx, firstIdx + LIST_LIMIT);
   const anyCues = Object.values(caps.tracks).some((x) => x.cues.length > 0);
+  // V3.1: revisão antes de publicar (a transcrição pode ter ouvido errado)
+  const flagged = Object.values(caps.tracks).reduce((n, x) => n + flagCaptions(x.cues).length, 0);
+  const firstFlag = track ? flagCaptions(track.cues)[0] : undefined;
 
   return (
     <div className="grid gap-3" data-testid="captions-panel">
@@ -353,6 +357,12 @@ export function CaptionsPanel({
         </Button>
       </div>
 
+      {flagged > 0 && (
+        <p role="status" data-testid="captions-review" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-[11px]">
+          <span className="font-semibold">Revise antes de publicar:</span> {flagged} trecho(s) com possível palavra sensível (a transcrição automática pode ter ouvido errado)
+          {firstFlag ? <>, ex.: “{firstFlag.words[0]}” — {firstFlag.t}</> : "."}
+        </p>
+      )}
       {media && cues.length > 0 && (
         <ul className="grid gap-2" aria-label="Trechos da legenda">
           {firstIdx > 0 && <li className="text-[11px] text-muted-foreground">… {firstIdx} trechos antes (mova o cursor para vê-los)</li>}
