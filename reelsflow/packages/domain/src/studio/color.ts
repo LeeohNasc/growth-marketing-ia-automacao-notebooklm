@@ -262,21 +262,34 @@ function vignetteMask(lut: ColorLut, w: number, h: number): Uint16Array {
 function sharpen(rgba: Uint8Array | Uint8ClampedArray, width: number, x0: number, x1: number, y0: number, y1: number, amount: number) {
   const rowLen = (x1 - x0) * 4;
   if (rowLen <= 0 || y1 - y0 < 3 || x1 - x0 < 3) return;
-  let prev = rgba.slice((y0 * width + x0) * 4, (y0 * width + x0) * 4 + rowLen);
-  let cur = rgba.slice(((y0 + 1) * width + x0) * 4, ((y0 + 1) * width + x0) * 4 + rowLen);
+  // três linhas originais em buffers reaproveitados (sem alocar por linha: menos coleta de lixo em celulares)
+  const bufs = [new Uint8Array(rowLen), new Uint8Array(rowLen), new Uint8Array(rowLen)] as const;
+  const load = (buf: Uint8Array, y: number) => {
+    const s0 = (y * width + x0) * 4;
+    buf.set(rgba.subarray(s0, s0 + rowLen));
+  };
+  load(bufs[0], y0);
+  load(bufs[1], y0 + 1);
+  let k = 0;
+  const last = rowLen - 4;
   for (let y = y0 + 1; y < y1 - 1; y++) {
-    const nextStart = ((y + 1) * width + x0) * 4;
-    const next = rgba.slice(nextStart, nextStart + rowLen);
+    const prev = bufs[k % 3]!;
+    const cur = bufs[(k + 1) % 3]!;
+    const next = bufs[(k + 2) % 3]!;
+    load(next, y + 1);
     const base = (y * width + x0) * 4;
-    for (let i = 4; i < rowLen - 4; i++) {
-      if ((i & 3) === 3) continue; // alfa
-      const c = cur[i]!;
-      const lap = 4 * c - cur[i - 4]! - cur[i + 4]! - prev[i]! - next[i]!;
-      const v = c + ((lap * amount) >> 9);
+    for (let i = 4; i < last; i += 4) {
+      let c = cur[i]!;
+      let v = c + (((4 * c - cur[i - 4]! - cur[i + 4]! - prev[i]! - next[i]!) * amount) >> 9);
       rgba[base + i] = v < 0 ? 0 : v > 255 ? 255 : v;
+      c = cur[i + 1]!;
+      v = c + (((4 * c - cur[i - 3]! - cur[i + 5]! - prev[i + 1]! - next[i + 1]!) * amount) >> 9);
+      rgba[base + i + 1] = v < 0 ? 0 : v > 255 ? 255 : v;
+      c = cur[i + 2]!;
+      v = c + (((4 * c - cur[i - 2]! - cur[i + 6]! - prev[i + 2]! - next[i + 2]!) * amount) >> 9);
+      rgba[base + i + 2] = v < 0 ? 0 : v > 255 ? 255 : v;
     }
-    prev = cur;
-    cur = next;
+    k++;
   }
 }
 

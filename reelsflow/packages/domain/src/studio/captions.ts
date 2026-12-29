@@ -18,7 +18,18 @@ export type CaptionWord = { s: number; e: number; w: string };
 /** Trecho de legenda em segundos da ORIGEM. `words` só quando há tempos reais por palavra. */
 export type CaptionCue = { id: string; s: number; e: number; t: string; words?: CaptionWord[] };
 
-export const CAPTION_PRESET_IDS = ["classic", "bold", "box", "karaoke", "minimal"] as const;
+/**
+ * 20 estilos (Creative Library V2). Os 5 primeiros são os originais (ids e parâmetros iguais; só o rótulo mudou):
+ * projetos antigos abrem e exportam idênticos. Os campos opcionais do estilo só existem quando usados.
+ */
+export const CAPTION_PRESET_IDS = [
+  "classic", "bold", "box", "karaoke", "minimal",
+  "cinematic", "editorial", "ai", "motivational", "creator", "podcast", "interview", "news", "educational",
+  "elegant", "neon", "retro", "high_contrast", "word_by_word", "dynamic",
+] as const;
+export const CAPTION_ANIMS = ["none", "pop", "fade", "rise"] as const;
+export type CaptionAnim = (typeof CAPTION_ANIMS)[number];
+export const CAPTION_ANIM_LABEL: Record<CaptionAnim, string> = { none: "Nenhuma", pop: "Zoom", fade: "Aparecer", rise: "Subir" };
 export type CaptionPreset = (typeof CAPTION_PRESET_IDS)[number];
 
 export type CaptionStyle = {
@@ -40,6 +51,24 @@ export type CaptionStyle = {
   wordHighlight: boolean;
   /** palavras por bloco exibido (1–12) */
   maxWords: number;
+  // ---- opcionais (V2): ausentes = desenho original
+  /** cor e espessura do contorno (fração da fonte); padrão preto, 0,14 */
+  strokeColor?: string;
+  strokeWidth?: number;
+  shadow?: boolean;
+  /** tarja: cor, opacidade, raio (fração da fonte) e modo (bloco inteiro ou só atrás da palavra falada) */
+  boxColor?: string;
+  boxOpacity?: number;
+  boxRadius?: number;
+  boxMode?: "block" | "word";
+  /** brilho (neon) da cor indicada */
+  glow?: string;
+  /** entrada de cada bloco */
+  anim?: CaptionAnim;
+  /** palavra por palavra: só as palavras já faladas aparecem (precisa de tempos por palavra) */
+  reveal?: "words";
+  /** escala da palavra falada (1–1,3) */
+  activeScale?: number;
 };
 
 export const CAPTION_PRESETS: Record<CaptionPreset, CaptionStyle> = {
@@ -48,8 +77,29 @@ export const CAPTION_PRESETS: Record<CaptionPreset, CaptionStyle> = {
   box: { preset: "box", font: "inter", weight: 700, size: 0.05, y: 0.8, maxWidth: 0.85, color: "#ffffff", highlight: "#ffd400", stroke: false, box: true, uppercase: false, wordHighlight: false, maxWords: 12 },
   karaoke: { preset: "karaoke", font: "anton", weight: 400, size: 0.075, y: 0.7, maxWidth: 0.8, color: "#ffffff", highlight: "#22e584", stroke: true, box: false, uppercase: true, wordHighlight: true, maxWords: 3 },
   minimal: { preset: "minimal", font: "inter", weight: 400, size: 0.04, y: 0.86, maxWidth: 0.9, color: "#ffffff", highlight: "#ffffff", stroke: false, box: false, uppercase: false, wordHighlight: false, maxWords: 12 },
+  cinematic: { preset: "cinematic", font: "playfair", weight: 700, size: 0.048, y: 0.84, maxWidth: 0.8, color: "#f5efe6", highlight: "#f5efe6", stroke: false, box: false, uppercase: false, wordHighlight: false, maxWords: 12, shadow: true, anim: "fade" },
+  editorial: { preset: "editorial", font: "crimson", weight: 700, size: 0.055, y: 0.8, maxWidth: 0.85, color: "#111111", highlight: "#c2410c", stroke: false, box: true, uppercase: false, wordHighlight: false, maxWords: 10, boxColor: "#ffffff", boxOpacity: 0.92, boxRadius: 0.08 },
+  ai: { preset: "ai", font: "poppins", weight: 700, size: 0.052, y: 0.78, maxWidth: 0.85, color: "#e0f2fe", highlight: "#22d3ee", stroke: false, box: true, uppercase: false, wordHighlight: true, maxWords: 6, boxColor: "#0b1020", boxOpacity: 0.78, boxRadius: 0.3, glow: "#22d3ee", anim: "fade" },
+  motivational: { preset: "motivational", font: "anton", weight: 400, size: 0.08, y: 0.6, maxWidth: 0.82, color: "#ffffff", highlight: "#ff7a00", stroke: true, box: false, uppercase: true, wordHighlight: true, maxWords: 3, strokeWidth: 0.12, shadow: true, anim: "pop" },
+  creator: { preset: "creator", font: "montserrat", weight: 900, size: 0.066, y: 0.7, maxWidth: 0.85, color: "#ffffff", highlight: "#a3e635", stroke: true, box: false, uppercase: true, wordHighlight: true, maxWords: 4, strokeWidth: 0.16, anim: "pop", activeScale: 1.12 },
+  podcast: { preset: "podcast", font: "nunito", weight: 900, size: 0.06, y: 0.74, maxWidth: 0.85, color: "#ffffff", highlight: "#facc15", stroke: false, box: true, uppercase: false, wordHighlight: true, maxWords: 6, boxColor: "#000000", boxOpacity: 0.7, boxRadius: 0.45 },
+  interview: { preset: "interview", font: "inter", weight: 700, size: 0.045, y: 0.86, maxWidth: 0.88, color: "#ffffff", highlight: "#ffd400", stroke: false, box: false, uppercase: false, wordHighlight: false, maxWords: 12, shadow: true },
+  news: { preset: "news", font: "oswald", weight: 700, size: 0.05, y: 0.86, maxWidth: 0.94, color: "#ffffff", highlight: "#ffd400", stroke: false, box: true, uppercase: true, wordHighlight: false, maxWords: 10, boxColor: "#b91c1c", boxOpacity: 1, boxRadius: 0 },
+  educational: { preset: "educational", font: "poppins", weight: 700, size: 0.05, y: 0.8, maxWidth: 0.85, color: "#ffffff", highlight: "#60a5fa", stroke: false, box: true, uppercase: false, wordHighlight: true, maxWords: 8, boxColor: "#1e293b", boxOpacity: 0.82, boxRadius: 0.2 },
+  elegant: { preset: "elegant", font: "great_vibes", weight: 400, size: 0.07, y: 0.8, maxWidth: 0.85, color: "#fff7ed", highlight: "#fff7ed", stroke: false, box: false, uppercase: false, wordHighlight: false, maxWords: 8, shadow: true, anim: "fade" },
+  neon: { preset: "neon", font: "bungee", weight: 400, size: 0.058, y: 0.72, maxWidth: 0.85, color: "#fdf4ff", highlight: "#f0abfc", stroke: true, box: false, uppercase: true, wordHighlight: true, maxWords: 4, strokeColor: "#c026d3", strokeWidth: 0.06, glow: "#e879f9" },
+  retro: { preset: "retro", font: "bangers", weight: 400, size: 0.074, y: 0.72, maxWidth: 0.85, color: "#fde68a", highlight: "#fb923c", stroke: true, box: false, uppercase: true, wordHighlight: true, maxWords: 4, strokeColor: "#7c2d12", strokeWidth: 0.18, shadow: true, anim: "rise" },
+  high_contrast: { preset: "high_contrast", font: "archivo_black", weight: 400, size: 0.06, y: 0.76, maxWidth: 0.85, color: "#000000", highlight: "#000000", stroke: false, box: true, uppercase: true, wordHighlight: false, maxWords: 5, boxColor: "#ffff00", boxOpacity: 1, boxRadius: 0.1 },
+  word_by_word: { preset: "word_by_word", font: "montserrat", weight: 900, size: 0.064, y: 0.7, maxWidth: 0.85, color: "#ffffff", highlight: "#ffd400", stroke: true, box: false, uppercase: true, wordHighlight: true, maxWords: 6, reveal: "words", anim: "none" },
+  dynamic: { preset: "dynamic", font: "poppins", weight: 900, size: 0.07, y: 0.68, maxWidth: 0.85, color: "#ffffff", highlight: "#ffffff", stroke: false, box: true, uppercase: true, wordHighlight: true, maxWords: 3, boxMode: "word", boxColor: "#7c3aed", boxOpacity: 1, boxRadius: 0.25, activeScale: 1.15, anim: "pop", shadow: true },
 };
-export const CAPTION_PRESET_LABEL: Record<CaptionPreset, string> = { classic: "Clássica", bold: "Destaque", box: "Tarja", karaoke: "Karaokê", minimal: "Discreta" };
+export const CAPTION_PRESET_LABEL: Record<CaptionPreset, string> = {
+  classic: "Clássico", bold: "Impactante", box: "Fundo arredondado", karaoke: "Palavra destacada (karaokê)", minimal: "Minimalista",
+  cinematic: "Cinematográfico", editorial: "Editorial", ai: "Inteligência artificial", motivational: "Motivacional",
+  creator: "Criador de conteúdo", podcast: "Podcast", interview: "Entrevista", news: "Jornalístico", educational: "Educacional",
+  elegant: "Elegante", neon: "Neon", retro: "Retrô", high_contrast: "Alto contraste", word_by_word: "Palavra por palavra",
+  dynamic: "Legenda dinâmica",
+};
 
 export type CaptionLanguage = TranscribeLanguage;
 export type CaptionSource = "transcript" | "manual" | "srt";
@@ -118,7 +168,32 @@ export function normalizeCaptionStyle(raw: unknown): CaptionStyle {
     uppercase: bool(o.uppercase, d.uppercase),
     wordHighlight: bool(o.wordHighlight, d.wordHighlight),
     maxWords: Math.round(clamp(num(o.maxWords, d.maxWords), 1, 12)),
+    ...optionalStyle(o, d),
   };
+}
+
+/** Campos opcionais: do pedido, se válidos; senão os do preset; ausentes nos dois = não gravados (desenho original). */
+function optionalStyle(o: Record<string, unknown>, d: CaptionStyle): Partial<CaptionStyle> {
+  const out: Partial<CaptionStyle> = {};
+  const pick = <K extends keyof CaptionStyle>(k: K, parse: (v: unknown) => CaptionStyle[K] | undefined) => {
+    const v = parse(o[k]) ?? d[k];
+    if (v !== undefined) out[k] = v;
+  };
+  const hx = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v.toLowerCase() : undefined);
+  const nr = (lo: number, hi: number) => (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? r3(clamp(v, lo, hi)) : undefined);
+  const bl = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+  pick("strokeColor", hx);
+  pick("strokeWidth", nr(0.02, 0.3));
+  pick("shadow", bl);
+  pick("boxColor", hx);
+  pick("boxOpacity", nr(0.1, 1));
+  pick("boxRadius", nr(0, 0.6));
+  pick("boxMode", (v) => (v === "block" || v === "word" ? v : undefined));
+  pick("glow", hx);
+  pick("anim", (v) => ((CAPTION_ANIMS as readonly string[]).includes(v as string) ? (v as CaptionAnim) : undefined));
+  pick("reveal", (v) => (v === "words" ? "words" : undefined));
+  pick("activeScale", nr(1, 1.3));
+  return out;
 }
 
 /** Palavras dentro do trecho [s, e]: ordenadas, limitadas à janela e monotônicas (cada uma começa após a anterior). */
@@ -424,7 +499,7 @@ export function timelineToSource(cfg: StudioConfig, t: number): { mediaId: strin
 
 /* ------------------------------------------------------------------ exibição */
 
-export type CaptionChunk = { cueId: string; text: string; words: { w: string; active: boolean }[] };
+export type CaptionChunk = { cueId: string; text: string; words: { w: string; active: boolean; shown?: boolean }[]; /** início do bloco na timeline (animação de entrada) */ start?: number };
 
 /** Último índice com início ≤ t (busca binária). */
 function lastStartingBy(cues: readonly TimelineCue[], t: number): number {
@@ -467,13 +542,19 @@ export function captionAt(cues: readonly TimelineCue[], t: number, style: Captio
   const ws = c.words;
   if (!ws?.length) {
     const text = up(c.t);
-    return { cueId: c.cueId, text, words: text.split(" ").map((w) => ({ w, active: false })) };
+    return { cueId: c.cueId, text, words: text.split(" ").map((w) => ({ w, active: false })), ...(style.anim ? { start: c.start } : {}) };
   }
   let cur = -1;
   for (let k = 0; k < ws.length && ws[k]!.s <= t + EPS; k++) cur = k;
   const [from, to] = ws.length > style.maxWords ? groupOf(ws.length, style.maxWords, Math.max(0, cur)) : [0, ws.length];
-  const words = ws.slice(from, to).map((w, k) => ({ w: up(w.w), active: style.wordHighlight && from + k === cur }));
-  return { cueId: c.cueId, text: joinWords(words), words };
+  const words = ws.slice(from, to).map((w, k) => ({
+    w: up(w.w),
+    active: style.wordHighlight && from + k === cur,
+    ...(style.reveal === "words" ? { shown: from + k <= cur } : {}),
+  }));
+  // início do bloco: o do trecho (1º grupo) ou o da 1ª palavra do grupo
+  const start = from === 0 ? c.start : Math.max(c.start, ws[from]!.s);
+  return { cueId: c.cueId, text: joinWords(words), words, ...(style.anim ? { start } : {}) };
 }
 
 export type CaptionLayout = {
@@ -481,7 +562,7 @@ export type CaptionLayout = {
   font: string;
   lineH: number;
   /** x = esquerda da palavra; y = meio da linha (desenhar com textBaseline "middle", textAlign "left") */
-  lines: { words: { w: string; x: number; y: number; width: number; active: boolean }[] }[];
+  lines: { words: { w: string; x: number; y: number; width: number; active: boolean; shown?: boolean }[] }[];
   box: { x: number; y: number; w: number; h: number };
 };
 
@@ -520,7 +601,7 @@ export function layoutCaption(chunk: Pick<CaptionChunk, "words">, style: Caption
     const y = top + lineH * (li + 0.5);
     return {
       words: r.map((it) => {
-        const out = { w: it.w, x, y, width: it.width, active: it.active };
+        const out = { w: it.w, x, y, width: it.width, active: it.active, ...(it.shown === false ? { shown: false } : {}) };
         x += it.width + space;
         return out;
       }),

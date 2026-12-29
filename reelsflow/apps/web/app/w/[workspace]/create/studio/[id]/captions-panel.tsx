@@ -3,6 +3,9 @@ import { useRef, useState } from "react";
 import { Download, FileUp, Plus, Trash2, Wand2 } from "lucide-react";
 import {
   CAPTION_PRESET_IDS,
+  CAPTION_ANIMS,
+  CAPTION_ANIM_LABEL,
+  type CaptionAnim,
   CAPTION_PRESET_LABEL,
   TRANSCRIBE_LANGUAGES,
   TRANSCRIBE_SPOKEN,
@@ -291,7 +294,60 @@ export function CaptionsPanel({
             <input type="color" value={st.highlight} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { highlight: e.target.value }))} className="h-7 w-10 cursor-pointer rounded border bg-transparent" aria-label="Cor do destaque" />
           </label>
         </div>
-        <p className="text-[11px] text-muted-foreground">O destaque da palavra falada só aparece quando há tempo de cada palavra (SRT ou transcrição com palavras).</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={!!st.shadow} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { shadow: e.target.checked }))} /> Sombra
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={st.reveal === "words"} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { reveal: e.target.checked ? "words" : undefined }))} /> Palavra por palavra
+          </label>
+        </div>
+        <label className="grid gap-1 text-[11px] text-muted-foreground">
+          Animação de cada bloco
+          <NativeSelect value={st.anim ?? "none"} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { anim: e.target.value as CaptionAnim }))} aria-label="Animação da legenda">
+            {CAPTION_ANIMS.map((a) => (
+              <option key={a} value={a}>
+                {CAPTION_ANIM_LABEL[a]}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+        {st.stroke && (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <label className="flex items-center gap-2">
+              Contorno
+              <input type="color" value={st.strokeColor ?? "#000000"} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { strokeColor: e.target.value }))} className="h-7 w-10 cursor-pointer rounded border bg-transparent" aria-label="Cor do contorno" />
+            </label>
+            <label className="flex min-w-40 flex-1 items-center gap-2">
+              Espessura
+              <input type="range" min={0.02} max={0.3} step={0.01} value={st.strokeWidth ?? 0.14} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { strokeWidth: Number(e.target.value) }))} className="flex-1 accent-[var(--color-primary)]" aria-label="Espessura do contorno" />
+            </label>
+          </div>
+        )}
+        {st.box && (
+          <div className="grid gap-1.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                Tarja
+                <input type="color" value={st.boxColor ?? "#000000"} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { boxColor: e.target.value }))} className="h-7 w-10 cursor-pointer rounded border bg-transparent" aria-label="Cor da tarja" />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={st.boxMode === "word"} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { boxMode: e.target.checked ? "word" : "block" }))} /> Só atrás da palavra falada
+              </label>
+            </div>
+            <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2">
+              <span>Opacidade</span>
+              <input type="range" min={0.1} max={1} step={0.05} value={st.boxOpacity ?? 0.62} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { boxOpacity: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Opacidade da tarja" />
+              <span className="text-right tabular-nums">{Math.round((st.boxOpacity ?? 0.62) * 100)}%</span>
+            </label>
+            <label className="grid grid-cols-[5rem_minmax(0,1fr)_3rem] items-center gap-2">
+              <span>Cantos</span>
+              <input type="range" min={0} max={0.6} step={0.05} value={st.boxRadius ?? 0.25} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { boxRadius: Number(e.target.value) }))} className="accent-[var(--color-primary)]" aria-label="Arredondamento da tarja" />
+              <span className="text-right tabular-nums">{Math.round((st.boxRadius ?? 0.25) * 100)}%</span>
+            </label>
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">O destaque e o &quot;palavra por palavra&quot; só funcionam quando há tempo de cada palavra (SRT ou transcrição com palavras).</p>
       </section>
 
       <div className="flex flex-wrap gap-2">

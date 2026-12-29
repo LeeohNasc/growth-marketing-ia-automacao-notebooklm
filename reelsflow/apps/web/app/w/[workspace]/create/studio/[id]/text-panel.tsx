@@ -7,6 +7,11 @@ import {
   STUDIO_FONTS,
   TEXT_ANIMS,
   TEXT_ANIM_LABEL,
+  TEXT_ANIM_OUT_LABEL,
+  TEXT_LOOPS,
+  TEXT_LOOP_LABEL,
+  MAX_ANIM_S,
+  type TextLoop,
   sanitizeText,
   type StudioText,
   type TextAnim,
@@ -225,15 +230,28 @@ export function TextPanel({
                 <NativeSelect aria-label={k === "animIn" ? "Animação de entrada" : "Animação de saída"} value={sel[k]} onChange={(e) => onUpdate(sel.id, { [k]: e.target.value as TextAnim })}>
                   {TEXT_ANIMS.map((a) => (
                     <option key={a} value={a}>
-                      {TEXT_ANIM_LABEL[a]}
+                      {(k === "animOut" && TEXT_ANIM_OUT_LABEL[a]) || TEXT_ANIM_LABEL[a]}
                     </option>
                   ))}
                 </NativeSelect>
               </label>
             ))}
+            <label className="col-span-2 grid gap-1 text-[11px] text-muted-foreground">
+              Contínua (durante todo o texto)
+              <NativeSelect aria-label="Animação contínua" value={sel.animLoop ?? "none"} onChange={(e) => onUpdate(sel.id, { animLoop: e.target.value === "none" ? undefined : (e.target.value as TextLoop) })}>
+                {TEXT_LOOPS.map((a) => (
+                  <option key={a} value={a}>
+                    {TEXT_LOOP_LABEL[a]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
           </div>
           {(sel.animIn !== "none" || sel.animOut !== "none") &&
-            slider("Duração", sel.animS, 0.1, 2, 0.1, `${sel.animS.toFixed(1)} s`, (v) => onUpdate(sel.id, { animS: v }, `anim-${sel.id}`))}
+            slider("Duração da animação", sel.animS, 0.1, MAX_ANIM_S, 0.1, `${sel.animS.toFixed(1)} s`, (v) => onUpdate(sel.id, { animS: v }, `anim-${sel.id}`))}
+          {(sel.animIn !== "none" || sel.animOut !== "none") && sel.animS > (sel.endS - sel.startS) / 2 && (
+            <p className="text-[11px] text-muted-foreground">O texto dura {(sel.endS - sel.startS).toFixed(1)} s: a animação usa no máximo metade ({((sel.endS - sel.startS) / 2).toFixed(1)} s) em cada ponta.</p>
+          )}
 
           <div className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">

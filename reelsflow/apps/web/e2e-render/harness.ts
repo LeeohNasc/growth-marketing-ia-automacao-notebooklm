@@ -17,6 +17,7 @@ import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
 import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
 import { captionsOnTimeline, normalizeCaptions } from "@reelsflow/domain";
 import { drawCaptions, ensureCaptionFont } from "../lib/studio/caption-draw";
+import { drawTransition } from "../lib/studio/transition-draw";
 import { extractSpeechAudio } from "../lib/studio/extract-audio";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
@@ -243,6 +244,18 @@ const api = {
     const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
     return { data: await b64(blob), drawn: drawn ? 1 : 0 };
   },
+  /** V2: transição de imagem pela mesma função da prévia/exportação, a partir de dois quadros PNG (base64). */
+  async transition(heldB64: string, incB64: string, kind: string, p: number, W: number, H: number) {
+    // sem gestão de cor: os PNGs do ffmpeg trazem gAMA/cHRM e o navegador os converteria (o MP4 não passa por isso)
+    const load = async (b: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${b}`)).blob(), { colorSpaceConversion: "none" });
+    const [held, inc] = await Promise.all([load(heldB64), load(incB64)]);
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    drawTransition(c.getContext("2d")!, inc, held, kind as never, p, W, H);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return { data: await b64(blob) };
+  },
   async textPreview(texts: StudioText[], t: number, bg: string, color?: unknown) {
     try {
       await ensureStudioFonts(texts);
@@ -265,6 +278,23 @@ const api = {
     const n = drawTexts(ctx, texts, t, 1080, 1920);
     const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
     return { data: await b64(blob), drawn: n };
+  },
+  /** Creative Library: custo da cor por quadro (ms) em w×h, média e p95 de n quadros (grão muda por quadro). */
+  colorCost(rawColor: unknown, w: number, h: number, n: number) {
+    const lut = buildColorLut(normalizeColor(rawColor));
+    const base = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < base.length; i += 4) { base[i] = (i >> 4) & 255; base[i + 1] = (i >> 9) & 255; base[i + 2] = 128; base[i + 3] = 255; }
+    const buf = new Uint8ClampedArray(base.length);
+    const times: number[] = [];
+    for (let f = 0; f < n; f++) {
+      buf.set(base);
+      const t0 = performance.now();
+      if (lut) applyColorLut(buf, w, lut, 0, w, { frame: f });
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
+    return { avg: times.reduce((a, b) => a + b, 0) / n, p95: times[Math.floor(n * 0.95)]!, heapMB: Math.round(mem / 1e5) / 10 };
   },
   /** Largura do texto com a fonte pedida e com a fonte genérica de reserva (prova de que a fonte certa foi usada). */
   textWidths(text: string, font: string, fallback: string) {

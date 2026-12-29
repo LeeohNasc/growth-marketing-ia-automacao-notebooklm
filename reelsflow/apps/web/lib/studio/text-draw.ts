@@ -5,7 +5,7 @@
  * Fontes: as 15 da Creative Library (OFL 1.1, lib/creative/fonts.ts; Inter em public/fonts). A exportação
  * espera cada fonte usada carregar e FALHA com mensagem se alguma não carregar — nunca troca de fonte em silêncio.
  */
-import { STUDIO_FONTS, layoutText, textAnimState, textFont, textsAt, type StudioFontId, type StudioText, type TextLayout } from "@reelsflow/domain";
+import { STUDIO_FONTS, layoutText, textAnimState, textFont, textsAt, type StudioFontId, type StudioText, type TextAnimState, type TextLayout } from "@reelsflow/domain";
 import { loadFont as loadCreativeFont } from "@/lib/creative/fonts";
 
 function loadFont(id: StudioFontId): Promise<void> {
@@ -40,14 +40,24 @@ function hexA(hex: string, a: number) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-function drawOne(ctx: Ctx, x: StudioText, L: TextLayout, W: number, H: number, st: { alpha: number; dy: number; scale: number }) {
+function drawOne(ctx: Ctx, x: StudioText, L: TextLayout, W: number, H: number, st: TextAnimState) {
   ctx.save();
   ctx.globalAlpha = st.alpha;
   const cx = x.x * W;
   const cy = x.y * H;
-  ctx.translate(cx, cy + st.dy * H);
-  ctx.scale(st.scale, st.scale);
+  ctx.translate(cx + st.dx * W, cy + st.dy * H);
+  if (st.rotate) ctx.rotate((st.rotate * Math.PI) / 180);
+  ctx.scale(st.scale * st.scaleX, st.scale);
   ctx.translate(-cx, -cy);
+  // sombra e desfoque NÃO seguem a transformação do canvas: converte para pixels do aparelho (prévia escalada = arquivo)
+  const m = ctx.getTransform();
+  const k = Math.hypot(m.a, m.b);
+  if (st.reveal < 1) {
+    ctx.beginPath();
+    ctx.rect(L.box.x, L.box.y - L.fontPx, Math.max(0, L.box.w * st.reveal), L.box.h + L.fontPx * 2);
+    ctx.clip();
+  }
+  if (st.blur > 0 && "filter" in ctx) ctx.filter = `blur(${(st.blur * L.fontPx * k).toFixed(2)}px)`;
   if (x.box) {
     const r = L.fontPx * 0.2;
     ctx.fillStyle = hexA(x.box.color, x.box.opacity);
@@ -56,27 +66,67 @@ function drawOne(ctx: Ctx, x: StudioText, L: TextLayout, W: number, H: number, s
     ctx.fill();
   }
   ctx.font = L.font;
-  ctx.textAlign = L.textAlign;
   ctx.textBaseline = "middle";
+  // peças a desenhar (texto inteiro = uma por linha). Mesma ordem da versão original: todos os contornos (com a
+  // sombra) e depois todos os preenchimentos — o contorno de uma linha não cobre a anterior.
+  const pieces: { str: string; px: number; py: number; alpha: number }[] = [];
+  const prog = st.progress;
+  if (!prog) {
+    ctx.textAlign = L.textAlign;
+    for (const l of L.lines) pieces.push({ str: l.text, px: l.x, py: l.y, alpha: 1 });
+  } else {
+    // digitação / letra por letra / palavra por palavra: a mesma quebra de linha do texto inteiro (nada "pula")
+    ctx.textAlign = "left";
+    const split = (t: string) => (prog.unit === "char" ? Array.from(t) : t.split(/(\s+)/).filter((v) => v.length));
+    const isUnit = (u: string) => !/^\s+$/.test(u);
+    const total = L.lines.reduce((n, l) => n + split(l.text).filter(isUnit).length, 0);
+    const v = prog.p * total;
+    let seen = 0;
+    let done = false;
+    for (const l of L.lines) {
+      if (done) break;
+      const left = L.textAlign === "center" ? l.x - l.w / 2 : L.textAlign === "right" ? l.x - l.w : l.x;
+      let shown = "";
+      for (const u of split(l.text)) {
+        if (!isUnit(u)) {
+          if (seen < v) shown += u;
+          continue;
+        }
+        if (seen + 1 <= v + 1e-9) {
+          shown += u;
+          seen++;
+          continue;
+        }
+        if (prog.soft && v - seen > 0) pieces.push({ str: u, px: left + ctx.measureText(shown).width, py: l.y, alpha: v - seen });
+        done = true;
+        break;
+      }
+      if (shown.trim()) pieces.push({ str: shown, px: left, py: l.y, alpha: 1 });
+    }
+  }
   if (x.shadow) {
-    // sombra NÃO segue a transformação do canvas: converte para pixels do aparelho (prévia escalada = arquivo final)
-    const m = ctx.getTransform();
-    const k = Math.hypot(m.a, m.b);
     ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
     ctx.shadowBlur = L.fontPx * 0.12 * k;
     ctx.shadowOffsetY = L.fontPx * 0.04 * k;
   }
+  const base = ctx.globalAlpha;
   if (x.stroke) {
     ctx.lineJoin = "round";
     ctx.miterLimit = 2;
     // o traço é centrado no contorno; o preenchimento cobre a metade interna → largura visível = width × fonte
     ctx.lineWidth = x.stroke.width * L.fontPx * 2;
     ctx.strokeStyle = x.stroke.color;
-    for (const l of L.lines) ctx.strokeText(l.text, l.x, l.y);
+    for (const q of pieces) {
+      ctx.globalAlpha = base * q.alpha;
+      ctx.strokeText(q.str, q.px, q.py);
+    }
     ctx.shadowColor = "transparent"; // a sombra já saiu com o contorno
   }
   ctx.fillStyle = x.color;
-  for (const l of L.lines) ctx.fillText(l.text, l.x, l.y);
+  for (const q of pieces) {
+    ctx.globalAlpha = base * q.alpha;
+    ctx.fillText(q.str, q.px, q.py);
+  }
   ctx.restore();
 }
 

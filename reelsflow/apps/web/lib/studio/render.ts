@@ -1,5 +1,6 @@
 "use client";
 import { paintTransformed, paintTransition } from "./transform-draw";
+import { drawTransition } from "./transition-draw";
 import { drawTexts, ensureStudioFonts } from "./text-draw";
 import { drawCaptions, ensureCaptionFont } from "./caption-draw";
 import { drawWatermark, type WatermarkImage } from "./watermark-draw";
@@ -30,7 +31,7 @@ import {
   buildColorLut,
   colorKey,
   clipDuration,
-  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt,
+  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt, imageTransitionAt, isImageTransition,
   clipGain,
   clipGainAt,
   masterGain,
@@ -272,6 +273,18 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       return luts.get(k)!;
     };
 
+    // Transições de imagem (V2): quadro congelado do clipe que sai (depois da cor, antes de sobreposições/textos)
+    // e cópia do quadro do clipe que entra para compor. Só alocados se o projeto usa alguma.
+    const usesImageTr = cfg.clips.some((cl, k) => k < cfg.clips.length - 1 && cl.transition && isImageTransition(cl.transition.kind));
+    const mk = () => {
+      const cv = document.createElement("canvas");
+      cv.width = W;
+      cv.height = H;
+      return cv;
+    };
+    const held = usesImageTr ? mk() : null;
+    const inc = usesImageTr ? mk() : null;
+    let heldReady = false;
     const wmOn = Boolean(cfg.watermark && opts.watermark);
     // Quadro i → clipe e tempo da origem; um iterador por clipe (tempos crescentes dentro do clipe).
     const frameClip = (i: number) => {
@@ -353,17 +366,29 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
       const trans = transitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration);
+      const itr = usesImageTr ? imageTransitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration) : null;
+      // último quadro de um clipe seguido por transição de imagem: guardar (congelado) para o começo do próximo
+      const keepHeld = Boolean(usesImageTr && c.transition && isImageTransition(c.transition.kind) && idx + 1 < cfg.clips.length && (i + 1 >= frames || frameClip(i + 1) !== idx));
       const hasText =
+        Boolean(itr) || keepHeld ||
         Boolean(trans) || Boolean(ov) || Boolean(ov3) ||
         wmOn || Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
       // marca d'água, textos e, por cima, a legenda (M5)
       const overlays = () => {
+        if (itr && inc) {
+          inc.getContext("2d")!.drawImage(canvas, 0, 0);
+          drawTransition(ctx, inc, heldReady ? held : null, itr.kind, itr.p, W, H);
+        }
+        if (keepHeld && held) {
+          held.getContext("2d")!.drawImage(canvas, 0, 0);
+          heldReady = true;
+        }
         paintTransition(ctx, trans, W, H);
         const o = drawOverlay();
         const w = (wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H, i / fps) : false) || o;
         const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0 || w;
         const b = capStyle ? drawCaptions(ctx, capCues, capStyle, i / fps, W, H) : false;
-        return a || b || Boolean(trans);
+        return a || b || Boolean(trans) || Boolean(itr);
       };
       let withText = false;
       if (hasText && !lut) withText = overlays();

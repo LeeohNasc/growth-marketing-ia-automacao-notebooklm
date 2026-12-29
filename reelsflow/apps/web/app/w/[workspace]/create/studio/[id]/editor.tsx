@@ -65,7 +65,7 @@ import {
   isNeutralColor,
   setClipColor,
   clipDuration,
-  clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, updateAdvanced, setClipKeyframe, type ClipTransform,
+  clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, imageTransitionAt, heldSourceS, isImageTransition, TRANSITION_KINDS, TRANSITION_LABEL, type TransitionKind, updateAdvanced, setClipKeyframe, type ClipTransform,
   clipStarts,
   duplicateClip,
   locate,
@@ -147,6 +147,7 @@ import { Timeline } from "./timeline";
 import { Narration } from "./narration";
 import { EditingPresets } from "./editing-presets";
 import { paintTransformed, paintTransition } from "@/lib/studio/transform-draw";
+import { drawTransition } from "@/lib/studio/transition-draw";
 import { useTimelineThumbnails } from "@/lib/studio/use-timeline-thumbnails";
 import type { WaveformResult } from "@/lib/studio/timeline-waveform";
 import { useTimelineWaveforms } from "@/lib/studio/use-timeline-waveforms";
@@ -171,6 +172,13 @@ type RenderState = { phase: "idle" | "rendering" | "uploading" | "done" | "error
 
 /** Largura máxima do quadro processado com cor DURANTE a reprodução (pausado, usa o buffer inteiro). */
 const COLOR_PLAY_W = 540;
+/** Quadros congelados de transição guardados na prévia (cada um ≤ 720 px de largura). */
+const HELD_MAX = 24;
+const HELD_RAW_W = 720;
+const heldKey = (mediaId: string, s: number) => `${mediaId}@${s.toFixed(3)}`;
+/** Aparelho lento: se a cor de um quadro passa de ~22 ms na reprodução, a prévia cai para 360 px (pausado: tamanho total). */
+const COLOR_PLAY_W_LOW = 360;
+const COLOR_BUDGET_MS = 22;
 const TL_MIN = 152;
 const TL_MAX = 360;
 const TL_DEFAULT = 300;
@@ -342,6 +350,12 @@ export function StudioEditor(props: Props) {
   compareRef.current = compare;
   const playingRef = useRef(false);
   const lutCache = useRef(new Map<string, ColorLut | null>());
+  // Transições de imagem (V2): quadros congelados pré-carregados (um vídeo oculto por mídia) e o quadro já pintado
+  // com o enquadramento e a cor do clipe que sai — igual ao arquivo final, sem buscas durante a reprodução.
+  const heldEls = useRef<Record<string, HTMLVideoElement | null>>({});
+  const heldRaw = useRef(new Map<string, HTMLCanvasElement>());
+  const heldPainted = useRef(new Map<string, HTMLCanvasElement>());
+  const incCanvas = useRef<HTMLCanvasElement | null>(null);
   const workCanvas = useRef<HTMLCanvasElement | null>(null);
   // Áudio da prévia (M0): Web Audio com um ganho por elemento, para tocar volumes acima de 100% como no arquivo.
   const audioCtx = useRef<AudioContext | null>(null);
@@ -365,6 +379,7 @@ export function StudioEditor(props: Props) {
   const selectedOverlayRef = useRef<string | null>(null);
   selectedOverlayRef.current = selectedOverlay;
   const lastFrame = useRef<Record<string, HTMLCanvasElement>>({});
+  const colorCostRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const lastGroup = useRef<{ g: string; at: number } | null>(null);
   const firstSave = useRef(true);
@@ -800,7 +815,7 @@ export function StudioEditor(props: Props) {
       } else {
         // Mesma tabela do arquivo final, aplicada nos pixels. Reproduzindo: quadro de até 540 px de largura
         // (mantém a fluidez); pausado: no tamanho do buffer.
-        const ww = playingRef.current ? Math.min(c.width, COLOR_PLAY_W) : c.width;
+        const ww = playingRef.current ? Math.min(c.width, colorCostRef.current > COLOR_BUDGET_MS ? COLOR_PLAY_W_LOW : COLOR_PLAY_W) : c.width;
         const wh = Math.round(ww / OUT_RATIO);
         const work = (workCanvas.current ??= document.createElement("canvas"));
         if (work.width !== ww || work.height !== wh) {
@@ -814,7 +829,10 @@ export function StudioEditor(props: Props) {
         wctx.fillRect(0, 0, ww, wh);
         paintTransformed(wctx, frame, { x: M.x * sk, y: M.y * sk, w: M.w * sk, h: M.h * sk }, tf, (crop, d) => wctx.drawImage(frame, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
         const img = wctx.getImageData(0, 0, ww, wh);
+        const tc = performance.now();
         applyColorLut(img.data, ww, lut, compareRef.current ? Math.floor(ww / 2) : 0, ww, { frame: Math.round(tRef.current * STUDIO_OUTPUT.fps) });
+        // média móvel do custo por quadro na resolução de reprodução (decide a resolução dos próximos quadros)
+        if (playingRef.current) colorCostRef.current = colorCostRef.current * 0.8 + (performance.now() - tc) * (COLOR_PLAY_W / ww) * 0.2;
         wctx.putImageData(img, 0, 0);
         ctx.drawImage(work, 0, 0, OUT.width, OUT.height);
         if (compareRef.current) {
@@ -837,6 +855,51 @@ export function StudioEditor(props: Props) {
       ctx.fillText(loading[id] ? "Carregando vídeo…" : loadError[id] ? "Vídeo indisponível" : "…", OUT.width / 2, OUT.height / 2);
     }
     // 2ª trilha: depois da cor do clipe principal, antes da marca d'água, dos textos e da legenda (como no arquivo)
+    const itr = imageTransitionAt(conf.clips, loc.index, loc.localS, clipDuration);
+    if (itr) {
+      const prev = conf.clips[loc.index - 1]!;
+      const hs = heldSourceS(conf.clips, loc.index, clipDuration, STUDIO_OUTPUT.fps)!;
+      const raw = heldRaw.current.get(heldKey(prev.mediaId, hs)) ?? null;
+      let held: HTMLCanvasElement | null = null;
+      if (raw) {
+        const tHeld = tRef.current - loc.localS - 1 / STUDIO_OUTPUT.fps;
+        const hl = activeOverlays(conf, tHeld).find((x) => x.overlay.track !== 3);
+        const hsrc = hl ? lastFrame.current[`ov:${overlaySourceKey(hl.overlay)}`] : null;
+        const HM = frameLayout(hl?.overlay ?? null, OUT.width, OUT.height, hsrc ? hsrc.width / hsrc.height : 16 / 9).main;
+        const pk = `${heldKey(prev.mediaId, hs)}|${colorKey(prev.color)}|${c.width}|${HM.x},${HM.y},${HM.w},${HM.h}|${JSON.stringify(transformAt(prev, hs))}`;
+        held = heldPainted.current.get(pk) ?? null;
+        if (!held) {
+          held = document.createElement("canvas");
+          held.width = c.width;
+          held.height = c.height;
+          const hctx = held.getContext("2d", { willReadFrequently: true })!;
+          hctx.setTransform(k, 0, 0, k, 0, 0);
+          hctx.imageSmoothingQuality = "high";
+          hctx.fillStyle = "#000";
+          hctx.fillRect(0, 0, OUT.width, OUT.height);
+          paintTransformed(hctx, raw, HM, transformAt(prev, hs), (crop, d) => hctx.drawImage(raw, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
+          const pkey = colorKey(prev.color);
+          if (!lutCache.current.has(pkey)) lutCache.current.set(pkey, buildColorLut(prev.color));
+          const plut = lutCache.current.get(pkey);
+          if (plut) {
+            const img = hctx.getImageData(0, 0, held.width, held.height);
+            applyColorLut(img.data, held.width, plut, 0, held.width, { frame: Math.round(tHeld * STUDIO_OUTPUT.fps) });
+            hctx.putImageData(img, 0, 0);
+          }
+          if (heldPainted.current.size >= HELD_MAX) heldPainted.current.delete(heldPainted.current.keys().next().value!);
+          heldPainted.current.set(pk, held);
+        }
+      }
+      const inc = (incCanvas.current ??= document.createElement("canvas"));
+      if (inc.width !== c.width || inc.height !== c.height) {
+        inc.width = c.width;
+        inc.height = c.height;
+      }
+      const ictx = inc.getContext("2d")!;
+      ictx.setTransform(1, 0, 0, 1, 0, 0);
+      ictx.drawImage(c, 0, 0);
+      drawTransition(ctx, inc, held, itr.kind, itr.p, OUT.width, OUT.height);
+    }
     paintTransition(ctx, transitionAt(conf.clips, loc.index, loc.localS, clipDuration), OUT.width, OUT.height);
     for (const {on,frame,layout} of layers) {
       const R=layout.overlay; if(!R)continue;
@@ -923,6 +986,56 @@ export function StudioEditor(props: Props) {
     draw();
     return () => els.forEach((v) => (v.removeEventListener("seeked", draw), v.removeEventListener("loadeddata", draw)));
   }, [draw, sources]);
+
+  // Quadros congelados das transições de imagem: lista do que o projeto precisa (mídia + tempo da origem).
+  const heldNeeds = useMemo(() => {
+    const out: { mediaId: string; s: number; key: string }[] = [];
+    cfg.clips.forEach((cl, k) => {
+      if (k === 0) return;
+      const tr = cfg.clips[k - 1]!.transition;
+      if (!tr || !isImageTransition(tr.kind)) return;
+      const mediaId = cfg.clips[k - 1]!.mediaId;
+      const s = heldSourceS(cfg.clips, k, clipDuration, STUDIO_OUTPUT.fps)!;
+      out.push({ mediaId, s, key: heldKey(mediaId, s) });
+      void cl;
+    });
+    return out.slice(0, HELD_MAX);
+  }, [cfg.clips]);
+  const heldMedia = useMemo(() => [...new Set(heldNeeds.map((n) => n.mediaId))].filter((id) => sources[id]), [heldNeeds, sources]);
+  useEffect(() => {
+    // descarta o que não é mais usado
+    const want = new Set(heldNeeds.map((n) => n.key));
+    for (const key of [...heldRaw.current.keys()]) if (!want.has(key)) heldRaw.current.delete(key);
+    let cancelled = false;
+    const run = async () => {
+      for (const n of heldNeeds) {
+        if (cancelled) return;
+        if (heldRaw.current.has(n.key)) continue;
+        const v = heldEls.current[n.mediaId];
+        if (!v) continue;
+        if (v.readyState < 1) await new Promise<void>((res) => v.addEventListener("loadedmetadata", () => res(), { once: true }));
+        await new Promise<void>((res) => {
+          const done = () => res();
+          v.addEventListener("seeked", done, { once: true });
+          v.currentTime = Math.min(n.s, Math.max(0, (v.duration || n.s) - 0.001));
+          setTimeout(done, 4000);
+        });
+        if (cancelled || !v.videoWidth) continue;
+        const sc = Math.min(1, HELD_RAW_W / v.videoWidth);
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(v.videoWidth * sc);
+        cv.height = Math.round(v.videoHeight * sc);
+        cv.getContext("2d")!.drawImage(v, 0, 0, cv.width, cv.height);
+        heldRaw.current.set(n.key, cv);
+        heldPainted.current.clear();
+        if (!playingRef.current) draw();
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [heldNeeds, heldMedia, draw]);
 
   /** Contexto de áudio criado/retomado num gesto da pessoa (política de reprodução automática dos navegadores). */
   const ensureAudio = useCallback(() => {
@@ -1837,6 +1950,21 @@ export function StudioEditor(props: Props) {
                 tabIndex={-1}
               />
             ))}
+          {heldMedia.map((id) => (
+            <video
+              key={`held-${id}`}
+              ref={(el) => {
+                heldEls.current[id] = el;
+              }}
+              src={sources[id]!.url}
+              playsInline
+              muted
+              preload="auto"
+              className="pointer-events-none fixed left-0 top-0 size-px opacity-0" style={{ width: 1, height: 1 }}
+              aria-hidden
+              tabIndex={-1}
+            />
+          ))}
           {music && sources[music.mediaId] && <video ref={musicEl} src={sources[music.mediaId]!.url} playsInline preload="auto" className="pointer-events-none fixed left-0 top-0 size-px opacity-0" style={{ width: 1, height: 1 }} aria-hidden tabIndex={-1} />}
           {/* Controles: em 3 colunas quando a prévia é larga; empilhados quando a coluna central é estreita. */}
           <div className="flex w-full flex-wrap items-center justify-center gap-1.5 @md:grid @md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
@@ -2117,10 +2245,15 @@ export function StudioEditor(props: Props) {
                     </label>}
                     <Button size="sm" type="button" variant="outline" disabled={Boolean(freezeLength(sel)) || !edit || t < starts[selIndex]! || t >= starts[selIndex]! + clipDuration(sel)} onClick={() => { const id = newId(); apply(c => freezeAt(c, tRef.current, newId(), id)); if (histRef.current.present.clips.some(c => c.id === id)) setSelected(id); }}>Congelar quadro por 2 s</Button>
                     {selIndex < cfg.clips.length - 1 && <><label className="grid gap-1 text-sm">Transição para o próximo clipe
-                      <NativeSelect aria-label="Transição para o próximo clipe" value={sel.transition?.kind ?? "none"} onChange={e => apply(c => updateAdvanced(c, sel.id, { transition: e.target.value === "none" ? undefined : { kind: e.target.value as "black" | "white", seconds: sel.transition?.seconds ?? .6 } }))}>
-                        <option value="none">Corte direto</option><option value="black">Passagem por preto</option><option value="white">Passagem por branco</option>
+                      <NativeSelect aria-label="Transição para o próximo clipe" data-testid="studio-transition" value={sel.transition?.kind ?? "none"} disabled={!edit} onChange={e => apply(c => updateAdvanced(c, sel.id, { transition: e.target.value === "none" ? undefined : { kind: e.target.value as TransitionKind, seconds: sel.transition?.seconds ?? .6 } }))}>
+                        <option value="none">Corte direto</option>
+                        {TRANSITION_KINDS.map(k => <option key={k} value={k}>{TRANSITION_LABEL[k]}</option>)}
                       </NativeSelect>
-                    </label>{sel.transition && <SecondsField label="Duração da transição (s)" value={sel.transition.seconds} disabled={!edit} onCommit={v => apply(c => updateAdvanced(c, sel.id, { transition: { ...sel.transition!, seconds: v } }))} />}</>}
+                    </label>{sel.transition && <>
+                      <SecondsField label="Duração da transição (s)" value={sel.transition.seconds} disabled={!edit} onCommit={v => apply(c => updateAdvanced(c, sel.id, { transition: { ...sel.transition!, seconds: v } }))} />
+                      <Button size="sm" type="button" variant="outline" data-testid="studio-transition-preview" onClick={() => { const cut = starts[selIndex]! + clipDuration(sel); seek(Math.max(0, cut - 0.6)); if (!playingRef.current) togglePlay(); }}>Ver a transição</Button>
+                      {isImageTransition(sel.transition.kind) && <span className="text-[11px] text-muted-foreground">O último quadro deste clipe fica parado enquanto o próximo entra (a duração do vídeo e o áudio não mudam).</span>}
+                    </>}</>}
                   </div>
                 </details>
                 <EditingPresets scope={props.workspaceId} clip={sel} format={cfg.format ?? "9:16"} disabled={!edit} onApply={apply} /></>}

@@ -19,8 +19,8 @@ describe("textos — limpeza e normalização", () => {
   });
 
   it("valores fora de faixa são limitados; fonte/peso/animação inválidos caem no padrão", () => {
-    const t = normalizeText({ id: "a", text: "x", startS: -5, endS: -1, x: 3, y: -1, size: 9, maxWidth: 0, font: "comic", weight: 300, color: "red", animIn: "spin", animS: 99, stroke: { color: "#FFF", width: 5 } })!;
-    expect(t).toMatchObject({ startS: 0, endS: 0.2, x: 1, y: 0, size: 0.3, maxWidth: 0.2, font: "inter", weight: 400, color: "#ffffff", animIn: "none", animS: 2, stroke: { color: "#000000", width: 0.3 } });
+    const t = normalizeText({ id: "a", text: "x", startS: -5, endS: -1, x: 3, y: -1, size: 9, maxWidth: 0, font: "comic", weight: 300, color: "red", animIn: "girar-360", animS: 99, stroke: { color: "#FFF", width: 5 } })!;
+    expect(t).toMatchObject({ startS: 0, endS: 0.2, x: 1, y: 0, size: 0.3, maxWidth: 0.2, font: "inter", weight: 400, color: "#ffffff", animIn: "none", animS: 4, stroke: { color: "#000000", width: 0.3 } });
     expect(normalizeText({ id: "b", text: "x", font: "bebas", weight: 900 })!.weight).toBe(400); // Bebas só tem 400
     expect(normalizeText({ id: "c", text: "🙂" })).toBeNull(); // vazio depois de remover emoji
     expect(normalizeText({ text: "sem id" })).toBeNull();
@@ -44,14 +44,14 @@ describe("textos — tempo e animação", () => {
 
   it("surgir/subir/zoom: começa invisível, repousa no meio, termina invisível", () => {
     const t = base({ animIn: "rise", animOut: "pop", animS: 0.5 });
-    expect(textAnimState(t, 1)).toEqual({ alpha: 0, dy: 0.04, scale: 1 });
-    expect(textAnimState(t, 2.5)).toEqual({ alpha: 1, dy: 0, scale: 1 });
+    expect(textAnimState(t, 1)).toMatchObject({ alpha: 0, dy: 0.04, scale: 1 });
+    expect(textAnimState(t, 2.5)).toMatchObject({ alpha: 1, dy: 0, scale: 1 });
     expect(textAnimState(t, 3.999).alpha).toBeLessThan(0.01);
     expect(textAnimState(t, 3.999).scale).toBeLessThan(0.62);
     const mid = textAnimState(t, 1.25);
     expect(mid.alpha).toBeGreaterThan(0.8);
     expect(mid.dy).toBeGreaterThan(0);
-    expect(textAnimState(base({ animIn: "none", animOut: "none" }), 1)).toEqual({ alpha: 1, dy: 0, scale: 1 });
+    expect(textAnimState(base({ animIn: "none", animOut: "none" }), 1)).toMatchObject({ alpha: 1, dy: 0, scale: 1 });
   });
 
   it("animação mais longa que meio texto é encurtada (entrada e saída não se sobrepõem)", () => {

@@ -1,7 +1,21 @@
 /** Ajustes adicionais de vídeo: campos ausentes preservam o comportamento anterior. */
 export type ClipTransform = { zoom: number; offsetX: number; offsetY: number; rotation: number; opacity: number };
 export type ClipKeyframe = ClipTransform & { sourceS: number };
-export type ClipTransition = { kind: "black" | "white"; seconds: number };
+/**
+ * Transições (Creative Library V2). "black"/"white" são as originais: passagem por preto/branco em torno do corte
+ * (rótulos "Escurecer"/"Clarear"). As demais são "de imagem": o último quadro do clipe que sai fica congelado e a
+ * transição acontece no começo do clipe que entra — sem sobrepor áudio e sem alterar a duração do vídeo.
+ */
+export const TRANSITION_KINDS = ["black", "white", "dissolve", "fade", "slide_l", "slide_r", "slide_u", "slide_d", "zoom_in", "zoom_out", "blur", "wipe_h", "wipe_v", "flash", "cinematic"] as const;
+export type TransitionKind = (typeof TRANSITION_KINDS)[number];
+export const TRANSITION_LABEL: Record<TransitionKind, string> = {
+  black: "Escurecer", white: "Clarear", dissolve: "Dissolver", fade: "Fade", slide_l: "Deslizar para a esquerda",
+  slide_r: "Deslizar para a direita", slide_u: "Deslizar para cima", slide_d: "Deslizar para baixo", zoom_in: "Zoom de entrada",
+  zoom_out: "Zoom de saída", blur: "Desfoque", wipe_h: "Revelação horizontal", wipe_v: "Revelação vertical", flash: "Flash suave",
+  cinematic: "Movimento cinematográfico",
+};
+export const isImageTransition = (k: TransitionKind) => k !== "black" && k !== "white";
+export type ClipTransition = { kind: TransitionKind; seconds: number };
 export type ClipAdvanced = { speed?: number; freezeS?: number; freezeFrameS?: number; rotation?: number; opacity?: number; transition?: ClipTransition; keyframes?: ClipKeyframe[] };
 const finite = (v: unknown, fallback: number) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -13,7 +27,7 @@ export function baseTransform(raw: Partial<ClipTransform>): ClipTransform {
 }
 export function normalizeAdvanced(raw: ClipAdvanced & { sourceDurationS?: number }): ClipAdvanced {
   const speed = clipSpeed(raw), freezeS = freezeLength(raw), {rotation,opacity} = baseTransform(raw);
-  const transition = raw.transition && ["black", "white"].includes(raw.transition.kind) ? { kind: raw.transition.kind, seconds: round(clamp(finite(raw.transition.seconds, .6), .1, 2)) } : undefined;
+  const transition = raw.transition && (TRANSITION_KINDS as readonly string[]).includes(raw.transition.kind) ? { kind: raw.transition.kind, seconds: round(clamp(finite(raw.transition.seconds, .6), .1, 2)) } : undefined;
   const frames = new Map<number, ClipKeyframe>();
   for (const k of (Array.isArray(raw.keyframes) ? raw.keyframes.slice(0, 100) : [])) {
     if (!k || typeof k !== "object" || !Number.isFinite(k.sourceS)) continue;
@@ -39,10 +53,34 @@ type TimedClip = ClipAdvanced & { inS: number; outS: number };
 /** Passagem por preto/branco em torno do corte, sem sobrepor áudio nem alterar a duração. */
 export function transitionAt(clips: readonly TimedClip[], index: number, local: number, duration: (c: TimedClip) => number) {
   const c = clips[index]; if (!c) return null;
-  const len = duration(c), prev = clips[index - 1], next = clips[index + 1], incoming = prev?.transition, outgoing = next && c.transition;
+  const len = duration(c), prev = clips[index - 1], next = clips[index + 1];
+  // só as originais (preto/branco) passam por aqui; as de imagem usam imageTransitionAt
+  const legacy = (t: ClipTransition | undefined) => (t && !isImageTransition(t.kind) ? t : undefined);
+  const incoming = legacy(prev?.transition), outgoing = next && legacy(c.transition);
   const a = incoming && prev ? Math.min(incoming.seconds / 2, duration(prev) / 2, len / 2) : 0;
   const b = outgoing && next ? Math.min(outgoing.seconds / 2, duration(next) / 2, len / 2) : 0;
   if (incoming && a && local < a) return { color: incoming.kind, alpha: clamp(1 - local / a, 0, 1) };
   if (outgoing && b && len - local < b) return { color: outgoing.kind, alpha: clamp(1 - (len - local) / b, 0, 1) };
   return null;
+}
+
+/**
+ * Transição de imagem no instante `local` do clipe `index`: ativa nos primeiros T s do clipe que entra, quando o
+ * clipe anterior tem uma transição de imagem. p vai de 0 (só o quadro congelado) a 1 (só o clipe novo).
+ * T = min(duração escolhida, metade do clipe que entra).
+ */
+export function imageTransitionAt(clips: readonly TimedClip[], index: number, local: number, duration: (c: TimedClip) => number): { kind: TransitionKind; p: number } | null {
+  const c = clips[index], prev = clips[index - 1];
+  const tr = prev?.transition;
+  if (!c || !tr || !isImageTransition(tr.kind)) return null;
+  const T = Math.min(tr.seconds, duration(c) / 2);
+  if (!(T > 0) || local >= T) return null;
+  return { kind: tr.kind, p: Math.round(clamp(local / T, 0, 1) * 1e4) / 1e4 };
+}
+
+/** Tempo (s da origem) do quadro congelado: o último quadro exibido do clipe anterior a `index`. */
+export function heldSourceS(clips: readonly TimedClip[], index: number, duration: (c: TimedClip) => number, fps: number): number | null {
+  const prev = clips[index - 1];
+  if (!prev) return null;
+  return sourceAt(prev, Math.max(0, duration(prev) - 1 / fps));
 }
