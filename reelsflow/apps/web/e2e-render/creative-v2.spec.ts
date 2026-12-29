@@ -69,6 +69,7 @@ test("13 transições de imagem: quadro do MP4 = função da prévia; duração 
   const refDur = Number(probe(ref.f, "format=duration", "v:0") || probe(ref.f, "stream=duration"));
   for (const kind of kinds) {
     const m = await render(page, pair(kind), `tr-${kind}.mp4`);
+    rows.push(`${kind.padEnd(10)} exportação 4 s 720p: ${m.ms} ms (sem transição: ${ref.ms} ms)`);
     // duração idêntica e áudio presente
     expect(probe(m.f, "stream=codec_name", "a:0")).toBe("aac");
     const dur = Number(probe(m.f, "stream=duration"));
@@ -90,7 +91,7 @@ test("13 transições de imagem: quadro do MP4 = função da prévia; duração 
       expect(d, `${kind} quadro ${n}: MP4 × prévia`).toBeLessThanOrEqual(4);
     }
     // a transição precisa de fato mudar a imagem (não é corte seco) no meio da janela
-    const vs = rows.filter((r) => r.startsWith(kind.padEnd(10))).map((r) => Number(r.split("corte seco)=")[1]!.split("/")[0]));
+    const vs = rows.filter((r) => r.startsWith(kind.padEnd(10)) && r.includes("corte seco")).map((r) => Number(r.split("corte seco)=")[1]!.split("/")[0]));
     expect(Math.max(...vs), `${kind} deveria diferir do corte seco em algum ponto da janela`).toBeGreaterThan(2);
   }
   rows.unshift(`referência: ${W}×${H}, ${refDur.toFixed(2)} s`);
