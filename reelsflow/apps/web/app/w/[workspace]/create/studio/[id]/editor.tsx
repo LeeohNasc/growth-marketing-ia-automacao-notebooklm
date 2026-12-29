@@ -65,7 +65,7 @@ import {
   isNeutralColor,
   setClipColor,
   clipDuration,
-  clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, imageTransitionAt, heldSourceS, isImageTransition, TRANSITION_KINDS, TRANSITION_LABEL, type TransitionKind, updateAdvanced, setClipKeyframe, type ClipTransform,
+  audibleSfx, sfxInfo, type SfxId, clipSpeed, freezeLength, freezeAt, sourceAt, transformAt, transitionAt, imageTransitionAt, heldSourceS, isImageTransition, TRANSITION_KINDS, TRANSITION_LABEL, type TransitionKind, updateAdvanced, setClipKeyframe, type ClipTransform,
   clipStarts,
   duplicateClip,
   locate,
@@ -135,6 +135,8 @@ import { getPlaybackAction } from "../../../library/actions";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { WatermarkPanel, type LibraryImage } from "./watermark-panel";
 import { OverlayPanel } from "./overlay-panel";
+import { SfxPanel } from "./sfx-panel";
+import { loadSfxPcm } from "@/lib/studio/sfx-audio";
 import { drawWatermark, loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
 import { deleteStudioAction, duplicateStudioAction } from "../../actions";
 import { drawTexts, ensureStudioFonts, textAtPoint, textBox } from "@/lib/studio/text-draw";
@@ -1077,6 +1079,29 @@ export function StudioEditor(props: Props) {
     [ensureAudio],
   );
   useEffect(() => () => void audioCtx.current?.close().catch(() => undefined), []);
+  // Efeitos sonoros (V2): mesma amostra PCM do arquivo final, tocada pelo Web Audio no instante exato.
+  const sfxBuffers = useRef(new Map<string, AudioBuffer>());
+  const sfxBuffer = useCallback(async (id: SfxId) => {
+    const ac = ensureAudio();
+    if (!ac) return null;
+    let b = sfxBuffers.current.get(id);
+    if (!b) {
+      const pcm = await loadSfxPcm(id);
+      b = ac.createBuffer(1, pcm.length, 48_000);
+      b.getChannelData(0).set(pcm);
+      sfxBuffers.current.set(id, b);
+    }
+    return { ac, b };
+  }, [ensureAudio]);
+  const previewSfx = useCallback(async (id: SfxId) => {
+    const r = await sfxBuffer(id).catch(() => null);
+    if (!r || !masterGain.current) return;
+    const src = r.ac.createBufferSource();
+    src.buffer = r.b;
+    src.connect(masterGain.current);
+    src.start();
+  }, [sfxBuffer]);
+
   playingRef.current = playing;
 
   // reprodução: relógio próprio; o vídeo do clipe ativo é ressincronizado se desviar; a música segue o fade
@@ -1088,7 +1113,36 @@ export function StudioEditor(props: Props) {
     let raf = 0;
     let active: string | null = null;
     let ovActive = new Set<string>();
+    // efeitos sonoros: agendados uma vez no início da reprodução (relógio do áudio), parados ao pausar
+    const sfxNodes: AudioBufferSourceNode[] = [];
+    let sfxCancelled = false;
+    const tStart = tRef.current;
+    for (const s of audibleSfx(conf.sfx, end)) {
+      const dur = sfxInfo(s.sfxId).durationS;
+      if (s.atS + dur <= tStart) continue;
+      void sfxBuffer(s.sfxId).then((r) => {
+        if (!r || sfxCancelled || !masterGain.current) return;
+        const now = (performance.now() - t0) / 1000; // posição atual (o carregamento pode ter levado algum tempo)
+        const offset = Math.max(0, now - s.atS);
+        if (offset >= r.b.duration) return;
+        const g = r.ac.createGain();
+        g.gain.value = s.volume;
+        g.connect(masterGain.current);
+        const src = r.ac.createBufferSource();
+        src.buffer = r.b;
+        src.connect(g);
+        src.start(r.ac.currentTime + Math.max(0, s.atS - now), offset);
+        sfxNodes.push(src);
+      }).catch(() => undefined);
+    }
+    const stopSfx = () => {
+      sfxCancelled = true;
+      for (const n of sfxNodes) {
+        try { n.stop(); } catch { /* já terminou */ }
+      }
+    };
     const stopAll = () => {
+      stopSfx();
       Object.values(videoEls.current).forEach((v) => v?.pause());
       Object.values(ovEls.current).forEach((v) => v?.pause());
       musicEl.current?.pause();
@@ -1169,7 +1223,7 @@ export function StudioEditor(props: Props) {
       cancelAnimationFrame(raf);
       stopAll();
     };
-  }, [playing, draw, gainFor]);
+  }, [playing, draw, gainFor, sfxBuffer]);
 
   // Ao pausar ou ligar/desligar a comparação, redesenha no tamanho cheio do buffer.
   useEffect(() => {
@@ -2110,6 +2164,16 @@ export function StudioEditor(props: Props) {
           )}
           {tool === "audio" && (
             <>
+              <SfxPanel
+                list={cfg.sfx ?? []}
+                t={t}
+                total={total}
+                edit={edit}
+                newId={newId}
+                onChange={(next) => apply((c) => ({ ...c, ...(next.length ? { sfx: next } : { sfx: undefined }) }))}
+                onPreview={(id) => void previewSfx(id)}
+                onSeek={(s) => seek(s)}
+              />
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">Música de fundo</h2>
                 <label className={cn("inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-accent", !edit && "pointer-events-none opacity-60")}>

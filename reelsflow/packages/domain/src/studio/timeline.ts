@@ -1,3 +1,4 @@
+import { normalizeSfxList, type StudioSfx } from "./sfx";
 import { clipSpeed, freezeLength, normalizeAdvanced, sourceAt, type ClipAdvanced, type ClipKeyframe } from "./advanced";
 /**
  * Zellon AI Studio — linha do tempo de vídeos curtos. Regras puras, sem I/O.
@@ -131,6 +132,8 @@ export type StudioConfig = {
   watermark?: StudioWatermark;
   /** 2ª trilha de vídeo (PiP / tela dividida), em tempo absoluto; ausente = sem sobreposição. */
   overlays?: StudioOverlay[];
+  /** Efeitos sonoros (Creative Library V2), em tempo absoluto; ausente = nenhum (projetos antigos). */
+  sfx?: StudioSfx[];
 };
 
 export const WATERMARK_POSITIONS = ["tl", "tr", "bl", "br"] as const;
@@ -584,6 +587,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
   const format = (STUDIO_FORMATS as readonly unknown[]).includes(r.format) && r.format !== "9:16" ? (r.format as StudioFormat) : null;
   const watermark = normalizeWatermark(r.watermark);
   const overlays = normalizeOverlays(r.overlays, totalDuration(base));
+  const sfx = normalizeSfxList(r.sfx);
   return {
     ...base,
     ...(audio ? { audio } : {}),
@@ -591,6 +595,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
     ...(format ? { format } : {}),
     ...(watermark ? { watermark } : {}),
     ...(overlays.length ? { overlays } : {}),
+    ...(sfx.length ? { sfx } : {}),
   };
 }
 

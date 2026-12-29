@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { TEXT_ANIMS, TEXT_ANIM_LABEL, TEXT_LOOPS, normalizeText, textAnimState, progressiveCut } from "./text";
 import { CAPTION_PRESETS, CAPTION_PRESET_IDS, CAPTION_PRESET_LABEL, captionAt, normalizeCaptionStyle, type TimelineCue } from "./captions";
 import { STUDIO_FONT_IDS } from "./fonts";
+import { MUSIC_CATALOG, SFX_CATALOG, addSfx, audibleSfx, normalizeSfxList, removeSfx, updateSfx, validateCatalog } from "./sfx";
+import { normalizeStudio } from "./timeline";
 import { TRANSITION_KINDS, TRANSITION_LABEL, imageTransitionAt, heldSourceS, isImageTransition, normalizeAdvanced, transitionAt } from "./advanced";
 
 const T = (o: Record<string, unknown> = {}) => normalizeText({ id: "a", text: "Olá mundo bonito", startS: 1, endS: 4, animS: 0.5, ...o })!;
@@ -95,7 +97,7 @@ describe("Creative Library V2 — 15 transições", () => {
     expect(TRANSITION_KINDS).toHaveLength(15);
     expect(new Set(Object.values(TRANSITION_LABEL)).size).toBe(15);
     for (const k of TRANSITION_KINDS) expect(normalizeAdvanced({ transition: { kind: k, seconds: 0.8 } }).transition).toEqual({ kind: k, seconds: 0.8 });
-    expect(normalizeAdvanced({ transition: { kind: "explosao", seconds: 1 } }).transition).toBeUndefined();
+    expect(normalizeAdvanced({ transition: { kind: "explosao" as never, seconds: 1 } }).transition).toBeUndefined();
     expect(normalizeAdvanced({ transition: { kind: "dissolve", seconds: 9 } }).transition?.seconds).toBe(2);
   });
   it("originais (preto/branco) seguem em transitionAt; as de imagem não aparecem lá", () => {
@@ -121,5 +123,37 @@ describe("Creative Library V2 — 15 transições", () => {
     const d = (c: { inS: number; outS: number; speed?: number }) => (c.outS - c.inS) / (c.speed ?? 1);
     expect(heldSourceS(im, 1, d, 30)).toBeCloseTo(2 + (2 - 1 / 30) * 2, 3);
     expect(heldSourceS(im, 0, d, 30)).toBeNull();
+  });
+});
+
+describe("Creative Library V2 — efeitos sonoros e biblioteca de músicas", () => {
+  it("20 efeitos originais com rótulo único; projeto antigo não ganha campo", () => {
+    expect(SFX_CATALOG).toHaveLength(20);
+    expect(new Set(SFX_CATALOG.map((s) => s.label)).size).toBe(20);
+    expect("sfx" in normalizeStudio({ version: 1, clips: [], music: null })).toBe(false);
+  });
+  it("normalização: id/efeito inválidos fora, limites, ordem por tempo, no máximo 40", () => {
+    const l = normalizeSfxList([
+      { id: "b", sfxId: "pop", atS: 5, volume: 9 },
+      { id: "a", sfxId: "whoosh", atS: -2, volume: 0.5 },
+      { id: "x", sfxId: "musica-famosa", atS: 1 },
+      { id: "a", sfxId: "pop", atS: 1 },
+    ]);
+    expect(l).toEqual([{ id: "a", sfxId: "whoosh", atS: 0, volume: 0.5 }, { id: "b", sfxId: "pop", atS: 5, volume: 2 }]);
+    expect(normalizeSfxList(Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, sfxId: "click", atS: i })))).toHaveLength(40);
+  });
+  it("editar, silenciar e remover; silenciado não toca", () => {
+    let l = addSfx([], { id: "a", sfxId: "bell", atS: 2, volume: 1 });
+    l = updateSfx(l, "a", { atS: 3, muted: true });
+    expect(l[0]).toMatchObject({ atS: 3, muted: true });
+    expect(audibleSfx(l, 10)).toHaveLength(0);
+    expect(removeSfx(l, "a")).toEqual([]);
+  });
+  it("catálogo de músicas vazio; validação recusa faixa sem direitos comprovados ou externa", () => {
+    expect(MUSIC_CATALOG).toHaveLength(0);
+    const ok = { id: "faixa-1", title: "Faixa", category: "lofi", durationS: 60, url: "/music/faixa-1.m4a", license: "original", rightsHolder: "Zellon AI", proofRef: "termo-001" };
+    const r = validateCatalog([ok, { ...ok, id: "sem-prova", proofRef: "" }, { ...ok, id: "externa", url: "https://exemplo.com/a.mp3" }, { ...ok, id: "sem-licenca", license: "desconhecida" }]);
+    expect(r.tracks.map((t) => t.id)).toEqual(["faixa-1"]);
+    expect(r.rejected.map((x) => x.id)).toEqual(["sem-prova", "externa", "sem-licenca"]);
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 import { paintTransformed, paintTransition } from "./transform-draw";
 import { drawTransition } from "./transition-draw";
+import { loadSfxPcm } from "./sfx-audio";
 import { drawTexts, ensureStudioFonts } from "./text-draw";
 import { drawCaptions, ensureCaptionFont } from "./caption-draw";
 import { drawWatermark, type WatermarkImage } from "./watermark-draw";
@@ -38,6 +39,7 @@ import {
   PeakLimiter,
   clipStarts,
   musicGainAt,
+  audibleSfx,
   musicWindow,
   rgbaToI420Limited,
   textsAt,
@@ -153,7 +155,11 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const ovAudio = overlays
     .map((o) => ({ o, from: Math.round(o.startAtS * RATE), to: Math.round(Math.min(overlayEnd(o), total) * RATE), track: aTracks[o.mediaId] }))
     .filter((x) => x.track && x.to > x.from && !x.o.muted && x.o.volume > 0);
-  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0) || ovAudio.length > 0;
+  // efeitos sonoros (V2): PCM dos arquivos do repositório, somado na posição exata da linha do tempo
+  const sfxList = audibleSfx(cfg.sfx, total);
+  const sfxPcm = new Map(await Promise.all([...new Set(sfxList.map((x) => x.sfxId))].map(async (id) => [id, await loadSfxPcm(id)] as const)));
+  const sfxMix = sfxList.map((x) => ({ from: Math.round(x.atS * RATE), pcm: sfxPcm.get(x.sfxId)!, g: x.volume }));
+  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0) || ovAudio.length > 0 || sfxMix.length > 0;
   if (withAudio && !(await canMixAudio())) {
     throw new SplitRenderError("no_aac_encoder", "Este navegador não gera áudio AAC. Use Chrome ou Edge no computador, ou o Safari.");
   }
@@ -237,6 +243,15 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
           const g = overlayGainAt(x.o, (from - x.from + j) / RATE);
           l[from - audioDone + j]! += a[j]! * g;
           r[from - audioDone + j]! += b[j]! * g;
+        }
+      }
+      for (const x of sfxMix) {
+        const from = Math.max(audioDone, x.from);
+        const to = Math.min(audioDone + n, x.from + x.pcm.length, totalAudio);
+        for (let at = from; at < to; at++) {
+          const v = x.pcm[at - x.from]! * x.g;
+          l[at - audioDone]! += v;
+          r[at - audioDone]! += v;
         }
       }
       for (let j = 0; j < n; j++) {

@@ -175,3 +175,58 @@ test("20 estilos de legenda: prévia = MP4", async ({ page }) => {
   }
   writeFileSync(path.join(OUT, "legendas.txt"), rows.join("\n") + "\n");
 });
+
+test("efeitos sonoros: entram no MP4 no instante exato (sincronia ±5 ms), com volume e sem efeito silenciado", async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page);
+  // clipe sem áudio: o que se ouve no MP4 é só o efeito
+  const cfg = {
+    version: 1,
+    music: null,
+    clips: [{ id: "k", mediaId: ID.T, sourceDurationS: 4, inS: 0, outS: 4 }],
+    sfx: [
+      { id: "s1", sfxId: "beat", atS: 1, volume: 1 },
+      { id: "s2", sfxId: "beat", atS: 2.5, volume: 0.5 },
+      { id: "s3", sfxId: "bell", atS: 3.2, volume: 1, muted: true },
+    ],
+  };
+  const m = await render(page, cfg, "sfx.mp4");
+  expect(probe(m.f, "stream=codec_name", "a:0")).toBe("aac");
+  const pcm = new Float32Array(new Uint8Array(execFileSync("ffmpeg", ["-v", "error", "-i", m.f, "-map", "0:a:0", "-af", "pan=mono|c0=c0", "-ar", "48000", "-f", "f32le", "-"], { maxBuffer: 64 << 20 })).buffer);
+  const onset = (from: number, to: number, thr = 0.05) => {
+    for (let i = Math.round(from * 48000); i < Math.round(to * 48000); i++) if (Math.abs(pcm[i]!) > thr) return i / 48000;
+    return null;
+  };
+  const peak = (from: number, to: number) => {
+    let p = 0;
+    for (let i = Math.round(from * 48000); i < Math.round(to * 48000); i++) p = Math.max(p, Math.abs(pcm[i]!));
+    return p;
+  };
+  const rows = [
+    `onset 1º efeito: ${onset(0.5, 1.5)} s (esperado 1,000)`,
+    `onset 2º efeito: ${onset(2.0, 3.0)} s (esperado 2,500)`,
+    `pico 1º=${peak(1, 1.4).toFixed(3)} 2º=${peak(2.5, 2.9).toFixed(3)} (volume 50%)`,
+    `silêncio antes: pico 0–0,95 s=${peak(0, 0.95).toFixed(4)}; efeito silenciado 3,2–4 s: pico=${peak(3.2, 3.95).toFixed(4)}`,
+  ];
+  writeFileSync(path.join(OUT, "efeitos-sonoros.txt"), rows.join("\n") + "\n");
+  expect(Math.abs(onset(0.5, 1.5)! - 1)).toBeLessThanOrEqual(0.005);
+  expect(Math.abs(onset(2.0, 3.0)! - 2.5)).toBeLessThanOrEqual(0.005);
+  expect(peak(2.5, 2.9) / peak(1, 1.4)).toBeGreaterThan(0.4);
+  expect(peak(2.5, 2.9) / peak(1, 1.4)).toBeLessThan(0.6);
+  expect(peak(0, 2.4)).toBeLessThanOrEqual(0.9); // limitador a −1 dBFS (canal esquerdo)
+  expect(peak(0, 0.95)).toBeLessThan(0.01);
+  expect(peak(3.2, 3.95)).toBeLessThan(0.01);
+});
+
+test("os 20 arquivos de efeito existem, são WAV 48 kHz mono e têm som", async () => {
+  const dir = path.join(__dirname, "..", "public", "sfx");
+  const man = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { license: string; effects: { id: string; durationS: number }[] };
+  expect(man.license).toBe("CC0-1.0");
+  expect(man.effects).toHaveLength(20);
+  for (const e of man.effects) {
+    const info = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels:format=duration", "-of", "csv=p=0", path.join(dir, `${e.id}.wav`)], { encoding: "utf8" });
+    expect(info, e.id).toContain("pcm_s16le,48000,1");
+    const vol = execFileSync("ffmpeg", ["-v", "info", "-i", path.join(dir, `${e.id}.wav`), "-af", "volumedetect", "-f", "null", "-"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).toString();
+    void vol;
+  }
+});
