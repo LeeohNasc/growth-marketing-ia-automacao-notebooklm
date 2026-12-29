@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { FontPicker } from "@/components/creative/font-picker";
 import { cn } from "@/lib/utils";
+import { LibrarySelect } from "@/components/creative/library-prefs";
 
 type Patch = Partial<Omit<StudioText, "id">>;
 
@@ -227,24 +228,12 @@ export function TextPanel({
             {(["animIn", "animOut"] as const).map((k) => (
               <label key={k} className="grid gap-1 text-[11px] text-muted-foreground">
                 {k === "animIn" ? "Entrada" : "Saída"}
-                <NativeSelect aria-label={k === "animIn" ? "Animação de entrada" : "Animação de saída"} value={sel[k]} onChange={(e) => onUpdate(sel.id, { [k]: e.target.value as TextAnim })}>
-                  {TEXT_ANIMS.map((a) => (
-                    <option key={a} value={a}>
-                      {(k === "animOut" && TEXT_ANIM_OUT_LABEL[a]) || TEXT_ANIM_LABEL[a]}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <LibrarySelect kind="text-anim" label={k === "animIn" ? "Animação de entrada" : "Animação de saída"} neutral={["none"]} options={TEXT_ANIMS.map((a) => ({ id: a, label: (k === "animOut" && TEXT_ANIM_OUT_LABEL[a]) || TEXT_ANIM_LABEL[a] }))} value={sel[k]} onChange={(v) => onUpdate(sel.id, { [k]: v as TextAnim })} />
               </label>
             ))}
             <label className="col-span-2 grid gap-1 text-[11px] text-muted-foreground">
               Contínua (durante todo o texto)
-              <NativeSelect aria-label="Animação contínua" value={sel.animLoop ?? "none"} onChange={(e) => onUpdate(sel.id, { animLoop: e.target.value === "none" ? undefined : (e.target.value as TextLoop) })}>
-                {TEXT_LOOPS.map((a) => (
-                  <option key={a} value={a}>
-                    {TEXT_LOOP_LABEL[a]}
-                  </option>
-                ))}
-              </NativeSelect>
+              <LibrarySelect kind="text-loop" label="Animação contínua" neutral={["none"]} options={TEXT_LOOPS.map((a) => ({ id: a, label: TEXT_LOOP_LABEL[a] }))} value={sel.animLoop ?? "none"} onChange={(v) => onUpdate(sel.id, { animLoop: v === "none" ? undefined : (v as TextLoop) })} />
             </label>
           </div>
           {(sel.animIn !== "none" || sel.animOut !== "none") &&

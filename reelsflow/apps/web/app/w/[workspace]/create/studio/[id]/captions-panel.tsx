@@ -31,6 +31,9 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { FontPicker } from "@/components/creative/font-picker";
 import { cn } from "@/lib/utils";
+import { LibrarySelect } from "@/components/creative/library-prefs";
+
+const CAPTION_PRESET_OPTIONS = CAPTION_PRESET_IDS.map((p) => ({ id: p, label: CAPTION_PRESET_LABEL[p] }));
 
 export type CaptionSaveState = "idle" | "pending" | "saved" | "error" | "unavailable";
 export type TranscribeState = { phase: "idle" | "running" | "error"; message?: string };
@@ -243,13 +246,7 @@ export function CaptionsPanel({
       <section className="grid gap-2 rounded-lg border p-2" aria-label="Estilo das legendas">
         <label className="grid gap-1 text-[11px] text-muted-foreground">
           Estilo
-          <NativeSelect value={st.preset} onChange={(e) => onChange(setCaptionStyle(caps, { preset: e.target.value as CaptionPreset }))} disabled={!edit} data-testid="captions-preset">
-            {CAPTION_PRESET_IDS.map((p) => (
-              <option key={p} value={p}>
-                {CAPTION_PRESET_LABEL[p]}
-              </option>
-            ))}
-          </NativeSelect>
+          <LibrarySelect kind="caption" label="Estilo da legenda" testId="captions-preset" options={CAPTION_PRESET_OPTIONS} value={st.preset} disabled={!edit} onChange={(v) => onChange(setCaptionStyle(caps, { preset: v as CaptionPreset }))} />
         </label>
         <div className="grid gap-1 text-[11px] text-muted-foreground">
           Fonte
@@ -304,13 +301,7 @@ export function CaptionsPanel({
         </div>
         <label className="grid gap-1 text-[11px] text-muted-foreground">
           Animação de cada bloco
-          <NativeSelect value={st.anim ?? "none"} disabled={!edit} onChange={(e) => onChange(setCaptionStyle(caps, { anim: e.target.value as CaptionAnim }))} aria-label="Animação da legenda">
-            {CAPTION_ANIMS.map((a) => (
-              <option key={a} value={a}>
-                {CAPTION_ANIM_LABEL[a]}
-              </option>
-            ))}
-          </NativeSelect>
+          <LibrarySelect kind="caption-anim" label="Animação da legenda" neutral={["none"]} options={CAPTION_ANIMS.map((a) => ({ id: a, label: CAPTION_ANIM_LABEL[a] }))} value={st.anim ?? "none"} disabled={!edit} onChange={(v) => onChange(setCaptionStyle(caps, { anim: v as CaptionAnim }))} />
         </label>
         {st.stroke && (
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

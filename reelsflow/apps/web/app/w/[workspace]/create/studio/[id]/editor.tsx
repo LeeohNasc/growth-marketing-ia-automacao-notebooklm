@@ -125,6 +125,7 @@ import { measureSourceLoudness, measureSoundRegions } from "@/lib/studio/loudnes
 import { readDraft, removeDraft, useReliableSave, type PendingDraft } from "@/lib/editor/reliable-save";
 import { Button } from "@/components/ui/button";
 import { LookPanel } from "@/components/creative/look-panel";
+import { LibrarySelect } from "@/components/creative/library-prefs";
 import { useConfirm } from "@/components/ui/confirm";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { EditorHeader, PanelSection, ResizeHandle, SaveStatus, TitleInput, usePanelSize } from "@/components/editor/workspace";
@@ -246,6 +247,8 @@ function SecondsField({ label, value, onCommit, disabled }: { label: string; val
     </label>
   );
 }
+
+const TRANSITION_OPTIONS = [{ id: "none", label: "Corte direto" }, ...TRANSITION_KINDS.map((k) => ({ id: k, label: TRANSITION_LABEL[k] }))];
 
 export function StudioEditor(props: Props) {
   const supabase = useMemo(() => createClient(), []);
@@ -2491,10 +2494,7 @@ export function StudioEditor(props: Props) {
                     </label>}
                     <Button size="sm" type="button" variant="outline" disabled={Boolean(freezeLength(sel)) || !edit || t < starts[selIndex]! || t >= starts[selIndex]! + clipDuration(sel)} onClick={() => { const id = newId(); apply(c => freezeAt(c, tRef.current, newId(), id)); if (histRef.current.present.clips.some(c => c.id === id)) setSelected(id); }}>Congelar quadro por 2 s</Button>
                     {selIndex < cfg.clips.length - 1 && <><label className="grid gap-1 text-sm">Transição para o próximo clipe
-                      <NativeSelect aria-label="Transição para o próximo clipe" data-testid="studio-transition" value={sel.transition?.kind ?? "none"} disabled={!edit} onChange={e => apply(c => updateAdvanced(c, sel.id, { transition: e.target.value === "none" ? undefined : { kind: e.target.value as TransitionKind, seconds: sel.transition?.seconds ?? .6 } }))}>
-                        <option value="none">Corte direto</option>
-                        {TRANSITION_KINDS.map(k => <option key={k} value={k}>{TRANSITION_LABEL[k]}</option>)}
-                      </NativeSelect>
+                      <LibrarySelect kind="transition" label="Transição para o próximo clipe" testId="studio-transition" neutral={["none"]} options={TRANSITION_OPTIONS} value={sel.transition?.kind ?? "none"} disabled={!edit} onChange={v => apply(c => updateAdvanced(c, sel.id, { transition: v === "none" ? undefined : { kind: v as TransitionKind, seconds: sel.transition?.seconds ?? .6 } }))} />
                     </label>{sel.transition && <>
                       <SecondsField label="Duração da transição (s)" value={sel.transition.seconds} disabled={!edit} onCommit={v => apply(c => updateAdvanced(c, sel.id, { transition: { ...sel.transition!, seconds: v } }))} />
                       <Button size="sm" type="button" variant="outline" data-testid="studio-transition-preview" onClick={() => { const cut = starts[selIndex]! + clipDuration(sel); seek(Math.max(0, cut - 0.6)); if (!playingRef.current) togglePlay(); }}>Ver a transição</Button>

@@ -197,3 +197,56 @@ test("exportação acima de 50 MB: bloqueia, sugere a configuração que cabe e 
   const est = Number((await page.getByText(/Tamanho estimado: ~\d+ MB/).innerText()).match(/~(\d+) MB/)![1]);
   expect(est).toBeLessThanOrEqual(50);
 });
+
+test("V3.1 — busca, favoritos e recentes em estilos de legenda, animações e transições (sem mudar o valor salvo)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio-workspace.html");
+  await expect(page.getByTestId("timeline")).toBeVisible();
+  await page.getByRole("tab", { name: "Legendas" }).click();
+  const preset = page.getByTestId("captions-preset");
+  const box = page.locator('[data-library-select="caption"]');
+  const total = await preset.locator("option").count();
+  expect(total).toBeGreaterThanOrEqual(20);
+  // busca sem acento filtra a lista; o valor atual continua visível
+  await box.getByRole("button", { name: "Buscar opções da lista" }).click();
+  await box.getByLabel("Buscar opções").fill("neon");
+  await expect.poll(() => preset.locator("option").count()).toBeLessThan(total);
+  const neon = await preset.locator("option").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value).filter((v) => /neon/i.test(v)));
+  expect(neon.length).toBeGreaterThan(0);
+  await preset.selectOption(neon[0]!);
+  await expect(preset).toHaveValue(neon[0]!);
+  await box.getByRole("button", { name: "Fechar a busca de opções" }).click();
+  await expect(preset.locator("option")).toHaveCount(total); // nada some: só reordena
+  // recentes e favoritos no topo, sem duplicar opções
+  await expect(preset.locator('optgroup[label="Recentes"] option')).toHaveCount(1);
+  await box.getByRole("button", { name: /^Favoritar / }).click();
+  await expect(preset.locator('optgroup[label="★ Favoritos"] option')).toHaveCount(1);
+  await expect(preset.locator('optgroup[label="Recentes"]')).toHaveCount(0);
+  // persiste neste aparelho, só com IDs do catálogo
+  await page.reload();
+  await page.getByRole("tab", { name: "Legendas" }).click();
+  await expect(page.getByTestId("captions-preset").locator('optgroup[label="★ Favoritos"] option')).toHaveCount(1);
+  const stored = await page.evaluate(() => localStorage.getItem("zellon:lib:caption"));
+  expect(JSON.parse(stored!)).toEqual({ fav: [neon[0]], recent: [neon[0]] });
+  // animação da legenda: "Nenhuma" não vira favorito
+  const anim = page.locator('[data-library-select="caption-anim"]');
+  await expect(anim.getByRole("button", { name: /^Favoritar / })).toHaveCount(0);
+  // transição do clipe 1
+  await page.getByRole("tab", { name: "Vídeos", exact: true }).click();
+  await page.getByTestId("timeline").getByRole("button", { name: /Clipe 1:/ }).click();
+  await page.getByText("Velocidade e transição", { exact: true }).click();
+  const tr = page.getByTestId("studio-transition");
+  await expect(tr).toHaveValue("none");
+  const kinds = await tr.locator("option").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value));
+  expect(kinds[0]).toBe("none");
+  await tr.selectOption(kinds[3]!);
+  await expect(tr).toHaveValue(kinds[3]!);
+  await expect(tr.locator('optgroup[label="Recentes"] option')).toHaveCount(1);
+  await expect(tr.locator("option")).toHaveCount(kinds.length);
+  // celular: controles com 44 px e sem rolagem horizontal
+  await page.setViewportSize({ width: 390, height: 780 });
+  const btn = page.locator('[data-library-select="transition"] button').first();
+  const bb = await btn.boundingBox();
+  expect(bb!.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});

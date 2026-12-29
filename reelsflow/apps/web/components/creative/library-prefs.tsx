@@ -1,6 +1,7 @@
 "use client";
 import { Search, Star, X } from "lucide-react";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
+import { NativeSelect } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 /**
@@ -8,7 +9,7 @@ import { cn } from "@/lib/utils";
  * Guarda só IDs do catálogo público (filtros, efeitos, estilos…) neste aparelho: nenhum dado de cliente,
  * projeto ou workspace é salvo, então não há o que vazar entre contas.
  */
-export type LibraryKind = "filter" | "sfx" | "caption" | "transition" | "text-anim" | "font";
+export type LibraryKind = "filter" | "sfx" | "caption" | "caption-anim" | "transition" | "text-anim" | "text-loop" | "font";
 const MAX_RECENT = 8;
 const key = (k: LibraryKind) => `zellon:lib:${k}`;
 type Prefs = { fav: string[]; recent: string[] };
@@ -83,5 +84,62 @@ export function FavButton({ on, label, onToggle, className }: { on: boolean; lab
       className={cn("grid size-11 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", on ? "text-amber-400" : "text-muted-foreground", className)}>
       <Star className={cn("size-4", on && "fill-current")} aria-hidden />
     </button>
+  );
+}
+
+/**
+ * V3.1 — o mesmo seletor nativo de sempre (leve, acessível e familiar no celular), com favoritos e recentes no topo
+ * da lista e uma busca opcional para listas longas. Não muda o valor salvo nem a ordem do catálogo: só a apresentação.
+ * `neutral` (ex.: "Corte direto", "Nenhuma") nunca vira favorito/recente e fica sempre no começo.
+ */
+export function LibrarySelect({ kind, options, value, onChange, label, neutral = [], disabled, testId, searchMin = 9 }: {
+  kind: LibraryKind;
+  options: readonly { id: string; label: string }[];
+  value: string;
+  onChange: (id: string) => void;
+  label: string;
+  neutral?: readonly string[];
+  disabled?: boolean;
+  testId?: string;
+  searchMin?: number;
+}) {
+  const ids = options.map((o) => o.id).filter((id) => !neutral.includes(id));
+  const prefs = useLibraryPrefs(kind, ids);
+  const [q, setQ] = useState("");
+  const [searching, setSearching] = useState(false);
+  const byId = new Map(options.map((o) => [o.id, o]));
+  const shown = (id: string) => id === value || matches(q, byId.get(id)?.label ?? "", id);
+  const fav = prefs.fav.filter(shown);
+  const recent = prefs.recent.filter((id) => !prefs.fav.includes(id) && shown(id));
+  const rest = ids.filter((id) => !prefs.fav.includes(id) && !recent.includes(id) && shown(id));
+  const opt = (id: string) => <option key={id} value={id}>{byId.get(id)!.label}</option>;
+  const name = byId.get(value)?.label ?? value;
+  const canFav = !neutral.includes(value) && byId.has(value);
+  return (
+    <div className="grid gap-1.5" data-library-select={kind}>
+      <div className="flex items-center gap-1">
+        <NativeSelect aria-label={label} data-testid={testId} value={value} disabled={disabled} className="min-w-0 flex-1"
+          onChange={(e) => { const id = e.target.value; if (!neutral.includes(id)) prefs.touch(id); onChange(id); }}>
+          {neutral.filter((id) => byId.has(id)).map(opt)}
+          {fav.length > 0 && <optgroup label="★ Favoritos">{fav.map(opt)}</optgroup>}
+          {recent.length > 0 && <optgroup label="Recentes">{recent.map(opt)}</optgroup>}
+          {fav.length + recent.length > 0 ? rest.length > 0 && <optgroup label="Todos">{rest.map(opt)}</optgroup> : rest.map(opt)}
+        </NativeSelect>
+        {canFav && <FavButton on={prefs.isFav(value)} label={name} onToggle={() => prefs.toggleFav(value)} />}
+        {ids.length >= searchMin && (
+          <button type="button" aria-label={searching ? "Fechar a busca de opções" : "Buscar opções da lista"} aria-expanded={searching} title="Buscar"
+            onClick={() => { setSearching(!searching); setQ(""); }}
+            className={cn("grid size-11 shrink-0 place-items-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", searching ? "text-foreground" : "text-muted-foreground")}>
+            <Search className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+      {searching && (
+        <>
+          <LibrarySearch value={q} onChange={setQ} label="Buscar opções" placeholder="Digite parte do nome" />
+          <p className="text-[11px] text-muted-foreground" aria-live="polite">{ids.filter((id) => matches(q, byId.get(id)!.label, id)).length} resultado(s) na lista acima</p>
+        </>
+      )}
+    </div>
   );
 }

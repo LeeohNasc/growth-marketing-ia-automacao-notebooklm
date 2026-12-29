@@ -52,6 +52,7 @@ import { getPlaybackAction } from "../../library/actions";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { SmartImport } from "@/components/smart-import";
 import { Uploader } from "../../upload/uploader";
+import { LibrarySelect } from "@/components/creative/library-prefs";
 
 export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null; sizeBytes?: number | null; createdAt?: string | null };
 type SourceMode = "library" | "youtube" | "link";
@@ -866,13 +867,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
                     <label className="grid gap-1">
                       Estilo
-                      <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as CaptionPreset)} disabled={running || !withCaptions}>
-                        {CAPTION_PRESET_IDS.map((p) => (
-                          <option key={p} value={p}>
-                            {CAPTION_PRESET_LABEL[p]}
-                          </option>
-                        ))}
-                      </NativeSelect>
+                      <LibrarySelect kind="caption" label="Estilo da legenda" options={CAPTION_PRESET_IDS.map((p) => ({ id: p, label: CAPTION_PRESET_LABEL[p] }))} value={preset} disabled={running || !withCaptions} onChange={(v) => setPreset(v as CaptionPreset)} />
                     </label>
                     <label className="grid gap-1">
                       Destino

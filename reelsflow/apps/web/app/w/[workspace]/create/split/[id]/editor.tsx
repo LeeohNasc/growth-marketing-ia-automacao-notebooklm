@@ -49,6 +49,7 @@ import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-clie
 import { getPlaybackAction } from "../../../library/actions";
 import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { readDraft, removeDraft, useReliableSave, type PendingDraft } from "@/lib/editor/reliable-save";
+import { LibrarySelect } from "@/components/creative/library-prefs";
 
 export type LibraryVideo = { id: string; name: string; durationS: number | null; size: string | null; hasAudio: boolean | null; status: string };
 type Source = { mediaId: string; name: string; blob: Blob; url: string; info: SplitSourceInfo };
@@ -1035,13 +1036,7 @@ export function SplitEditor(props: Props) {
                     {capError && <p className="text-xs text-destructive" role="alert">{capError}</p>}
                     <label className="grid gap-1 text-xs text-muted-foreground">
                       Estilo
-                      <NativeSelect value={cap.style.preset} disabled={!edit} onChange={(e) => { const p = CAPTION_PRESET_IDS.find((x) => x === e.target.value) ?? "bold"; setCap({ style: { ...CAPTION_PRESETS[p], y: cap.style.y } }); }}>
-                        {CAPTION_PRESET_IDS.map((p) => (
-                          <option key={p} value={p}>
-                            {CAPTION_PRESET_LABEL[p]}
-                          </option>
-                        ))}
-                      </NativeSelect>
+                      <LibrarySelect kind="caption" label="Estilo da legenda" options={CAPTION_PRESET_IDS.map((p) => ({ id: p, label: CAPTION_PRESET_LABEL[p] }))} value={cap.style.preset} disabled={!edit} onChange={(v) => { const p = CAPTION_PRESET_IDS.find((x) => x === v) ?? "bold"; setCap({ style: { ...CAPTION_PRESETS[p], y: cap.style.y } }); }} />
                     </label>
                     <div className="grid gap-1 text-xs text-muted-foreground">
                       Fonte
