@@ -28,6 +28,10 @@ export default async function setup() {
   ff("-f", "lavfi", "-i", "color=c=0x1e293b:s=1280x720:rate=30[bg];color=c=0xfacc15:s=200x480:rate=30[b];[bg][b]overlay=x='mod(t*900,1080)':y=120",
      "-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "4",
      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "motion-h.mp4"));
+  // V3.1 (sincronia): a cada 0,5 s dois quadros brancos (um quadro some em 2×) + bipe de 1 kHz de 30 ms no mesmo instante; 8 s, 30 fps
+  ff("-f", "lavfi", "-i", "color=c=0x111111:s=1280x720:rate=30,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t\\,0.5)\\,0.06)'",
+     "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*1000*t)*lt(mod(t\\,0.5)\\,0.03):s=48000", "-t", "8",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "sync-marks.mp4"));
   ff("-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "vertical-noaudio.mp4"));
   ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "2", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error", path.join(fx, "hevc.mov"));
   writeFileSync(path.join(fx, "corrupt.mp4"), randomBytes(200_000));
