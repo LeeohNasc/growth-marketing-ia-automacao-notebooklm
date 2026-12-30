@@ -14,6 +14,7 @@ import {
   removeExportItem,
   retryFailedExports,
   serializeExportQueue,
+  exportQueueStorageKey,
 } from "./export-queue";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -80,5 +81,13 @@ describe("fila de exportação em lote", () => {
     expect(bad.items).toHaveLength(1);
     expect(bad.items[0]!.error!.length).toBe(300);
     expect(bad.options).toEqual({ brandKitId: null, format: null, resolution: 1920 });
+  });
+
+  it("V6.0: a chave do estado salvo separa usuários e workspaces", () => {
+    const a = exportQueueStorageKey(id(1), id(9));
+    expect(a).not.toBe(exportQueueStorageKey(id(2), id(9)));
+    expect(a).not.toBe(exportQueueStorageKey(id(1), id(8)));
+    expect(a).toContain(id(1));
+    expect(a).toContain(id(9));
   });
 });

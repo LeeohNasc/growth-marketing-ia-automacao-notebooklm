@@ -142,3 +142,8 @@ export function parseExportQueue(raw: string | null): ExportQueue | null {
   return recoverExportQueue({ version: 1, items, options: normalizeExportOptions(o.options), createdAt: typeof o.createdAt === "string" ? o.createdAt : new Date(0).toISOString() });
 }
 export const serializeExportQueue = (q: ExportQueue) => JSON.stringify({ ...q, items: q.items.map(({ progress: _p, ...x }) => x) });
+
+/** V6.0: chave do estado salvo no navegador — por usuário E workspace (versão 2 do formato da chave). */
+export function exportQueueStorageKey(userId: string, workspaceId: string): string {
+  return `zellon:export-queue:v2:${userId}:${workspaceId}`;
+}

@@ -48,6 +48,7 @@ import { SplitRenderError } from "@/lib/split/render";
 import { createClient } from "@/lib/supabase/client";
 import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
 import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
+import { useAiUsage } from "@/components/ai/client";
 import { analyzeClipsWithAi } from "@/lib/studio/clips-ai-client";
 import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
@@ -127,7 +128,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const savedNow = saved && saved.media === mediaId ? saved.value : undefined; // undefined = consultando
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<ClipTarget>(30);
-  const [useAi, setUseAi] = useState(aiAvailable);
+  // V6.0: a análise por IA consome cota; nunca vem marcada — o usuário escolhe a cada sessão, vendo o saldo antes.
+  const [useAi, setUseAi] = useState(false);
+  const { usage: aiUsage, refresh: refreshAiUsage } = useAiUsage(aiAvailable ? workspaceId : "");
+  const aiLeft = aiUsage?.ok && aiUsage.user_day_limit != null ? Math.max(0, aiUsage.user_day_limit - (aiUsage.user_day_used ?? 0)) : null;
+  const aiBlocked = aiUsage?.ok === true && (aiUsage.enabled === false || aiUsage.can_use === false || aiLeft === 0);
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -359,7 +364,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       const heuristic = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: maxTotal, language: lang });
       let found = heuristic;
       setAiNote(null);
-      if (aiAvailable && useAi) {
+      if (aiAvailable && useAi && !aiBlocked) {
         const ctl = new AbortController();
         abortRef.current = ctl;
         setAnalyzing(true);
@@ -370,6 +375,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         if (!live()) return;
         setAnalyzing(false);
         abortRef.current = null;
+        refreshAiUsage();
         const okW = ai.windows.filter((w) => w.ok).length;
         found = mergeWithFallback(ai.candidates, heuristic, maxTotal);
         const fromAi = found.filter((c) => c.source === "ai").length;
@@ -891,17 +897,30 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                 </NativeSelect>
               </label>
               {aiAvailable ? (
-                <label className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy)} data-testid="clips-use-ai" />
-                  Analisar com IA (usa a cota de IA do workspace)
-                </label>
+                <div className="grid gap-1 rounded-md border border-dashed p-2" data-testid="clips-ai-choice">
+                  <label className="flex items-center gap-2 text-xs">
+                    <input type="checkbox" checked={useAi && !aiBlocked} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy) || aiBlocked} data-testid="clips-use-ai" />
+                    Usar IA para sugerir os cortes (opcional)
+                  </label>
+                  <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-quota">
+                    {aiBlocked
+                      ? aiUsage?.enabled === false
+                        ? "A IA está desligada neste workspace. A seleção automática (sem custo) continua disponível."
+                        : aiUsage?.can_use === false
+                          ? "Seu papel não permite usar a IA. A seleção automática (sem custo) continua disponível."
+                          : "Sua cota de IA de hoje acabou. A seleção automática (sem custo) continua disponível."
+                      : `Consome 1 uso da cota de IA por análise (vídeos longos são analisados em partes: 1 uso por parte).${aiLeft != null ? ` Restam ${aiLeft} de ${aiUsage!.user_day_limit} hoje` : ""}${aiUsage?.workspace_month_limit != null ? `; workspace: ${aiUsage.workspace_month_used ?? 0} de ${aiUsage.workspace_month_limit} no mês` : ""}${aiLeft != null || aiUsage?.workspace_month_limit != null ? "." : ""} Desmarcado, a seleção automática não consome cota.`}
+                  </p>
+                </div>
               ) : null}
               <Button type="button" onClick={() => void findCuts()} disabled={!sourceReady || !segments || Boolean(busy) || running} data-testid="clips-find">
                 <Scissors aria-hidden /> Encontrar cortes
               </Button>
               <p className="text-[11px] text-muted-foreground">
                 {aiAvailable
-                  ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
+                  ? useAi
+                    ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
+                    : "Seleção automática pela transcrição (sem custo): frases inteiras, começo forte, ritmo de fala e final compreensível."
                   : "A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA está desligada neste ambiente."}
               </p>
               {aiNote && <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-note">{aiNote}</p>}

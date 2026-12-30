@@ -14,7 +14,7 @@ const PHRASES = ["Hoje vou mostrar como organizar a semana.", "Primeiro passo é
   segments: PHRASES.map((t, i) => ({ s: i * 5, e: i * 5 + 4.6, t })),
 };
 createRoot(document.getElementById("root")!).render(<ConfirmProvider><AutoClips
-  slug="teste" workspaceId="workspace-sintetico" userId="usuario-sintetico" canEdit captionsAvailable maxBytes={50 * 1024 * 1024}
+  slug="teste" workspaceId="workspace-sintetico" userId="usuario-sintetico" canEdit captionsAvailable aiAvailable={new URLSearchParams(location.search).has("ai")} maxBytes={50 * 1024 * 1024}
   initialMediaId={MID}
   videos={[{ id: MID, name: "Fala de teste", durationS: 70, hasAudio: true, status: "ready", sizeBytes: 1_000_000, createdAt: "2026-12-29T10:00:00Z" }]}
 /></ConfirmProvider>);

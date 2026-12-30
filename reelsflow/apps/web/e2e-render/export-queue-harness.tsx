@@ -39,6 +39,7 @@ createRoot(document.getElementById("root")!).render(
       <ExportQueuePanel
         slug="teste"
         workspaceId={WS}
+        userId={qs.get("user") ?? "00000000-0000-4000-8000-0000000000aa"}
         canEdit
         projects={projects}
         kits={[{ id: "00000000-0000-4000-8000-00000000b0b0", name: "Kit Teste", kit }]}

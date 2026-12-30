@@ -583,6 +583,12 @@ Autorização: cota de IA até US$ 0,01 com vídeo sintético de cerca de 1 min.
 - Dados criados (nada excluído): mídia `zellon-v41-palavras-27s` + transcrição; 1 projeto do Studio no workspace do
   Auto Clips.
 
+## V6.0 — Creative Experience (2026-12-30)
+
+- Domínio 534/534; web tsc/eslint/build OK; E2E 129 passed / 17 skipped / 0 failed; banco 459/459, rotas 64+7, worker 177+10.
+- 17 skipped auditados: 6 `studio-long` (STUDIO_LONG) + 11 `export-queue-perf` (EXPORT_PERF, 11/11 em execução separada). Nenhum por falha.
+- Homologação: 8 perfis, contas sem objetivo, Minha conta, IA desmarcada, mobile 390 px. 0 chamadas pagas. Detalhes: `docs/V6_0_CREATIVE_EXPERIENCE.md`.
+
 ## V5.1 Batch Export Engine (30/12/2026, homologação)
 - Domínio: 524/524 (5 novos da fila). Web: tsc, eslint e next build OK.
 - e2e completo: 126 aprovados, 17 pulados, 0 falhas (inclui `export-queue.spec.ts`, 5 testes com renderização real).

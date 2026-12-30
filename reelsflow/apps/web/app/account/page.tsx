@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { DEFAULT_TIMEZONE } from "@reelsflow/domain";
+import { DEFAULT_TIMEZONE, normalizeGoals } from "@reelsflow/domain";
+import { GoalsPicker } from "@/components/experience/goals-picker";
 import { Logo } from "@/components/logo";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -42,6 +43,15 @@ export default async function AccountPage() {
           </CardHeader>
           <CardContent>
             <ProfileForm displayName={profile?.display_name ?? ""} timezone={profile?.default_timezone ?? DEFAULT_TIMEZONE} />
+          </CardContent>
+        </Card>
+        <Card id="objetivos">
+          <CardHeader>
+            <CardTitle>Objetivos de uso</CardTitle>
+            <CardDescription>Opcional. Ajusta os atalhos do Início em todos os seus workspaces; não muda plano, cotas nem permissões.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <GoalsPicker initial={normalizeGoals(user.user_metadata?.zellon_goals)} compact />
           </CardContent>
         </Card>
         <Card>

@@ -9,6 +9,7 @@ import {
   STUDIO_FORMAT_LABEL,
   cancelPendingExports,
   createExportQueue,
+  exportQueueStorageKey,
   estimateStudioExportBytes,
   exportSummary,
   formatBytes,
@@ -77,6 +78,7 @@ function Bar({ value, className, label }: { value: number; className?: string; l
 export function ExportQueuePanel({
   slug,
   workspaceId,
+  userId,
   canEdit,
   projects,
   kits,
@@ -85,6 +87,8 @@ export function ExportQueuePanel({
 }: {
   slug: string;
   workspaceId: string;
+  /** V6.0: a fila salva no navegador é por usuário E workspace (contas diferentes no mesmo navegador não se veem) */
+  userId: string;
   canEdit: boolean;
   projects: ExportProject[];
   kits: { id: string; name: string; kit: BrandKit }[];
@@ -93,7 +97,7 @@ export function ExportQueuePanel({
 }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
-  const storeKey = `zellon:export-queue:${workspaceId}`;
+  const storeKey = exportQueueStorageKey(userId, workspaceId);
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(preselect));
   const [opts, setOpts] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
@@ -129,6 +133,8 @@ export function ExportQueuePanel({
     void Promise.resolve().then(() => {
       let q: ExportQueue | null = null;
       try {
+        // chave antiga (V5.1, só por workspace) é descartada: não dá para saber de qual usuário era
+        localStorage.removeItem(`zellon:export-queue:${workspaceId}`);
         q = parseExportQueue(localStorage.getItem(storeKey));
       } catch {
         q = null;
@@ -142,7 +148,7 @@ export function ExportQueuePanel({
       }
     });
     void detectBrowserLimits().then(setLimits, () => setLimits(null));
-  }, [storeKey, byId]);
+  }, [storeKey, byId, workspaceId]);
 
   // aviso ao fechar a aba durante a exportação
   useEffect(() => {

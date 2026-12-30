@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function ExportQueuePage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<{ ids?: string }> }) {
   const { workspace: slug } = await params;
   const { ids } = await searchParams;
-  const { workspace, role } = await requireWorkspace(slug);
+  const { user, workspace, role } = await requireWorkspace(slug);
   const supabase = await createClient();
   const [{ data: rows }, { data: kits }, storage] = await Promise.all([
     supabase
@@ -75,6 +75,7 @@ export default async function ExportQueuePage({ params, searchParams }: { params
       <ExportQueuePanel
         slug={slug}
         workspaceId={workspace.id}
+        userId={user.id}
         canEdit={can(role, "editContent")}
         projects={projects}
         kits={(kits ?? []).map((k) => ({ id: k.id, name: k.name, kit: normalizeBrandKit(k.config) }))}
