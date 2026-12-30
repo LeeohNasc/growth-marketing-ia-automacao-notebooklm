@@ -35,3 +35,4 @@ export * from "./studio/bulk";
 export * from "./studio/brand-kit";
 export * from "./studio/library-search";
 export * from "./studio/transcript-reuse";
+export * from "./studio/export-queue";

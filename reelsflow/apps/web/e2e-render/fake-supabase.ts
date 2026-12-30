@@ -19,6 +19,8 @@ export const FAKE_SHA = "a".repeat(64);
 function tableQuery(table: string) {
   let patch: Row | null = null;
   let inVals: unknown[] = [];
+  // V5.1: valores de .eq() (a fila de exportação lê studio_projects por id)
+  const eqs: Record<string, unknown> = {};
   const q = {
     update(p: Row) {
       patch = p;
@@ -27,7 +29,8 @@ function tableQuery(table: string) {
     select() {
       return q;
     },
-    eq() {
+    eq(col?: string, val?: unknown) {
+      if (col) eqs[col] = val;
       if (patch && table === "studio_projects") {
         state.calls.push({ op: "update:studio_projects", args: patch });
         patch = null;
@@ -70,6 +73,13 @@ function tableQuery(table: string) {
       return q;
     },
     maybeSingle() {
+      // V5.1: projetos do Studio registrados pelo harness da fila de exportação
+      const projects = (window as unknown as { __fakeProjects?: Record<string, Row> }).__fakeProjects;
+      if (table === "studio_projects" && projects) {
+        const p = projects[String(eqs.id)];
+        state.calls.push({ op: "select:studio_projects", args: { ...eqs } });
+        return Promise.resolve({ data: p && (!eqs.workspace_id || p.workspace_id === eqs.workspace_id) ? { ...p } : null, error: null });
+      }
       if (table === "editorial_cards" && state.card) {
         // simula o worker: ~2 consultas depois do attach, o arquivo final fica pronto
         if (state.card.render_status === "processing" && ++state.polls >= 2) state.card.render_status = "ready";
@@ -85,8 +95,13 @@ const client = {
   from: (t: string) => tableQuery(t),
   async rpc(name: string, args: Row) {
     state.calls.push({ op: `rpc:${name}`, args });
-    const c = state.card!;
+    const c = (state.card ?? { workspace_id: "workspace-sintetico" }) as Row;
     switch (name) {
+      // V5.1: estado/ligação do render do Studio (a fila de exportação usa os mesmos RPCs do editor)
+      case "set_studio_render_state":
+        return { data: args.p_state, error: null };
+      case "attach_studio_render":
+        return { data: "processing", error: null };
       case "set_card_render_state":
         c.render_status = args.p_state;
         c.render_error = args.p_error ?? null;
@@ -118,7 +133,9 @@ const client = {
           state.failNextUpload = false;
           return { data: null, error: { message: "network" } };
         }
-        state.storage.set(path, blob);
+        // V5.1 (medição de memória): não guardar o arquivo enviado, como o upload real (só o tamanho)
+        if ((window as unknown as { __fakeDropUploads?: boolean }).__fakeDropUploads) state.calls.push({ op: "storage:dropped", args: { size: blob.size } });
+        else state.storage.set(path, blob);
         return { data: { path }, error: null };
       },
       // Biblioteca simulada: "lib/<arquivo>" aponta para /fixtures/<arquivo>.

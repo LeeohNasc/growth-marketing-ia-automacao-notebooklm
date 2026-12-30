@@ -1,23 +1,24 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Check, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { TAG_COLORS, TAG_NAME_MAX, foldText } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, NativeSelect } from "@/components/ui/input";
 import { useConfirm } from "@/components/ui/confirm";
 import type { LibraryTag } from "@/lib/media";
 import { cn } from "@/lib/utils";
 import { createTagAction, deleteTagAction, renameTagAction, setTagsAction } from "./tag-actions";
 
 /** Pastilha de tag (cor da tag como marcador; o texto fica na cor de texto padrão, legível nos dois temas). */
-export function TagChip({ tag, onRemove, className }: { tag: LibraryTag; onRemove?: () => void; className?: string }) {
+export function TagChip({ tag, onRemove, className, removeLabel }: { tag: LibraryTag; onRemove?: () => void; className?: string; removeLabel?: string }) {
   return (
     <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-[0.6875rem] text-foreground", className)}>
       <span className="size-2 shrink-0 rounded-full" style={{ background: tag.color ?? "var(--muted-foreground)" }} aria-hidden />
       <span className="truncate">{tag.name}</span>
       {onRemove && (
-        <button type="button" onClick={onRemove} className="-mr-1 grid size-4 place-items-center rounded-full hover:bg-accent" aria-label={`Remover filtro ${tag.name}`}>
+        <button type="button" onClick={onRemove} className="-mr-1 grid size-4 place-items-center rounded-full hover:bg-accent" aria-label={removeLabel ?? `Remover filtro ${tag.name}`}>
           <X className="size-3" aria-hidden />
         </button>
       )}
@@ -192,5 +193,55 @@ export function TagBulk({ slug, tags, mediaIds, className, onDone }: { slug: str
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** V5.1: tags de um arquivo no painel de detalhes (editor adiciona e remove; leitor só vê). */
+export function MediaTags({ slug, mediaId, tagIds, tags, canEdit }: { slug: string; mediaId: string; tagIds: string[]; tags: LibraryTag[]; canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  const mine = tagIds.map((id) => byId.get(id)).filter((t): t is LibraryTag => !!t);
+  const others = tags.filter((t) => !tagIds.includes(t.id));
+  const change = (mode: "add" | "remove", id: string) =>
+    start(async () => {
+      const r = await setTagsAction(slug, mode, [id], [mediaId]);
+      setMsg(r.ok ? null : (r.message ?? "Não foi possível alterar as tags."));
+      if (r.ok) router.refresh();
+    });
+  if (!mine.length && (!canEdit || !tags.length)) return null;
+  return (
+    <div className="grid gap-2" data-testid="media-detail-tags">
+      <span className="text-sm font-medium">Tags</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {mine.map((t) => (
+          <TagChip key={t.id} tag={t} removeLabel={`Remover a tag ${t.name}`} onRemove={canEdit && !pending ? () => change("remove", t.id) : undefined} />
+        ))}
+        {!mine.length && <span className="text-xs text-muted-foreground">Sem tags.</span>}
+      </div>
+      {canEdit && others.length > 0 && (
+        <NativeSelect
+          aria-label="Adicionar tag"
+          value=""
+          disabled={pending}
+          onChange={(e) => e.target.value && change("add", e.target.value)}
+          className="h-9 max-w-56"
+          data-testid="media-detail-tag-add"
+        >
+          <option value="">+ Adicionar tag</option>
+          {others.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+      {msg && (
+        <p role="alert" className="text-xs text-destructive">
+          {msg}
+        </p>
+      )}
+    </div>
   );
 }

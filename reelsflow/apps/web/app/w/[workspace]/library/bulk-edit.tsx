@@ -57,6 +57,13 @@ export function BulkEdit({ slug, mediaIds, className, onDone, brandKits = [] }: 
                   </li>
                 ))}
               </ul>
+              {result.created.length > 0 && (
+                <Button asChild size="sm" variant="outline" className="justify-self-start">
+                  <Link href={`/w/${slug}/create/export?ids=${result.created.map((c) => c.id).join(",")}`} data-testid="bulk-edit-export">
+                    Exportar estes rascunhos em lote
+                  </Link>
+                </Button>
+              )}
               {result.skipped.length > 0 && (
                 <ul className="grid gap-0.5 text-xs text-muted-foreground">
                   {result.skipped.map((s, i) => (

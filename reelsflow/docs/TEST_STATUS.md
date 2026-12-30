@@ -583,6 +583,15 @@ Autorização: cota de IA até US$ 0,01 com vídeo sintético de cerca de 1 min.
 - Dados criados (nada excluído): mídia `zellon-v41-palavras-27s` + transcrição; 1 projeto do Studio no workspace do
   Auto Clips.
 
+## V5.1 Batch Export Engine (30/12/2026, homologação)
+- Domínio: 524/524 (5 novos da fila). Web: tsc, eslint e next build OK.
+- e2e completo: 126 aprovados, 17 pulados, 0 falhas (inclui `export-queue.spec.ts`, 5 testes com renderização real).
+- Medição `export-queue-perf.spec.ts` (EXPORT_PERF=1, --workers=1): 11/11 (1/5/10 vídeos × 3 cenários + 60 s × 3 + sincronia 0 ms).
+- Banco: RLS 459/459; rotas 64 aprovadas / 7 puladas; worker 177 aprovados / 10 pulados.
+- Homologação (workspace sintético): Auto Clips com kit e logotipo; fila real 4/4; variante não troca o vídeo do projeto; tags na lista e nos detalhes.
+- Custo: 1 chamada de IA paga acidental (US$ 0,000201, documentada em docs/V5_1_BATCH_EXPORT.md). Sem publicação e sem produção.
+- Celular: não testado em aparelho físico (modo experimental).
+
 ## V5.0 Creative Productivity (29/12/2026, homologação)
 | Conjunto | Onde | Resultado | Tipo |
 |---|---|---|---|

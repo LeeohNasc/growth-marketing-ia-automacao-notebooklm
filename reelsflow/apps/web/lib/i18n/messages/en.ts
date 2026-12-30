@@ -242,6 +242,7 @@ const en: Messages = {
       create: "Projects",
       templates: "Post templates",
       brand: "Brand kit",
+      "create/export": "Batch export",
       analytics: "Results",
       ai: "Assistant",
       "ai/plan": "Editorial calendar",

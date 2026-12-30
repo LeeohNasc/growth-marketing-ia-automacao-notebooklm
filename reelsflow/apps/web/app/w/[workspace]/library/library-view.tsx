@@ -65,7 +65,7 @@ import {
 } from "./actions";
 import { useConfirm } from "@/components/ui/confirm";
 import { BulkEdit } from "./bulk-edit";
-import { TagBulk, TagChip, TagManager } from "./tags-ui";
+import { MediaTags, TagBulk, TagChip, TagManager } from "./tags-ui";
 import { formatDate } from "@/lib/format";
 
 type Filters = { q: string; status: string; view: "grid" | "list"; collection: string; trash: boolean; tags: string[]; kind: string };
@@ -342,7 +342,17 @@ export function LibraryView(props: Props) {
                     <td className="px-3 py-2">
                       <button type="button" className="flex items-center gap-3 text-left hover:underline" onClick={() => setOpenId(item.id)}>
                         <Thumb item={item} className="h-12 w-10 shrink-0 rounded" />
-                        <span className="max-w-64 truncate font-medium">{item.name}</span>
+                        <span className="grid min-w-0 gap-1">
+                          <span className="max-w-64 truncate font-medium">{item.name}</span>
+                          {item.tag_ids.length > 0 && (
+                            <span className="flex max-w-64 flex-wrap gap-1" data-testid="media-tags-row">
+                              {item.tag_ids.slice(0, 3).map((id) => tagById.get(id)).filter((t): t is LibraryTag => !!t).map((t) => (
+                                <TagChip key={t.id} tag={t} className="max-w-[8rem]" />
+                              ))}
+                              {item.tag_ids.length > 3 && <span className="text-[0.6875rem] text-muted-foreground">+{item.tag_ids.length - 3}</span>}
+                            </span>
+                          )}
+                        </span>
                       </button>
                     </td>
                     <td className="px-3 py-2">{KIND[item.kind]?.label ?? "Arquivo"}</td>
@@ -530,6 +540,7 @@ export function LibraryView(props: Props) {
               item={opened}
               canEdit={canEdit}
               collections={collections}
+              tags={tags}
               onAction={(fn, msg) => {
                 setOpenId(null);
                 run(fn, msg);
@@ -743,12 +754,14 @@ function MediaDetail({
   item,
   canEdit,
   collections,
+  tags,
   onAction,
 }: {
   slug: string;
   item: LibraryItem;
   canEdit: boolean;
   collections: { id: string; name: string }[];
+  tags: LibraryTag[];
   onAction: (fn: () => Promise<{ ok: boolean; message?: string; count?: number }>, msg: string) => void;
 }) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -794,6 +807,8 @@ function MediaDetail({
             </button>
           )}
         </div>
+
+        <MediaTags slug={slug} mediaId={item.id} tagIds={item.tag_ids} tags={tags} canEdit={canEdit && item.deleted_at === null} />
 
         {playError && (
           <p role="alert" data-testid="playback-error" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">

@@ -243,6 +243,7 @@ const es: Messages = {
       create: "Proyectos",
       templates: "Plantillas de publicación",
       brand: "Identidad visual",
+      "create/export": "Exportación por lotes",
       analytics: "Resultados",
       ai: "Asistente",
       "ai/plan": "Calendario editorial",

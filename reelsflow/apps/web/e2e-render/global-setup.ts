@@ -156,6 +156,29 @@ export default async function setup() {
       },
     }],
   });
+  // V5.1: fila de exportação em lote real (renderizador do Studio), mesmos substitutos do Auto Clips.
+  await build({
+    entryPoints: [path.join(__dirname, "export-queue-harness.tsx")],
+    outfile: path.join(site, "export-queue.js"),
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    logLevel: "error",
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
+    plugins: [{
+      name: "export-queue-harness-aliases",
+      setup(b) {
+        b.onResolve({ filter: /^@\/lib\/supabase\/client$/ }, () => ({ path: path.join(__dirname, "fake-supabase.ts") }));
+        b.onResolve({ filter: /^next\/link$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: path.join(__dirname, "nav-stub.ts") }));
+        b.onResolve({ filter: /\/actions$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /^@\// }, async (a) => b.resolve("./" + a.path.slice(2), { resolveDir: web, kind: a.kind }));
+      },
+    }],
+  });
+  writeFileSync(path.join(site, "export-queue.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root"></main><script type="module" src="/export-queue.js"></script></body></html>`);
   writeFileSync(path.join(site, "autoclips.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root" class="h-dvh min-h-0"></main><script type="module" src="/autoclips.js"></script></body></html>`);
   writeFileSync(path.join(site, "studio-workspace.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root" class="h-dvh min-h-0"></main><script type="module" src="/studio-workspace.js"></script></body></html>`);
   // CSS do próprio app (Tailwind compilado no build do Next) para as capturas terem o visual real.

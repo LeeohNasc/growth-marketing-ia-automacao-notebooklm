@@ -245,6 +245,7 @@ const ptBR = {
       create: "Projetos",
       templates: "Modelos de publicação",
       brand: "Identidade visual",
+      "create/export": "Exportação em lote",
       analytics: "Resultados",
       ai: "Assistente",
       "ai/plan": "Calendário editorial",
