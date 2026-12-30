@@ -3,6 +3,24 @@
 Atualizado em 23/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
 
+## Asaas Sandbox — Fase 1: renovação, cancelamento, estorno (2026-12-30 04:15–04:50 UTC)
+
+Workspace sintético `32fe4390…`, assinatura `sub_2x5pmrpne6zzfoxl`. Só Sandbox; nenhuma transação real.
+
+| Etapa | Resultado |
+|---|---|
+| Renovação | `pay_0_u6xev3y6j453yu` (venc. 29/01/2027, ref. 32fe4390) confirmada no Sandbox → webhook `PAYMENT_RECEIVED` processado 1×; `current_period_end` 30/01 → **01/03/2027 02:59:59Z (28/02 23:59 Brasília)**; tela: "Próxima renovação em 28 de fevereiro de 2027" ✅ |
+| Duplicidade | 2ª confirmação recusada pelo Asaas ("Cobrança já confirmada"); 6 eventos / 6 tentativas, nenhum repetido; 2 pagamentos distintos ✅ |
+| Cancelamento pelo app | "Confirmar cancelamento" → Asaas: assinatura INACTIVE/deleted; webhook `SUBSCRIPTION_DELETED` aplicado; `cancel_at_period_end=true`, plano mantido até 28/02/2027; tela "Cancelamento agendado" ✅. Observação: o pedido não gera linha em `audit_logs` (só o evento de cobrança) |
+| Estornos fictícios | Pedidos para as 2 cobranças → **`AWAITING_CRITICAL_ACTION_AUTHORIZATION`**: o Asaas exige autorização de ação crítica pelo titular. Não contornado. ⏳ |
+| Volta ao Starter / auditoria após estorno | ⏳ depende da autorização acima |
+| Conciliação | Asaas × `billing_payments`: 2/2 RECEIVED nos dois lados; estornos pendentes nos dois ✅ (refazer após estorno) |
+| Simulação restaurada | `ASAAS_ABANDON_CANCEL` removida da Vercel criaflow-demo; deploy `dpl_AoPo8iKGVfy9AnnuRidT3CdTqggE` promovido ✅ |
+| Guarda `backup_plano_teste.guarda_teste_homolog` | **mantida** (md5 prosrc `d816ffe8…`, inclui 32fe4390 e eb14b02a) até o estorno ser processado; restaurar depois para a versão sem 32fe4390; original `b5408e70…` segue como decisão pendente ⏳ |
+| Inventário de teste (sem excluir) | homologação: 17 usuários, 16 workspaces de teste; workspace financeiro com 2 cobranças Sandbox e 7 eventos; Auto Clips `eb14b02a` e V5.1 `5a55fff9` preservados |
+
+**Não declarar a validação financeira concluída**: faltam estorno → Starter → auditoria → conciliação final → guarda.
+
 ## Beta controlado V1.0 — auditoria (2026-12-30)
 
 - Somente leitura na homologação; produção não acessada. Decisão **NO-GO** até resolver transcrição esgotada, armazenamento,
