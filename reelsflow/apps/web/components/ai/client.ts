@@ -38,6 +38,7 @@ export function useAiUsage(workspace: string) {
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (!workspace) return; // V6.0: sem workspace (IA indisponível na tela) não consulta
     let alive = true;
     fetch(`/api/ai/usage?workspace=${encodeURIComponent(workspace)}`, { cache: "no-store" })
       .then((res) => res.json() as Promise<AiUsage>)

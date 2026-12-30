@@ -1,5 +1,7 @@
 "use client";
 import { paintTransformed, paintTransition } from "./transform-draw";
+import { drawTransition } from "./transition-draw";
+import { loadSfxPcm } from "./sfx-audio";
 import { drawTexts, ensureStudioFonts } from "./text-draw";
 import { drawCaptions, ensureCaptionFont } from "./caption-draw";
 import { drawWatermark, type WatermarkImage } from "./watermark-draw";
@@ -8,7 +10,6 @@ import {
   AudioSample,
   AudioSampleSource,
   BlobSource,
-  BufferTarget,
   Input,
   Mp4OutputFormat,
   Output,
@@ -21,6 +22,8 @@ import {
   type InputAudioTrack,
   type InputVideoTrack,
 } from "mediabunny";
+import { canvasReader } from "@/lib/media/canvas-readback";
+import { blobTarget } from "@/lib/media/blob-target";
 import {
   BT709_LIMITED,
   STUDIO_OUTPUT,
@@ -29,13 +32,15 @@ import {
   buildColorLut,
   colorKey,
   clipDuration,
-  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt,
+  clipSpeed, freezeLength, sourceAt, transformAt, transitionAt, imageTransitionAt, isImageTransition, outgoingSourceS,
   clipGain,
   clipGainAt,
   masterGain,
   PeakLimiter,
   clipStarts,
   musicGainAt,
+  audibleSfx,
+  trackMuted,
   musicWindow,
   rgbaToI420Limited,
   textsAt,
@@ -151,12 +156,17 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
   const ovAudio = overlays
     .map((o) => ({ o, from: Math.round(o.startAtS * RATE), to: Math.round(Math.min(overlayEnd(o), total) * RATE), track: aTracks[o.mediaId] }))
     .filter((x) => x.track && x.to > x.from && !x.o.muted && x.o.volume > 0);
-  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0) || ovAudio.length > 0;
+  // efeitos sonoros (V2): PCM dos arquivos do repositório, somado na posição exata da linha do tempo
+  const sfxList = audibleSfx(cfg.sfx, total, trackMuted(cfg.audio, "sfx"));
+  const sfxPcm = new Map(await Promise.all([...new Set(sfxList.map((x) => x.sfxId))].map(async (id) => [id, await loadSfxPcm(id)] as const)));
+  const sfxMix = sfxList.map((x) => ({ from: Math.round(x.atS * RATE), pcm: sfxPcm.get(x.sfxId)!, g: x.volume }));
+  const withAudio = clipHasAudio || Boolean(musicTrack && cfg.music!.volume > 0) || ovAudio.length > 0 || sfxMix.length > 0;
   if (withAudio && !(await canMixAudio())) {
     throw new SplitRenderError("no_aac_encoder", "Este navegador não gera áudio AAC. Use Chrome ou Edge no computador, ou o Safari.");
   }
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const sink = blobTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: sink.target });
   const video = new VideoSampleSource({ codec: "avc", bitrate: opts.quality === "medium" ? QUALITY_MEDIUM : QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
   const audio = withAudio ? new AudioSampleSource({ codec: "aac", bitrate: 160_000 }) : null;
@@ -223,6 +233,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         }
       }
       // 2ª trilha (PiP / tela dividida): soma o áudio do trecho ativo × volume × rampa
+      const videoMuted = trackMuted(cfg.audio, "video");
       for (const x of ovAudio) {
         const from = Math.max(audioDone, x.from);
         const to = Math.min(audioDone + n, x.to);
@@ -231,9 +242,18 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
         if (!rd) ovReaders.set(x.o.id, (rd = new PcmReader(x.track!, x.o.inS, x.o.outS, false)));
         const [a, b] = await rd.read(to - from);
         for (let j = 0; j < to - from; j++) {
-          const g = overlayGainAt(x.o, (from - x.from + j) / RATE);
+          const g = videoMuted ? 0 : overlayGainAt(x.o, (from - x.from + j) / RATE);
           l[from - audioDone + j]! += a[j]! * g;
           r[from - audioDone + j]! += b[j]! * g;
+        }
+      }
+      for (const x of sfxMix) {
+        const from = Math.max(audioDone, x.from);
+        const to = Math.min(audioDone + n, x.from + x.pcm.length, totalAudio);
+        for (let at = from; at < to; at++) {
+          const v = x.pcm[at - x.from]! * x.g;
+          l[at - audioDone]! += v;
+          r[at - audioDone]! += v;
         }
       }
       for (let j = 0; j < n; j++) {
@@ -259,6 +279,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const readFrame = canvasReader(canvas, ctx, W, H);
     const yuv = new Uint8Array(W * H * 1.5);
     let thumbnail: Blob | null = null;
     const thumbAt = Math.min(frames - 1, fps);
@@ -269,6 +290,19 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       return luts.get(k)!;
     };
 
+    // Transições de imagem (V2): quadro congelado do clipe que sai (depois da cor, antes de sobreposições/textos)
+    // e cópia do quadro do clipe que entra para compor. Só alocados se o projeto usa alguma.
+    const usesImageTr = cfg.clips.some((cl, k) => k < cfg.clips.length - 1 && cl.transition && isImageTransition(cl.transition.kind));
+    const mk = () => {
+      const cv = document.createElement("canvas");
+      cv.width = W;
+      cv.height = H;
+      return cv;
+    };
+    const held = usesImageTr ? mk() : null;
+    const inc = usesImageTr ? mk() : null;
+    // clipe que sai durante a transição (V3): iterador próprio sobre a sobra do original depois do corte
+    let outCur: { index: number; iter: AsyncGenerator<VideoSample | null, void, unknown> } | null = null;
     const wmOn = Boolean(cfg.watermark && opts.watermark);
     // Quadro i → clipe e tempo da origem; um iterador por clipe (tempos crescentes dentro do clipe).
     const frameClip = (i: number) => {
@@ -283,6 +317,7 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
     const ovCur = new Map<number, {id:string; iter:AsyncGenerator<VideoSample|null,void,unknown>}>();
     releaseIterators = async () => {
       await cur?.iter.return(undefined);
+      await outCur?.iter.return(undefined);
       await Promise.all([...ovCur.values()].map(o => o.iter.return(undefined)));
       ovCur.clear();
     };
@@ -350,29 +385,63 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       // textos (M3): depois da cor, mesma função da prévia; só nos quadros com texto ativo. Sem filtro de cor,
       // o texto entra antes da leitura dos pixels (uma leitura por quadro); com filtro, cor → texto → nova leitura.
       const trans = transitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration);
+      const itr = usesImageTr ? imageTransitionAt(cfg.clips, idx, i / fps - starts[idx]!, clipDuration) : null;
+      if (itr && held) {
+        const prev = cfg.clips[idx - 1]!;
+        if (!outCur || outCur.index !== idx) {
+          await outCur?.iter.return(undefined);
+          const first = i;
+          const stamps = (function* () {
+            for (let f = first; f < frames && frameClip(f) === idx && imageTransitionAt(cfg.clips, idx, f / fps - starts[idx]!, clipDuration); f++)
+              yield outgoingSourceS(cfg.clips, idx, f / fps - starts[idx]!, clipDuration, fps)!;
+          })();
+          outCur = { index: idx, iter: new VideoSampleSink(vTracks[prev.mediaId]!).samplesAtTimestamps(stamps) };
+        }
+        const ro = await outCur.iter.next();
+        const os = ro.done ? null : ro.value;
+        const hctx = held.getContext("2d", { willReadFrequently: true })!;
+        hctx.fillStyle = "#000";
+        hctx.fillRect(0, 0, W, H);
+        if (os) {
+          const srcT = outgoingSourceS(cfg.clips, idx, i / fps - starts[idx]!, clipDuration, fps)!;
+          paintTransformed(hctx, info[prev.mediaId]!, lay.main, transformAt(prev, srcT), (crop, d) => os.draw(hctx, crop.x, crop.y, crop.w, crop.h, d.x, d.y, d.w, d.h));
+          os.close();
+          const plut = lutFor(prev);
+          if (plut) {
+            const himg = hctx.getImageData(0, 0, W, H);
+            applyColorLut(himg.data, W, plut, 0, W, { frame: i });
+            hctx.putImageData(himg, 0, 0);
+          }
+        }
+      }
       const hasText =
+        Boolean(itr) ||
         Boolean(trans) || Boolean(ov) || Boolean(ov3) ||
         wmOn || Boolean(cfg.texts?.length && textsAt(cfg.texts, i / fps).length) || Boolean(capStyle && capCues.length && captionAt(capCues, i / fps, capStyle));
       // marca d'água, textos e, por cima, a legenda (M5)
       const overlays = () => {
+        if (itr && inc) {
+          inc.getContext("2d")!.drawImage(canvas, 0, 0);
+          drawTransition(ctx, inc, held, itr.kind, itr.p, W, H);
+        }
         paintTransition(ctx, trans, W, H);
         const o = drawOverlay();
         const w = (wmOn ? drawWatermark(ctx, cfg.watermark, opts.watermark, W, H, i / fps) : false) || o;
         const a = drawTexts(ctx, cfg.texts, i / fps, W, H) > 0 || w;
         const b = capStyle ? drawCaptions(ctx, capCues, capStyle, i / fps, W, H) : false;
-        return a || b || Boolean(trans);
+        return a || b || Boolean(trans) || Boolean(itr);
       };
       let withText = false;
       if (hasText && !lut) withText = overlays();
-      let img = ctx.getImageData(0, 0, W, H);
+      let img = await readFrame();
       let rgba = img.data;
       if (lut) {
-        applyColorLut(rgba, W, lut);
+        applyColorLut(rgba, W, lut, 0, W, { frame: i });
         if (hasText) {
           ctx.putImageData(img, 0, 0);
           withText = overlays();
           if (withText) {
-            img = ctx.getImageData(0, 0, W, H);
+            img = await readFrame();
             rgba = img.data;
           }
         }
@@ -397,15 +466,17 @@ export async function renderStudioVideo(cfg: StudioConfig, blobs: Record<string,
       opts.onProgress?.((i + 1) / frames);
     }
     await cur?.iter.return(undefined);
+    await outCur?.iter.return(undefined);
     await Promise.all([...ovCur.values()].map(o=>o.iter.return(undefined)));
     ovCur.clear();
     await pushAudio(totalAudio);
     video.close();
     audio?.close();
     await output.finalize();
-    const buffer = (output.target as BufferTarget).buffer;
-    if (!buffer || buffer.byteLength === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
-    return { blob: new Blob([buffer], { type: "video/mp4" }), thumbnail, durationS: frames / fps, hasAudio: withAudio, width: W, height: H };
+    const outBlob = sink.toBlob();
+    sink.release();
+    if (outBlob.size === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
+    return { blob: outBlob, thumbnail, durationS: frames / fps, hasAudio: withAudio, width: W, height: H };
   } catch (e) {
     if (e instanceof SplitRenderError) throw e;
     if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Exportação cancelada.");

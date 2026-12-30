@@ -1,7 +1,8 @@
-import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample } from "mediabunny";
+import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, QUALITY_HIGH, VideoSample } from "mediabunny";
+import { blobTarget } from "@/lib/media/blob-target";
 import { BT709_LIMITED, CARD_FORMATS, rgbaToI420Limited, type CardContent, type CardStyle, type FocalPoint } from "@reelsflow/domain";
 import { drawCard, imageDrawable, layoutFor, type Drawable } from "./draw";
-import { ensureCardFonts } from "./fonts";
+import { ensureCardStyleFonts } from "@/lib/creative/fonts";
 
 /**
  * Renderização do ARQUIVO FINAL (não é a prévia em HTML): a composição inteira — avatar, nome, @,
@@ -67,12 +68,12 @@ function assertExportable(input: CardRenderInput, layoutBlocking: { message: str
 }
 
 export async function renderCardImage(input: CardRenderInput, type: "image/jpeg" | "image/png" = "image/jpeg"): Promise<Blob> {
-  await ensureCardFonts();
+  await ensureCardStyleFonts(input.style);
   const { width, height } = CARD_FORMATS[input.content.format];
   const { canvas, ctx } = newCanvas(width, height);
   const layout = layoutFor(ctx, input.content, input.style);
   assertExportable(input, layout.blocking);
-  drawCard(ctx, { layout, fit: input.content.fit, focal: input.focal, avatar: input.avatar, media: input.media, watermark: watermarkFor(input) });
+  drawCard(ctx, { layout, fit: input.content.fit, focal: input.focal, avatar: input.avatar, media: input.media, watermark: watermarkFor(input), look: input.style.look, frame: 0 });
   return toBlob(canvas, type, type === "image/jpeg" ? 0.92 : undefined);
 }
 
@@ -86,7 +87,7 @@ export async function renderCardVideo(
   if (typeof VideoEncoder === "undefined") {
     throw new CardRenderError("no_webcodecs", "Este navegador não consegue gerar vídeo. Use o Chrome, Edge ou Safari atualizados no computador.");
   }
-  await ensureCardFonts();
+  await ensureCardStyleFonts(input.style);
   const { width, height } = CARD_FORMATS[input.content.format];
   const { ctx } = newCanvas(width, height, true);
   const layout = layoutFor(ctx, input.content, input.style);
@@ -105,7 +106,8 @@ export async function renderCardVideo(
   const aTrack = await media.getPrimaryAudioTrack().catch(() => null);
   const durationS = await media.computeDuration();
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const sink = blobTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: sink.target });
   const watermark = watermarkFor(input);
   const conversion = await Conversion.init({
     input: media,
@@ -122,7 +124,7 @@ export async function renderCardVideo(
           height: sample.displayHeight,
           draw: (c, sx, sy, sw, sh, dx, dy, dw, dh) => sample.draw(c, sx, sy, sw, sh, dx, dy, dw, dh),
         };
-        drawCard(ctx, { layout, fit: input.content.fit, focal: input.focal, avatar: input.avatar, media: [frame], watermark });
+        drawCard(ctx, { layout, fit: input.content.fit, focal: input.focal, avatar: input.avatar, media: [frame], watermark, look: input.style.look, frame: Math.round(sample.timestamp * 30) });
         // RGB → I420 faixa limitada BT.709 aqui (não no codificador): MP4 sai yuv420p "tv".
         const rgba = ctx.getImageData(0, 0, width, height).data;
         return new VideoSample(rgbaToI420Limited(rgba, width, height, yuv), {
@@ -160,9 +162,10 @@ export async function renderCardVideo(
   } finally {
     opts.signal?.removeEventListener("abort", abort);
   }
-  const buffer = (output.target as BufferTarget).buffer;
-  if (!buffer || buffer.byteLength === 0) throw new CardRenderError("empty_output", "O vídeo gerado ficou vazio.");
-  return { blob: new Blob([buffer], { type: "video/mp4" }), width, height, durationS, hasAudio: Boolean(aTrack) };
+  const outBlob = sink.toBlob();
+  sink.release();
+  if (outBlob.size === 0) throw new CardRenderError("empty_output", "O vídeo gerado ficou vazio.");
+  return { blob: outBlob, width, height, durationS, hasAudio: Boolean(aTrack) };
 }
 
 /** Decodifica uma imagem (respeitando a orientação EXIF) para desenhar no canvas. */

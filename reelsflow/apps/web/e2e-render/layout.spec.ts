@@ -32,7 +32,7 @@ async function mount(page: Page, c = card()) {
 }
 const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!;
 const canvasHash = (page: Page) => page.evaluate(() => {
-  const c = document.querySelector("canvas")!;
+  const c = document.querySelector<HTMLCanvasElement>("canvas[role='img']")!;
   const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
   let h = 0;
   for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]!) | 0;
@@ -48,14 +48,14 @@ for (const [w, h] of [[1366, 768], [1920, 1080]] as const) {
       await page.getByLabel("Arquivo do vídeo").setInputFiles(path.join(FX, "vertical-noaudio.mp4"));
       await expect(page.getByRole("button", { name: "Reproduzir" })).toBeVisible();
       await page.waitForTimeout(300);
-      const c = await box(page, "canvas");
+      const c = await box(page, "canvas[role='img']");
       // inteira na janela, proporção 9:16 preservada, tamanho útil
       expect(c.y).toBeGreaterThanOrEqual(0);
       expect(c.y + c.height).toBeLessThanOrEqual(h);
       expect(c.width / c.height).toBeCloseTo(9 / 16, 2);
       expect(c.height).toBeGreaterThan(h * 0.4);
       // resolução real do arquivo intacta
-      expect(await page.evaluate(() => [document.querySelector("canvas")!.width, document.querySelector("canvas")!.height])).toEqual([1080, 1920]);
+      expect(await page.evaluate(() => [document.querySelector<HTMLCanvasElement>("canvas[role='img']")!.width, document.querySelector<HTMLCanvasElement>("canvas[role='img']")!.height])).toEqual([1080, 1920]);
       // ações acessíveis sem rolar a página
       const save = await box(page, "button:has-text('Salvar rascunho')");
       expect(save.y + save.height).toBeLessThanOrEqual(h);
@@ -68,7 +68,7 @@ for (const [w, h] of [[1366, 768], [1920, 1080]] as const) {
       if (info.sh > info.ch + 1) {
         await form.evaluate((f) => (f.scrollTop = f.scrollHeight));
         await page.waitForTimeout(150);
-        const after = await box(page, "canvas");
+        const after = await box(page, "canvas[role='img']");
         expect([after.x, after.y, after.width, after.height]).toEqual([c.x, c.y, c.width, c.height]);
         expect(await form.evaluate((f) => f.scrollTop)).toBeGreaterThan(0);
         // as abas continuam visíveis no topo do painel durante a rolagem
@@ -82,7 +82,7 @@ for (const [w, h] of [[1366, 768], [1920, 1080]] as const) {
       await page.getByRole("tab", { name: "Exportação" }).click();
       await page.getByLabel("Legenda da postagem").fill("Legenda editada no fim do formulário");
       await expect(page.getByLabel("Legenda da postagem")).toHaveValue("Legenda editada no fim do formulário");
-      const afterTab = await box(page, "canvas");
+      const afterTab = await box(page, "canvas[role='img']");
       expect([afterTab.x, afterTab.y, afterTab.width, afterTab.height]).toEqual([c.x, c.y, c.width, c.height]);
       await page.getByRole("tab", { name: "Conteúdo" }).click();
       await form.evaluate((f) => (f.scrollTop = 0));
@@ -122,10 +122,10 @@ for (const [w, h] of [[1366, 768], [1920, 1080]] as const) {
       for (const [value, ratio, dims] of [["feed", 4 / 5, [1080, 1350]], ["square", 1, [1080, 1080]], ["vertical", 9 / 16, [1080, 1920]]] as const) {
         await page.getByLabel("Formato do arquivo").selectOption(value);
         await page.waitForTimeout(200);
-        const c = await box(page, "canvas");
+        const c = await box(page, "canvas[role='img']");
         expect(c.width / c.height).toBeCloseTo(ratio, 2);
         expect(c.y + c.height).toBeLessThanOrEqual(h);
-        expect(await page.evaluate(() => [document.querySelector("canvas")!.width, document.querySelector("canvas")!.height])).toEqual([...dims]);
+        expect(await page.evaluate(() => [document.querySelector<HTMLCanvasElement>("canvas[role='img']")!.width, document.querySelector<HTMLCanvasElement>("canvas[role='img']")!.height])).toEqual([...dims]);
       }
     });
 
@@ -161,7 +161,7 @@ test.describe("celular 390×844", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const compact = await box(page, "#ec-preview-stage");
     expect(compact.height).toBeLessThan(844 * 0.45);
-    const c = await box(page, "canvas");
+    const c = await box(page, "canvas[role='img']");
     expect(c.width / c.height).toBeCloseTo(9 / 16, 2);
     expect(c.y + c.height).toBeLessThanOrEqual(compact.y + compact.height + 1); // 9:16 inteiro dentro da área
     await page.screenshot({ path: path.join(OUT, "layout-390x844.png") });
@@ -169,7 +169,7 @@ test.describe("celular 390×844", () => {
     // rola a página: a prévia continua visível (fixa abaixo do cabeçalho)
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(200);
-    const stuck = await box(page, "canvas");
+    const stuck = await box(page, "canvas[role='img']");
     expect(stuck.y).toBeGreaterThanOrEqual(56 - 1);
     expect(stuck.y + stuck.height).toBeLessThanOrEqual(844);
     await page.screenshot({ path: path.join(OUT, "layout-390x844-scrolled.png") });
@@ -221,7 +221,7 @@ test.describe("tablet 820×1180 e 1024×768", () => {
       await page.getByLabel("Arquivo do vídeo").setInputFiles(path.join(FX, "vertical-noaudio.mp4"));
       await page.waitForTimeout(300);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      const c = await box(page, "canvas");
+      const c = await box(page, "canvas[role='img']");
       const f = await page.getByRole("form", { name: "Configuração do card" }).boundingBox();
       expect(c.x).toBeGreaterThan(f!.x + f!.width - 1); // prévia à direita do formulário
       expect(c.y + c.height).toBeLessThanOrEqual(h);

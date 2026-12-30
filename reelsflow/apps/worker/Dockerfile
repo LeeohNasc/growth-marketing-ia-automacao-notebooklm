@@ -6,6 +6,9 @@ RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/domain packages/domain
+COPY packages/connectors packages/connectors
+COPY packages/s3 packages/s3
+COPY supabase/functions/_shared supabase/functions/_shared
 COPY apps/worker apps/worker
 RUN pnpm install --frozen-lockfile --filter @reelsflow/worker...
 USER node

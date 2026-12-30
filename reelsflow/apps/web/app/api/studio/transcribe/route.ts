@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
+import { readObjectBytes } from "@/lib/storage/object-store";
+import { reserveEgress } from "@/lib/storage/egress";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { TRANSCRIBE_LANGUAGES, parseWhisperVerbose, type TranscribeLanguage } from "@reelsflow/domain";
+import { TRANSCRIBE_SPOKEN, hasWordTimes, parseWhisperVerbose, transcriptLanguageMismatch, whisperLanguageCode, type TranscribeLanguage, type TranscribeSpoken, type TranscriptSegment } from "@reelsflow/domain";
 import { sameOrigin } from "@/lib/billing/server";
 import { aiServerKey } from "@/lib/ai/server-key";
 import { createClient } from "@/lib/supabase/server";
@@ -53,6 +56,7 @@ const MESSAGES: Record<string, string> = {
   workspace_daily_limit: "Este workspace atingiu o limite diário de transcrição.",
   workspace_monthly_limit: "Este workspace atingiu o limite mensal de transcrição.",
   global_limit: "A transcrição atingiu o limite de uso de hoje.",
+  global_monthly_limit: "A transcrição atingiu o limite de uso deste mês. Ela volta no início do próximo mês.",
   total_limit: "O limite total de transcrição deste ambiente de teste foi atingido.",
   budget_exhausted: "O orçamento de IA de hoje acabou.",
   timeout: "O serviço de transcrição demorou demais.",
@@ -65,13 +69,23 @@ const MESSAGES: Record<string, string> = {
   no_audio: "Este vídeo não tem áudio.",
   invalid_output: "A transcrição voltou incompleta.",
   plan_limit: "Seu plano atingiu o limite mensal de minutos de transcrição.",
+  language_mismatch: "A fala deste vídeo não está no idioma escolhido.",
+  egress_limit: playbackErrorMessage("limit"),
+  egress_capacity: playbackErrorMessage("capacity"),
+  egress_rate: playbackErrorMessage("rate"),
 };
 const STATUS: Record<string, number> = {
   disabled: 503, not_configured: 503, invalid_input: 400, forbidden: 403, media_unavailable: 409, too_long: 413,
   rate_limited: 429, busy: 429, user_daily_limit: 429, workspace_daily_limit: 429, workspace_monthly_limit: 429,
-  global_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
-  duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402,
+  global_limit: 429, global_monthly_limit: 429, total_limit: 429, budget_exhausted: 429, timeout: 504, provider_busy: 503, provider_error: 502,
+  duration_mismatch: 422, invalid_output: 502, content_mismatch: 409, file_too_large: 413, unsupported_format: 415, no_audio: 409, plan_limit: 402, language_mismatch: 422,
+  egress_limit: 402, egress_capacity: 503, egress_rate: 429,
 };
+const LANG_NAME: Record<TranscribeLanguage, string> = { pt: "português", en: "inglês", es: "espanhol" };
+/** Explica que a transcrição é da fala original (não traduz) e o que fazer. */
+const languageMismatchMessage = (detected: string, asked: TranscribeLanguage) =>
+  `A fala deste vídeo parece estar em ${detected}, não em ${LANG_NAME[asked]}. A transcrição usa o idioma da fala ` +
+  `original. Escolha "Detectar automaticamente" em Idioma falado e o idioma desejado em Idioma das legendas para traduzir.`;
 const fail = (code: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ ok: false, code, message: MESSAGES[code] ?? MESSAGES.invalid_input, ...extra }, {
     status: STATUS[code] ?? 400,
@@ -108,8 +122,9 @@ export async function POST(request: NextRequest) {
   }
   const workspace = String(body.workspace ?? "");
   const mediaId = String(body.media ?? "");
-  const language = String(body.language ?? "") as TranscribeLanguage;
-  if (!UUID.test(workspace) || !UUID.test(mediaId) || !TRANSCRIBE_LANGUAGES.includes(language)) return fail("invalid_input");
+  // "auto": o provedor detecta o idioma falado (sem checagem de idioma errado); o idioma detectado volta em `detected`
+  const language = String(body.language ?? "") as TranscribeSpoken;
+  if (!UUID.test(workspace) || !UUID.test(mediaId) || !TRANSCRIBE_SPOKEN.includes(language)) return fail("invalid_input");
 
   const { apiKey, url } = providerConfig();
   const serverKey = aiServerKey();
@@ -148,9 +163,16 @@ export async function POST(request: NextRequest) {
   if (!b.ok) return fail(b.reason ?? "invalid_input", { limit: b.limit, used: b.used, retryAfter: b.retry_after });
 
   if (b.cached) {
-    const { data: t } = await supabase.from("studio_transcripts").select("id, segments, duration_ms").eq("id", b.transcript_id!).maybeSingle();
+    const { data: t } = await supabase.from("studio_transcripts").select("id, segments, duration_ms, detected_language").eq("id", b.transcript_id!).maybeSingle();
     if (!t) return fail("media_unavailable");
-    return NextResponse.json({ ok: true, cached: true, transcript_id: t.id, segments: t.segments, duration_ms: t.duration_ms }, { headers: { "cache-control": "no-store" } });
+    // cache gravado antes desta verificação pode estar no idioma errado: não vira legenda
+    if (language !== "auto") {
+      const wrong = transcriptLanguageMismatch((t.segments ?? []) as TranscriptSegment[]);
+      if (wrong.mismatch) return fail("language_mismatch", { detected: wrong.detected, message: languageMismatchMessage(wrong.detected, language) });
+    }
+    const detected = language === "auto" ? ((t as { detected_language?: string | null }).detected_language ?? null) : language;
+    const wordTimes = hasWordTimes((t.segments ?? []) as TranscriptSegment[]) ? "real" : "none";
+    return NextResponse.json({ ok: true, cached: true, transcript_id: t.id, segments: t.segments, duration_ms: t.duration_ms, detected, wordTimes }, { headers: { "cache-control": "no-store" } });
   }
 
   const started = Date.now();
@@ -167,12 +189,19 @@ export async function POST(request: NextRequest) {
     });
 
   // Bytes do Storage com a sessão do usuário (RLS do bucket) + conferência da versão. Nada chegou ao provedor ainda.
-  const { data: file, error: dlErr } = await supabase.storage.from("media").download(media.storage_path);
-  if (dlErr || !file || file.size > MAX_FILE) {
-    await finish("error", { code: dlErr ? "storage_read" : "file_too_large" });
-    return fail(dlErr ? "media_unavailable" : "file_too_large");
+  // Leitura do vídeo pelo servidor também passa pelo controle de tráfego (concessão, migration 54).
+  const egress = await reserveEgress(supabase, workspace, [media.id], "process");
+  if (egress === "limit" || egress === "capacity" || egress === "rate") {
+    await finish("error", { code: "egress_" + egress });
+    return fail("egress_" + egress);
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Supabase (padrão) ou S3/R2 conforme o workspace (mig 56); sempre com a autorização do usuário.
+  const stored = await readObjectBytes(supabase, media.storage_path);
+  if (!stored || stored.byteLength > MAX_FILE) {
+    await finish("error", { code: !stored ? "storage_read" : "file_too_large" });
+    return fail(!stored ? "media_unavailable" : "file_too_large");
+  }
+  const bytes = new Uint8Array(stored);
   if (createHash("sha256").update(bytes).digest("hex") !== media.sha256) {
     await finish("error", { code: "content_mismatch" });
     return fail("content_mismatch");
@@ -180,13 +209,23 @@ export async function POST(request: NextRequest) {
 
   let out: unknown;
   try {
-    const fd = new FormData();
-    fd.append("file", new Blob([bytes], { type: media.mime_type ?? "application/octet-stream" }), `media.${ext}`);
-    fd.append("model", b.model ?? "whisper-large-v3-turbo");
-    fd.append("language", language);
-    fd.append("response_format", "verbose_json");
-    fd.append("temperature", "0");
-    const res = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: fd, signal: AbortSignal.timeout(providerTimeoutMs()) });
+    const send = (withWords: boolean) => {
+      const fd = new FormData();
+      fd.append("file", new Blob([bytes], { type: media.mime_type ?? "application/octet-stream" }), `media.${ext}`);
+      fd.append("model", b.model ?? "whisper-large-v3-turbo");
+      if (language !== "auto") fd.append("language", language);
+      fd.append("response_format", "verbose_json");
+      fd.append("temperature", "0");
+      if (withWords) {
+        // V4: tempos reais por palavra (o provedor devolve `words` além de `segments`; cobrança por duração do áudio)
+        fd.append("timestamp_granularities[]", "word");
+        fd.append("timestamp_granularities[]", "segment");
+      }
+      return fetch(url, { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: fd, signal: AbortSignal.timeout(providerTimeoutMs()) });
+    };
+    let res = await send(true);
+    // Pedido recusado por parâmetro (400/422, antes de processar o áudio): tenta uma vez sem palavras, no mesmo job.
+    if (res.status === 400 || res.status === 422) res = await send(false);
     if (!res.ok) {
       await finish("error", { code: `http_${res.status}` });
       return fail(res.status === 429 ? "provider_busy" : "provider_error");
@@ -204,11 +243,21 @@ export async function POST(request: NextRequest) {
     await finish("error", { code: parsed.code });
     return fail(parsed.code);
   }
+  const detected = language === "auto" ? whisperLanguageCode((out as { language?: unknown } | null)?.language) : language;
+  const wrong = language === "auto" ? ({ mismatch: false } as const) : transcriptLanguageMismatch(parsed.segments);
+  if (wrong.mismatch) {
+    await finish("error", { code: "language_mismatch" }); // não grava cache nem legenda
+    return fail("language_mismatch", { detected: wrong.detected, message: languageMismatchMessage(wrong.detected, language as TranscribeLanguage) });
+  }
   const { data: done, error: finErr } = await finish("ok", { segments: parsed.segments, durationMs: parsed.durationMs });
   const d = done as unknown as { ok: boolean; reason?: string; transcript_id?: string } | null;
   if (finErr || !d?.ok) return fail(d?.reason ?? "provider_error");
+  if (language === "auto" && detected) {
+    // grava o idioma detectado no cache (para reaproveitar sem custo); falha aqui não invalida a transcrição
+    await supabase.rpc("transcribe_set_detected_language", { p_job: b.job_id!, p_language: detected, p_server_key: serverKey }).then(() => undefined, () => undefined);
+  }
   return NextResponse.json(
-    { ok: true, cached: false, transcript_id: d.transcript_id, segments: parsed.segments, duration_ms: parsed.durationMs },
+    { ok: true, cached: false, transcript_id: d.transcript_id, segments: parsed.segments, duration_ms: parsed.durationMs, detected, wordTimes: parsed.words },
     { headers: { "cache-control": "no-store" } },
   );
 }

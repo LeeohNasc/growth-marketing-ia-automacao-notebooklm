@@ -14,6 +14,7 @@
   "dependencies": {
     "@reelsflow/connectors": "workspace:*",
     "@reelsflow/domain": "workspace:*",
+    "@reelsflow/s3": "workspace:*",
     "@supabase/supabase-js": "2.119.0",
     "pg": "8.23.1",
     "tsx": "4.23.15",

@@ -62,6 +62,10 @@ export type MediaAssetRow = {
   probed_at: string | null;
   default_caption: string | null;
   default_hashtags: string[];
+  /** V5.0 (migration 73): tags desnormalizadas por gatilho e texto de busca sem acento (coluna gerada) */
+  tag_ids: string[];
+  tag_names: string;
+  search_text: string;
   upload_expires_at: string | null;
   deleted_at: string | null;
   created_at: string;
@@ -197,8 +201,16 @@ export type Database = {
           current_period_end: string | null;
           cancel_at_period_end: boolean;
           trial_end: string | null;
+          provider: "stripe" | "asaas" | null;
+          asaas_billing_type: "PIX" | "BOLETO" | "CREDIT_CARD" | "UNDEFINED" | null;
           updated_at: string;
         } & Timestamps;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      billing_payments: {
+        Row: { id: string; workspace_id: string | null; billing_type: string | null; status: string; value_cents: number; due_date: string | null; paid_at: string | null; invoice_url: string | null; created_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -250,7 +262,7 @@ export type Database = {
         Relationships: [];
       };
       studio_transcripts: {
-        Row: { id: string; workspace_id: string; media_id: string; media_sha256: string; language: string; model: string; engine_version: number; duration_ms: number; segments: Json; job_id: string | null; created_by: string | null; created_at: string };
+        Row: { id: string; workspace_id: string; media_id: string; media_sha256: string; language: string; model: string; engine_version: number; duration_ms: number; segments: Json; job_id: string | null; created_by: string | null; created_at: string; detected_language: string | null };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -265,6 +277,24 @@ export type Database = {
         Row: { id: string; workspace_id: string; name: string; created_by: string | null; created_at: string; updated_at: string };
         Insert: { workspace_id: string; name: string; created_by: string };
         Update: { name?: string };
+        Relationships: [];
+      };
+      brand_kits: {
+        Row: { id: string; workspace_id: string; name: string; config: Json; created_by: string | null; created_at: string; updated_at: string };
+        Insert: { workspace_id: string; name: string; config: Json; created_by: string };
+        Update: { name?: string; config?: Json };
+        Relationships: [];
+      };
+      media_tags: {
+        Row: { id: string; workspace_id: string; name: string; color: string | null; created_by: string | null; created_at: string; updated_at: string };
+        Insert: { workspace_id: string; name: string; color?: string | null; created_by: string };
+        Update: { name?: string; color?: string | null };
+        Relationships: [];
+      };
+      media_tag_items: {
+        Row: { tag_id: string; media_asset_id: string; workspace_id: string; added_at: string };
+        Insert: { tag_id: string; media_asset_id: string; workspace_id: string };
+        Update: never;
         Relationships: [];
       };
       collection_items: {
@@ -378,7 +408,8 @@ export type Database = {
       set_card_render_state: { Args: { p_card: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
       attach_card_render: { Args: { p_card: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_editorial_card: { Args: { p_card: string }; Returns: string };
-      set_split_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null }; Returns: CardRenderStatus };
+      set_split_render_state: { Args: { p_project: string; p_state: "rendering" | "error" | "draft"; p_error?: string | null; p_lease?: string | null }; Returns: CardRenderStatus };
+      renew_split_render: { Args: { p_project: string; p_lease: string }; Returns: boolean };
       attach_split_render: { Args: { p_project: string; p_media: string }; Returns: CardRenderStatus };
       duplicate_split_project: { Args: { p_project: string }; Returns: string };
       delete_split_project: { Args: { p_project: string }; Returns: undefined };
@@ -452,6 +483,40 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { workspace_id: string; workspace_name: string; reason: "active_subscription" | "subscription_unconfirmed" }[];
       };
+      platform_admin_details: {
+        Args: { p_days?: number };
+        Returns: Json;
+      };
+      platform_admin_v3: {
+        Args: { p_days?: number; p_category?: string; p_stars?: number };
+        Returns: Json;
+      };
+      admin_hold_create: {
+        Args: { p_scope: string; p_target: string | null; p_provider: string | null; p_justification: string; p_confirm: string };
+        Returns: string;
+      };
+      admin_hold_release: { Args: { p_hold: string; p_justification: string; p_confirm: string }; Returns: undefined };
+      admin_triage_set: {
+        Args: { p_source: string; p_item: string; p_status: string; p_priority: string; p_note: string | null };
+        Returns: undefined;
+      };
+      admin_set_alert_levels: { Args: { p_levels: number[]; p_justification: string }; Returns: undefined };
+      admin_zernio_cleanup_status: { Args: Record<PropertyKey, never>; Returns: Json };
+      admin_fixed_cost_add: {
+        Args: { p_vendor: string; p_description: string; p_amount_cents: number; p_currency: string; p_confirmed: boolean; p_source: string | null; p_justification: string };
+        Returns: string;
+      };
+      admin_fixed_cost_end: { Args: { p_id: string; p_justification: string }; Returns: undefined };
+      feedback_prompt_due: { Args: Record<string, never>; Returns: string | null };
+      feedback_prompt_mark: { Args: { p_kind: string; p_action: string }; Returns: undefined };
+      platform_admin_gate: {
+        Args: Record<string, never>;
+        Returns: string;
+      };
+      platform_admin_overview: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
       account_deletion_paid_periods: {
         Args: Record<string, never>;
         Returns: { workspace_id: string; workspace_name: string; paid_until: string | null }[];
@@ -463,6 +528,10 @@ export type Database = {
       transcribe_finish: {
         Args: { p_job: string; p_token: string; p_status: string; p_segments: Json | null; p_duration_ms: number | null; p_latency_ms: number; p_error_code: string | null; p_server_key: string };
         Returns: Json;
+      };
+      transcribe_set_detected_language: {
+        Args: { p_job: string; p_language: string; p_server_key: string };
+        Returns: boolean;
       };
       transcribe_usage: {
         Args: { p_workspace: string };

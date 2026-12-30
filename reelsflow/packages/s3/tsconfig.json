@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // Só servidor (Node): usa node:crypto. Nunca importar em componentes do navegador.
+  "compilerOptions": { "noEmit": true, "types": ["node"], "lib": ["ES2022", "DOM"] },
+  "include": ["src"]
+}

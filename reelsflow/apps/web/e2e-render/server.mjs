@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
-const roots = { "/fonts/": path.join(here, "../public/fonts"), "/": path.join(here, "site") };
+const roots = { "/fonts/": path.join(here, "../public/fonts"), "/sfx/": path.join(here, "../public/sfx"), "/": path.join(here, "site") };
 const types = { ".css": "text/css", ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".ttf": "font/ttf", ".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".m4a": "audio/mp4" };
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");

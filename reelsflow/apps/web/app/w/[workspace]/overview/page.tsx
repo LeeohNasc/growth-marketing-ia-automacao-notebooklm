@@ -19,7 +19,11 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { can, dailyGains, formatBytes, periodTotal, type ContentMetric } from "@reelsflow/domain";
+import { can, dailyGains, formatBytes, goalsSummary, journeySteps, normalizeGoals, periodTotal, personalizedShortcuts, type ContentMetric } from "@reelsflow/domain";
+import { GoalsDialog } from "@/components/experience/goals-dialog";
+import { GoalsPicker } from "@/components/experience/goals-picker";
+import { JourneyStrip } from "@/components/experience/journey-strip";
+import { PersonalShortcuts } from "@/components/experience/personal-shortcuts";
 import { NetworkIcon } from "@/components/network-icon";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -27,7 +31,7 @@ import { Card } from "@/components/ui/card";
 import { loadContentAnalytics, resolvePeriod } from "@/lib/content-analytics";
 import { STATUS_GROUPS, listJobs, type JobListItem } from "@/lib/jobs";
 import { storageCapacity } from "@/lib/limits";
-import { getProfile, requireWorkspace } from "@/lib/session";
+import { getProfile, listMyWorkspaces, requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { createCardAction, createStudioAction } from "../create/actions";
@@ -116,7 +120,7 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const weekEnd = today.add({ days: 7 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
   const tomorrowStart = today.add({ days: 1 }).toZonedDateTime({ timeZone: tz }).toInstant().toString();
 
-  const [opNow, opPrev, problems, review, planned, accounts, needsReauth, week, lastSeen, scheduledCount, realAccounts, anyMedia, anyJob, ent, content, profile, cap] = await Promise.all([
+  const [opNow, opPrev, problems, review, planned, accounts, needsReauth, week, lastSeen, scheduledCount, realAccounts, anyMedia, anyJob, ent, content, profile, cap, anyProject, anyExported, myWorkspaces] = await Promise.all([
     supabase.rpc("publication_analytics", { p_workspace: ws, p_from: period.fromIso, p_to: period.toIso }),
     supabase.rpc("publication_analytics", { p_workspace: ws, p_from: prev.fromIso, p_to: prev.toIso }),
     supabase.from("publication_jobs").select("id", head).eq("workspace_id", ws).in("status", ["failed_permanent", "needs_review", "uncertain"]),
@@ -136,6 +140,10 @@ export default async function OverviewPage({ params, searchParams }: { params: P
     loadContentAnalytics(ws, both),
     getProfile(user.id),
     storageCapacity(ws),
+    // V6.0: progresso da jornada (só sinais reais)
+    supabase.from("studio_projects").select("id", head).eq("workspace_id", ws),
+    supabase.from("studio_projects").select("id", head).eq("workspace_id", ws).not("rendered_media_id", "is", null),
+    listMyWorkspaces(user.id),
   ]);
 
   // ——— Saudação e resumo do dia ———
@@ -251,6 +259,25 @@ export default async function OverviewPage({ params, searchParams }: { params: P
   const nextStep = steps.find((x) => !x.done);
   const showSteps = doneCount < steps.length;
 
+  // ——— V6.0: objetivos (opcionais) → atalhos e jornada, só com telas existentes e permitidas ———
+  const goals = normalizeGoals(user.user_metadata?.zellon_goals);
+  const goalsAnswered = user.user_metadata?.zellon_goals_answered === true;
+  const xp = { role, seats: typeof e?.limits.seats === "number" ? e.limits.seats : null, workspaceCount: myWorkspaces.length };
+  const personal = goals.length ? personalizedShortcuts(goals, xp) : [];
+  const journey = journeySteps(xp, { media: (anyMedia.count ?? 0) > 0, projects: (anyProject.count ?? 0) > 0, exported: (anyExported.count ?? 0) > 0, scheduled: (anyJob.count ?? 0) > 0 });
+  const personalCard = personal.length > 0 && (
+    <Card className="rounded-2xl p-5 shadow-card" data-testid="personal-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-card-title">Atalhos para você</h2>
+          <p className="truncate text-xs text-muted-foreground">{goalsSummary(goals)}</p>
+        </div>
+        <GoalsDialog initial={goals} />
+      </div>
+      <PersonalShortcuts slug={slug} items={personal} />
+    </Card>
+  );
+
   const accStatus = (a: (typeof accountList)[number]) =>
     a.status === "needs_reauth" ? { label: "Reconectar", cls: "bg-warning/12 text-warning" } : a.paused ? { label: "Pausada", cls: "bg-warning/12 text-warning" } : a.status === "active" ? { label: "Ativa", cls: "bg-success/10 text-success" } : { label: "Inativa", cls: "bg-muted text-muted-foreground" };
 
@@ -277,6 +304,18 @@ export default async function OverviewPage({ params, searchParams }: { params: P
           )
         }
       />
+
+      {!goalsAnswered && (
+        <Card className="rounded-2xl p-5 shadow-card" data-testid="goals-prompt">
+          <h2 className="text-card-title">Como você vai usar a Zellon? <span className="text-sm font-normal text-muted-foreground">(opcional)</span></h2>
+          <p className="mb-3 mt-1 text-sm text-muted-foreground">Escolha um ou mais objetivos para ver atalhos sob medida. Dá para mudar depois em “Personalizar” ou em Minha conta.</p>
+          <GoalsPicker initial={goals} allowDismiss />
+        </Card>
+      )}
+
+      {!brandNew && canCreate && <JourneyStrip slug={slug} steps={journey} />}
+
+      {brandNew && personalCard}
 
       {!brandNew && (
         <>
@@ -323,9 +362,13 @@ export default async function OverviewPage({ params, searchParams }: { params: P
             </Card>
 
             <div className="grid min-w-0 content-start gap-5">
-              {canCreate && (
+              {personalCard}
+              {!personal.length && canCreate && (
                 <Card className="rounded-2xl p-5 shadow-card">
-                  <h2 className="text-card-title">Atalhos</h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-card-title">Atalhos</h2>
+                    {goalsAnswered && <GoalsDialog initial={goals} />}
+                  </div>
                   <div className="mt-3 grid grid-cols-2 gap-2.5">
                     <Link href={`/w/${slug}/create/quick`} className="flex min-w-0 items-center gap-2.5 rounded-xl border p-3 text-sm font-medium transition-colors hover:bg-accent">
                       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-on-tint"><Send className="size-4" aria-hidden /></span>

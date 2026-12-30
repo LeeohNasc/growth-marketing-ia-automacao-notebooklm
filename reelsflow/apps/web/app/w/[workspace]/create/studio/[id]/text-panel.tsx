@@ -5,18 +5,23 @@ import {
   MAX_TEXTS,
   MAX_TEXT_CHARS,
   STUDIO_FONTS,
-  STUDIO_FONT_IDS,
   TEXT_ANIMS,
   TEXT_ANIM_LABEL,
+  TEXT_ANIM_OUT_LABEL,
+  TEXT_LOOPS,
+  TEXT_LOOP_LABEL,
+  MAX_ANIM_S,
+  type TextLoop,
   sanitizeText,
-  type StudioFontId,
   type StudioText,
   type TextAnim,
   formatClock,
 } from "@reelsflow/domain";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
+import { FontPicker } from "@/components/creative/font-picker";
 import { cn } from "@/lib/utils";
+import { LibrarySelect } from "@/components/creative/library-prefs";
 
 type Patch = Partial<Omit<StudioText, "id">>;
 
@@ -143,16 +148,17 @@ export function TextPanel({
           </label>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-[11px] text-muted-foreground">
+            <div className="grid gap-1 text-[11px] text-muted-foreground">
               Fonte
-              <NativeSelect aria-label="Fonte" value={sel.font} onChange={(e) => onUpdate(sel.id, { font: e.target.value as StudioFontId })}>
-                {STUDIO_FONT_IDS.map((f) => (
-                  <option key={f} value={f}>
-                    {STUDIO_FONTS[f].label}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
+              <FontPicker
+                value={sel.font}
+                onChange={(f) => {
+                  const ws = STUDIO_FONTS[f].weights as readonly number[];
+                  const weight = ws.reduce((best, w) => (Math.abs(w - sel.weight) < Math.abs(best - sel.weight) ? w : best), ws[0]!);
+                  onUpdate(sel.id, { font: f, weight });
+                }}
+              />
+            </div>
             <label className="grid gap-1 text-[11px] text-muted-foreground">
               Peso
               <NativeSelect aria-label="Peso da fonte" value={sel.weight} disabled={STUDIO_FONTS[sel.font].weights.length < 2} onChange={(e) => onUpdate(sel.id, { weight: Number(e.target.value) })}>
@@ -222,18 +228,19 @@ export function TextPanel({
             {(["animIn", "animOut"] as const).map((k) => (
               <label key={k} className="grid gap-1 text-[11px] text-muted-foreground">
                 {k === "animIn" ? "Entrada" : "Saída"}
-                <NativeSelect aria-label={k === "animIn" ? "Animação de entrada" : "Animação de saída"} value={sel[k]} onChange={(e) => onUpdate(sel.id, { [k]: e.target.value as TextAnim })}>
-                  {TEXT_ANIMS.map((a) => (
-                    <option key={a} value={a}>
-                      {TEXT_ANIM_LABEL[a]}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <LibrarySelect kind="text-anim" label={k === "animIn" ? "Animação de entrada" : "Animação de saída"} neutral={["none"]} options={TEXT_ANIMS.map((a) => ({ id: a, label: (k === "animOut" && TEXT_ANIM_OUT_LABEL[a]) || TEXT_ANIM_LABEL[a] }))} value={sel[k]} onChange={(v) => onUpdate(sel.id, { [k]: v as TextAnim })} />
               </label>
             ))}
+            <label className="col-span-2 grid gap-1 text-[11px] text-muted-foreground">
+              Contínua (durante todo o texto)
+              <LibrarySelect kind="text-loop" label="Animação contínua" neutral={["none"]} options={TEXT_LOOPS.map((a) => ({ id: a, label: TEXT_LOOP_LABEL[a] }))} value={sel.animLoop ?? "none"} onChange={(v) => onUpdate(sel.id, { animLoop: v === "none" ? undefined : (v as TextLoop) })} />
+            </label>
           </div>
           {(sel.animIn !== "none" || sel.animOut !== "none") &&
-            slider("Duração", sel.animS, 0.1, 2, 0.1, `${sel.animS.toFixed(1)} s`, (v) => onUpdate(sel.id, { animS: v }, `anim-${sel.id}`))}
+            slider("Duração da animação", sel.animS, 0.1, MAX_ANIM_S, 0.1, `${sel.animS.toFixed(1)} s`, (v) => onUpdate(sel.id, { animS: v }, `anim-${sel.id}`))}
+          {(sel.animIn !== "none" || sel.animOut !== "none") && sel.animS > (sel.endS - sel.startS) / 2 && (
+            <p className="text-[11px] text-muted-foreground">O texto dura {(sel.endS - sel.startS).toFixed(1)} s: a animação usa no máximo metade ({((sel.endS - sel.startS) / 2).toFixed(1)} s) em cada ponta.</p>
+          )}
 
           <div className="grid gap-1.5 text-xs">
             <span className="text-muted-foreground">

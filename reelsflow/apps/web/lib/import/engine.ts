@@ -1,4 +1,6 @@
 import "server-only";
+import { listNames, s3Objects } from "@/lib/storage/object-store";
+import { S3_REF, s3Append, s3Finish, s3ImportObjects, s3Offset } from "@/lib/storage/import-sink";
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { createSHA256, type IHasher } from "hash-wasm";
@@ -137,7 +139,16 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
         p_files: [{ name: `${name}.${ext}`, mime, size: first.total, sha256: placeholder }],
       });
       if (bErr || !begun?.[0]) throw new ImportError(/size/.test(bErr?.message ?? "") ? "too_large" : /plan limit: (storage_bytes|infra_storage_\w+|videos)/.test(bErr?.message ?? "") ? "storage_full" : "save_failed");
-      const created = await f(deps.tus.endpoint, {
+      const s3 = await s3ImportObjects(sb, begun[0].storage_path);
+      let ref: string | null = null;
+      if (s3) {
+        ref = S3_REF + (await s3.createMultipart(begun[0].storage_path, mime).catch(() => ""));
+        if (ref === S3_REF) {
+          await sb.rpc("cancel_media_upload", { p_media: begun[0].media_id }).then(() => undefined, () => undefined);
+          throw new ImportError("save_failed");
+        }
+      }
+      const created = s3 ? null : await f(deps.tus.endpoint, {
         method: "POST",
         headers: {
           ...tusHeaders,
@@ -146,15 +157,15 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
           "x-upsert": "false",
         },
       });
-      const loc = created.headers.get("location");
-      if (created.status !== 201 || !loc) {
+      const loc = created ? created.headers.get("location") : ref;
+      if ((created && created.status !== 201) || !loc) {
         await sb.rpc("cancel_media_upload", { p_media: begun[0].media_id }).then(() => undefined, () => undefined);
         throw new ImportError("save_failed");
       }
       hasher = await createSHA256();
       hasher.init();
       e = {
-        v: 1, tus: new URL(loc, deps.tus.endpoint).toString(), media: begun[0].media_id, path: begun[0].storage_path, size: first.total,
+        v: 1, tus: loc.startsWith(S3_REF) ? loc : new URL(loc, deps.tus.endpoint).toString(), media: begun[0].media_id, path: begun[0].storage_path, size: first.total,
         mime, name, validator: (first.res.headers.etag as string | undefined) ?? (first.res.headers["last-modified"] as string | undefined) ?? null,
         offset: 0, hash: b64(hasher.save()), scan: MP4_SCAN_START, retries: 0,
       };
@@ -164,9 +175,17 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
       // ------------------------------------------------ retomada: confere o offset real no Storage
       hasher = await createSHA256();
       hasher.load(b64d(e.hash));
-      const h = await f(e.tus, { method: "HEAD", headers: tusHeaders });
-      const real = Number(h.headers.get("upload-offset"));
-      if (h.status === 404 || h.status === 410 || !Number.isFinite(real)) throw new ImportError("interrupted");
+      let real: number;
+      if (e.tus.startsWith(S3_REF)) {
+        const objects = s3Objects();
+        const off = objects ? await s3Offset(objects, e.path, e.tus.slice(S3_REF.length), TUS_CHUNK) : null;
+        if (off === null) throw new ImportError("interrupted");
+        real = off;
+      } else {
+        const h = await f(e.tus, { method: "HEAD", headers: tusHeaders });
+        real = Number(h.headers.get("upload-offset"));
+        if (h.status === 404 || h.status === 410 || !Number.isFinite(real)) throw new ImportError("interrupted");
+      }
       if (real < e.offset) throw new ImportError("interrupted");
       if (real > e.offset) {
         // parte enviada mas não registrada (queda entre o envio e o salvamento): só recalcula hash e leitura do MP4
@@ -192,12 +211,18 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
       let fill = 0;
       const flush = async () => {
         const body = part.subarray(0, fill);
-        const r = await f(e!.tus, {
-          method: "PATCH",
-          headers: { ...tusHeaders, "upload-offset": String(e!.offset), "content-type": "application/offset+octet-stream" },
-          body,
-        });
-        if (r.status !== 204 || Number(r.headers.get("upload-offset")) !== e!.offset + fill) throw new ImportError("save_failed");
+        if (e!.tus.startsWith(S3_REF)) {
+          const objects = s3Objects();
+          const ok = objects ? await s3Append(objects, e!.path, e!.tus.slice(S3_REF.length), e!.offset, body, TUS_CHUNK).catch(() => false) : false;
+          if (!ok) throw new ImportError("save_failed");
+        } else {
+          const r = await f(e!.tus, {
+            method: "PATCH",
+            headers: { ...tusHeaders, "upload-offset": String(e!.offset), "content-type": "application/offset+octet-stream" },
+            body,
+          });
+          if (r.status !== 204 || Number(r.headers.get("upload-offset")) !== e!.offset + fill) throw new ImportError("save_failed");
+        }
         hasher!.update(body);
         e!.scan = scanMp4(e!.scan, body, e!.offset);
         e!.offset += fill;
@@ -239,6 +264,10 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
     if (e.scan.bad || duration === null || duration <= 0) throw new ImportError("invalid_video");
     if (duration > IMPORT_MAX_DURATION_S) throw new ImportError("too_long");
     const sha = hasher.digest("hex");
+    if (e.tus.startsWith(S3_REF)) {
+      const objects = s3Objects();
+      if (!objects || !(await s3Finish(objects, e.path, e.tus.slice(S3_REF.length), e.size).catch(() => false))) throw new ImportError("save_failed");
+    }
     const { data: dup, error: hErr } = await sb.rpc("finish_media_import_hash", { p_id: importId, p_token: token, p_media: e.media, p_sha: sha });
     if (hErr) throw new ImportError("save_failed");
     if (dup) {
@@ -250,8 +279,7 @@ export async function runImportStep(deps: EngineDeps, importId: string): Promise
     if (st.data === "cancelled") throw new Stop("cancelled");
     const until = Date.now() + (deps.thumbWaitMs ?? 15_000);
     while (Date.now() < until) {
-      const { data: files } = await sb.storage.from("media").list(`${job.workspace_id}/${e.media}`);
-      if ((files ?? []).some((x: { name: string }) => x.name === "thumb.jpg")) break;
+      if ((await listNames(sb, `${job.workspace_id}/${e.media}`)).includes("thumb.jpg")) break;
       await new Promise((r) => setTimeout(r, 1000));
     }
     const { data: cs, error: ccErr } = await sb.rpc("complete_media_upload", { p_media: e.media });

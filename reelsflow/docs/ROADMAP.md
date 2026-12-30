@@ -44,3 +44,29 @@ TikTok (após auditoria), YouTube (após verificação/auditoria), IA (sugestõe
 
 ## Prontidão para produção (além das fases)
 Testes de carga com volume real, monitoramento e alertas ativos, backup/restore testado, revisão de segurança, termos e política revisados juridicamente, plano de incidente, custos medidos — e autorização explícita para deploy.
+
+## Brazil first — RC de dezembro/2026 (atualizado em 23/12/2026)
+- M1–M4 autorizados: preços e catálogo por mercado ✅ · cotas provisórias (50 GB, 150 GB de tráfego estimado, 300 min,
+  300 créditos, 1 conta por rede) em rascunho ✅ · controle de egress (mig 53 na homologação; mig 54 aguardando) ✅ · Stripe
+  teste ⏳ (chave secreta) · beta fechada para 10 convidados pronta, não liberada ✅.
+- Antes da produção: capacidade (R2/plano pago), Stripe hospedado, mig 54, backup do dia, histórico da produção, jurídico.
+- Não iniciado (fora do escopo autorizado): 6.0+.
+
+## Zellon AI — trilha 5.x a 10.0 (atualizado em 21/12/2026)
+O roteiro acima é o da fundação (fases 0–5). A linha Zellon segue `MASTER_BACKLOG.md`; aqui só a ordem macro.
+Regra: **nenhuma versão nova começa com P0 aberto** (hoje: migration 46 na homologação, homologação da estabilização,
+decisões comerciais e plano de atualização da produção).
+
+| Versão | Foco | Estado |
+|---|---|---|
+| 5.0–5.4 | Studio Pro, Auto Clips, legendas, Smart Import, tetos de infraestrutura, UX dos editores | Concluídas na homologação |
+| 5.x RC3 | Velocidade, quadros-chave, transições, 3ª trilha, gravação de microfone | Validada localmente (mídia e microfone simulados) |
+| 5.x estabilização | Prévia 9:16, migrations conferidas, testes de 50 MB e de exportação longa | Concluída localmente (21/12) |
+| Lançamento | Produção atualizada, preços/cotas decididos, publicação real validada | Bloqueado por P0 |
+| 6.0 | Edição em massa; legendas na Tela Dividida | Não iniciado (P2) |
+| 7.0–10.0 | A definir com o proprietário a partir de uso real do beta | Sem escopo aprovado |
+
+
+## 24/12/2026 — ajuste de estratégia
+Fase 1: **só Brasil**, cobrança pelo Asaas. Expansão internacional (Stripe, USD) fica para depois da validação da beta
+brasileira; o código Stripe multimercado permanece testado e desligado para o Brasil.

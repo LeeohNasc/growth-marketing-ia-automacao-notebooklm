@@ -7,16 +7,17 @@ import { layoutFor } from "../lib/editorial/draw";
 import { loadImageDrawable, renderCardImage, renderCardVideo, CardRenderError, type CardRenderInput } from "../lib/editorial/export";
 import { ensureCardFonts } from "../lib/editorial/fonts";
 import { renderPreview } from "../lib/editorial/preview";
-import { normalizeSplit } from "@reelsflow/domain";
+import { normalizeSplit, splitCaptionCues, type CaptionCue } from "@reelsflow/domain";
 import { SplitRenderError, canMixAudio, probeSplitSource, renderSplitVideo } from "../lib/split/render";
 import { normalizeStudio } from "@reelsflow/domain";
 import { renderStudioVideo, type StudioExportOptions } from "../lib/studio/render";
 import { loadWatermarkImage } from "../lib/studio/watermark-draw";
-import { measureSourceLoudness } from "../lib/studio/loudness";
+import { measureSourceLoudness, measureSoundRegions } from "../lib/studio/loudness";
 import { drawTexts, ensureStudioFonts } from "../lib/studio/text-draw";
 import { applyColorLut, buildColorLut, normalizeColor, type StudioText } from "@reelsflow/domain";
 import { captionsOnTimeline, normalizeCaptions } from "@reelsflow/domain";
 import { drawCaptions, ensureCaptionFont } from "../lib/studio/caption-draw";
+import { drawTransition } from "../lib/studio/transition-draw";
 import { extractSpeechAudio } from "../lib/studio/extract-audio";
 
 type Cfg = { content: CardContent; style?: Partial<CardStyle>; focal?: FocalPoint[]; avatar?: string | null; media?: (string | null)[]; logo?: string | null };
@@ -51,11 +52,17 @@ const errInfo = (e: unknown) => (e instanceof CardRenderError ? { error: e.code,
 
 const api = {
   /** Tela Dividida: renderiza com o renderizador REAL e devolve o MP4 (base64) + resumo. */
-  async split(raw: unknown, topUrl: string, bottomUrl: string) {
+  async split(raw: unknown, topUrl: string, bottomUrl: string, captionCues?: CaptionCue[]) {
     try {
       const [top, bottom] = await Promise.all([fetchBlob(topUrl), fetchBlob(bottomUrl)]);
       const t0 = performance.now();
-      const r = await renderSplitVideo(normalizeSplit(raw), { top, bottom });
+      const cfg = normalizeSplit(raw);
+      let captions = null;
+      if (captionCues && cfg.captions) {
+        const [pt, pb] = await Promise.all([probeSplitSource(top), probeSplitSource(bottom)]);
+        captions = { cues: splitCaptionCues(cfg, captionCues, { top: pt.durationS, bottom: pb.durationS }), style: cfg.captions.style };
+      }
+      const r = await renderSplitVideo(cfg, { top, bottom }, { captions });
       return { data: await b64(r.blob), thumb: r.thumbnail ? await b64(r.thumbnail) : null, durationS: r.durationS, hasAudio: r.hasAudio, audioPath: r.audioPath, ms: Math.round(performance.now() - t0) };
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
@@ -89,6 +96,13 @@ const api = {
     } catch (e) {
       return e instanceof SplitRenderError ? { error: e.code, message: e.message } : { error: "unexpected", message: String(e) };
     }
+  },
+
+  /** V3: trechos com som (redução da música durante a fala), como o editor detecta. */
+  async soundRegions(url: string) {
+    const t0 = performance.now();
+    const regions = await measureSoundRegions(await fetchBlob(url));
+    return { regions, ms: Math.round(performance.now() - t0) };
   },
 
   /** Loudness (BS.1770) medida no navegador, como o editor faz ao ligar a normalização. */
@@ -237,6 +251,18 @@ const api = {
     const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
     return { data: await b64(blob), drawn: drawn ? 1 : 0 };
   },
+  /** V2: transição de imagem pela mesma função da prévia/exportação, a partir de dois quadros PNG (base64). */
+  async transition(heldB64: string, incB64: string, kind: string, p: number, W: number, H: number) {
+    // sem gestão de cor: os PNGs do ffmpeg trazem gAMA/cHRM e o navegador os converteria (o MP4 não passa por isso)
+    const load = async (b: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${b}`)).blob(), { colorSpaceConversion: "none" });
+    const [held, inc] = await Promise.all([load(heldB64), load(incB64)]);
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    drawTransition(c.getContext("2d")!, inc, held, kind as never, p, W, H);
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return { data: await b64(blob) };
+  },
   async textPreview(texts: StudioText[], t: number, bg: string, color?: unknown) {
     try {
       await ensureStudioFonts(texts);
@@ -259,6 +285,23 @@ const api = {
     const n = drawTexts(ctx, texts, t, 1080, 1920);
     const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
     return { data: await b64(blob), drawn: n };
+  },
+  /** Creative Library: custo da cor por quadro (ms) em w×h, média e p95 de n quadros (grão muda por quadro). */
+  colorCost(rawColor: unknown, w: number, h: number, n: number) {
+    const lut = buildColorLut(normalizeColor(rawColor));
+    const base = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < base.length; i += 4) { base[i] = (i >> 4) & 255; base[i + 1] = (i >> 9) & 255; base[i + 2] = 128; base[i + 3] = 255; }
+    const buf = new Uint8ClampedArray(base.length);
+    const times: number[] = [];
+    for (let f = 0; f < n; f++) {
+      buf.set(base);
+      const t0 = performance.now();
+      if (lut) applyColorLut(buf, w, lut, 0, w, { frame: f });
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
+    return { avg: times.reduce((a, b) => a + b, 0) / n, p95: times[Math.floor(n * 0.95)]!, heapMB: Math.round(mem / 1e5) / 10 };
   },
   /** Largura do texto com a fonte pedida e com a fonte genérica de reserva (prova de que a fonte certa foi usada). */
   textWidths(text: string, font: string, fallback: string) {

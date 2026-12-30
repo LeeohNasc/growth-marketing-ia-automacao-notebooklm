@@ -67,6 +67,7 @@ export default async function SplitProjectPage({
         project={{
           id: project.id,
           title: project.title,
+          updatedAt: project.updated_at,
           config: normalizeSplit(project.config),
           topMediaId: project.top_media_id,
           bottomMediaId: project.bottom_media_id,

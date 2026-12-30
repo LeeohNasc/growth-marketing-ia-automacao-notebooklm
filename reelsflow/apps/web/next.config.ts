@@ -44,12 +44,16 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@reelsflow/domain"],
+  transpilePackages: ["@reelsflow/domain", "@reelsflow/s3"],
   poweredByHeader: false,
   // O indicador do modo de desenvolvimento cobre o rodapé da barra lateral nas capturas de revisão.
   devIndicators: false,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // efeitos sonoros estáticos (Creative Library V2): cache de 1 dia no navegador (menos tráfego repetido)
+      { source: "/sfx/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=86400" }] },
+    ];
   },
   /**
    * Landing V5 (HTML/CSS/JS estático em public/zellon-landing-pro) na rota "/", sem redirecionamento.

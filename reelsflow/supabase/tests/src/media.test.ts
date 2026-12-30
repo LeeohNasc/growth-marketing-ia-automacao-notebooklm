@@ -111,8 +111,14 @@ describe("biblioteca de mídia", () => {
     it("objetos são visíveis só para membros do workspace", async () => {
       const [m] = await begin(editor, ws.id, [file({ sha256: SHA("e") })]);
       await putObject(editor, m!.storage_path, 2 * MB);
+      // Migration 54: vídeo só é legível depois de egress_reserve (concessão curta), inclusive para membros.
       const seenByViewer = await asUser(viewer, (db) => db.query("select 1 from storage.objects where name = $1", [m!.storage_path]));
-      expect(seenByViewer.rowCount).toBe(1);
+      expect(seenByViewer.rowCount).toBe(0);
+      const granted = await asUser(viewer, async (db) => {
+        await db.query("select public.egress_reserve($1, $2::uuid[], 'preview')", [ws.id, [m!.media_id]]);
+        return db.query("select 1 from storage.objects where name = $1", [m!.storage_path]);
+      });
+      expect(granted.rowCount).toBe(1);
       const seenByOutsider = await asUser(outsider, (db) => db.query("select 1 from storage.objects where name = $1", [m!.storage_path]));
       expect(seenByOutsider.rowCount).toBe(0);
     });

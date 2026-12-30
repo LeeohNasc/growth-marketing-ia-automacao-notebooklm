@@ -1,4 +1,6 @@
 "use client";
+import { getPlaybackAction } from "../../../library/actions";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorTabPanel, EditorTabs } from "@/components/ui/editor-tabs";
@@ -33,6 +35,7 @@ import {
   CARD_FORMATS,
   CARD_FORMAT_KEYS,
   DEFAULT_CARD_STYLE,
+  normalizeCardCreative,
   usesReelsLayout,
   HEADLINE_MAX_CHARS,
   cardPublishRestrictions,
@@ -57,6 +60,9 @@ import type { CardRenderStatus, EditorialCardRow } from "@/lib/database.types";
 import type { Drawable } from "@/lib/editorial/draw";
 import { CardRenderError, renderCardImage, renderCardVideo, type CardRenderInput } from "@/lib/editorial/export";
 import { ensureCardFonts } from "@/lib/editorial/fonts";
+import { ensureCardStyleFonts } from "@/lib/creative/fonts";
+import { LookPanel } from "@/components/creative/look-panel";
+import { FontPicker } from "@/components/creative/font-picker";
 import { renderPreview } from "@/lib/editorial/preview";
 import { uploadFinalRender, waitForRenderVerdict } from "@/lib/editorial/publish-render";
 import { copySource, fetchSource, sourceAccept, sourceHint, uploadSource, validateSource, type LoadedSource, type SourceKind } from "@/lib/editorial/sources";
@@ -140,8 +146,11 @@ export function EditorialEditor(props: {
     return [f[0] ?? { x: 0.5, y: 0.5 }, f[1] ?? { x: 0.5, y: 0.5 }];
   });
   const [style, setStyle] = useState<Style>(() => {
-    const s = (c.style ?? {}) as Partial<Style>;
-    return { ...DEFAULT_CARD_STYLE, ...s, watermark: { ...DEFAULT_CARD_STYLE.watermark, ...(s.watermark ?? {}) } } as Style;
+    const { look: _look, headlineFont: _font, ...s } = (c.style ?? {}) as Partial<Style>;
+    void _look;
+    void _font;
+    // Creative Library: só valores válidos (filtro/fonte desconhecidos são descartados ao abrir)
+    return { ...DEFAULT_CARD_STYLE, ...s, ...normalizeCardCreative((c.style ?? {}) as Partial<Style>), watermark: { ...DEFAULT_CARD_STYLE.watermark, ...(s.watermark ?? {}) } } as Style;
   });
   const [accountId, setAccountId] = useState<string>(c.social_account_id ?? "");
   const [avatar, setAvatar] = useState<Slot>(emptySlot);
@@ -156,6 +165,7 @@ export function EditorialEditor(props: {
   const [dirty, setDirty] = useState(false);
   const [layout, setLayout] = useState<CardLayout | null>(null);
   const [showSafe, setShowSafe] = useState(false);
+  const [compare, setCompare] = useState(false);
   const [lastRender, setLastRender] = useState<{ blob: Blob; name: string } | null>(null);
   const [loadingSources, setLoadingSources] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -227,14 +237,18 @@ export function EditorialEditor(props: {
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    setLayout(renderPreview(canvas, renderInput(mediaKind === "video" ? videoDrawable() : null), { showSafeArea: showSafe }));
-  }, [renderInput, mediaKind, videoDrawable, showSafe]);
+    const frame = Math.round((videoRef.current?.currentTime ?? 0) * 30);
+    setLayout(renderPreview(canvas, renderInput(mediaKind === "video" ? videoDrawable() : null), { showSafeArea: showSafe, frame, compare }));
+  }, [renderInput, mediaKind, videoDrawable, showSafe, compare]);
 
   useEffect(() => {
     let raf = 0;
-    ensureCardFonts().then(() => (raf = requestAnimationFrame(draw)));
+    // Fontes do card + fonte da manchete; se a fonte escolhida falhar, a prévia segue (a exportação avisa e para).
+    ensureCardStyleFonts(style)
+      .catch(() => undefined)
+      .then(() => (raf = requestAnimationFrame(draw)));
     return () => cancelAnimationFrame(raf);
-  }, [draw]);
+  }, [draw, style]);
 
   // Enquanto o vídeo toca, redesenha a cada quadro. O desenho mais recente fica num ref: editar
   // texto/foto durante a reprodução atualiza o próximo quadro SEM reiniciar nem pausar o vídeo.
@@ -322,9 +336,10 @@ export function EditorialEditor(props: {
     setNotice(null);
     setBusy("Carregando o vídeo da Biblioteca…");
     try {
-      const { data } = await supabase.storage.from("media").createSignedUrl(v.storage_path, 600);
-      if (!data?.signedUrl) throw new CardRenderError("fetch", "Não foi possível abrir este vídeo da Biblioteca.");
-      const src = await fetchSource("video", data.signedUrl);
+      // Passa pelo controle de tráfego (concessão de leitura do vídeo, migration 54) em vez de assinar direto no navegador.
+      const { url, reason } = await getPlaybackAction(props.slug, v.id);
+      if (!url) throw new CardRenderError("fetch", reason === "missing" ? "Não foi possível abrir este vídeo da Biblioteca." : playbackErrorMessage(reason));
+      const src = await fetchSource("video", url);
       setMedia((m) => [{ src, path: null, dirty: true, copyFrom: v.storage_path }, m[1]]);
       touch();
     } catch (e) {
@@ -598,7 +613,7 @@ export function EditorialEditor(props: {
       <div className="contents md:grid md:min-h-0 md:flex-1 md:grid-rows-[minmax(0,1fr)]" style={{ gridTemplateColumns: `min(${panelW}px, 42%) minmax(0,1fr)` }}>
         <div className="relative max-md:order-3 md:flex md:min-h-0 md:flex-col md:border-r">
           <form
-            className="scrollbar-rf grid content-start md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain"
+            className="scrollbar-rf relative grid content-start md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain"
             style={{ scrollPaddingTop: "3.75rem", scrollPaddingBottom: "1rem" }}
             onSubmit={(e) => e.preventDefault()}
             onFocusCapture={onFormFocus}
@@ -679,6 +694,11 @@ export function EditorialEditor(props: {
                   <Label htmlFor="ec-scale">Tamanho da fonte da manchete: {Math.round(style.headlineScale * 100)}%</Label>
                   <input id="ec-scale" type="range" min={0.7} max={1} step={0.05} value={style.headlineScale} onChange={(e) => (setStyle({ ...style, headlineScale: Number(e.target.value) }), touch())} disabled={!props.canEdit} />
                   <p className="text-xs text-muted-foreground">Reduza só se precisar: o texto nunca é cortado sem aviso.</p>
+                </div>
+                <div className="grid gap-1">
+                  <Label>Fonte da manchete</Label>
+                  <FontPicker label="Fonte da manchete" value={style.headlineFont ?? "inter"} disabled={!props.canEdit} onChange={(f) => (setStyle({ ...style, ...normalizeCardCreative({ ...style, headlineFont: f }), ...(f === "inter" ? { headlineFont: undefined } : {}) }), touch())} />
+                  <p className="text-xs text-muted-foreground">Nome e @ continuam em Inter. Emoji usam a fonte de emoji do sistema.</p>
                 </div>
               </Section>
 
@@ -800,6 +820,18 @@ export function EditorialEditor(props: {
                     )}
                   </>
                 )}
+              </Section>
+              <Section title="Cor da mídia">
+                <LookPanel
+                  value={style.look}
+                  disabled={!props.canEdit}
+                  onChange={(next) => (setStyle((st) => ({ ...st, look: next ?? undefined })), touch())}
+                  source={() => (mediaKind === "video" ? videoRef.current : drawableToCanvas(media[0].src?.drawable ?? null))}
+                  sourceKey={`${mediaKind}:${media[0].path ?? ""}:${Boolean(media[0].src)}`}
+                  compare={compare}
+                  onCompare={setCompare}
+                  note={mediaKind === "image_pair" ? "Aplicado às duas fotos. Textos, avatar e fundo não recebem filtro. A prévia usa o mesmo cálculo do arquivo final; a mídia original não é alterada." : "Aplicado à foto ou ao vídeo inteiro. Textos, avatar e fundo não recebem filtro. A prévia usa o mesmo cálculo do arquivo final; a mídia original não é alterada."}
+                />
               </Section>
             </EditorTabPanel>
 
@@ -1041,6 +1073,19 @@ export function EditorialEditor(props: {
       </form>
     </div>
   );
+}
+
+/** Miniatura (até 240 px) de uma mídia já decodificada, para a galeria de filtros. */
+function drawableToCanvas(d: Drawable | null): HTMLCanvasElement | null {
+  if (!d || !d.width || !d.height) return null;
+  const k = Math.min(1, 240 / Math.max(d.width, d.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(d.width * k));
+  c.height = Math.max(1, Math.round(d.height * k));
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  d.draw(ctx, 0, 0, d.width, d.height, 0, 0, c.width, c.height);
+  return c;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

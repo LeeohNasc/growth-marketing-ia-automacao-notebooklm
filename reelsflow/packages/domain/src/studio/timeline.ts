@@ -1,3 +1,4 @@
+import { normalizeSfxList, type StudioSfx } from "./sfx";
 import { clipSpeed, freezeLength, normalizeAdvanced, sourceAt, type ClipAdvanced, type ClipKeyframe } from "./advanced";
 /**
  * Zellon AI Studio — linha do tempo de vídeos curtos. Regras puras, sem I/O.
@@ -10,7 +11,7 @@ import { clipSpeed, freezeLength, normalizeAdvanced, sourceAt, type ClipAdvanced
 
 import { MAX_TEXTS, normalizeText, normalizeTexts, type StudioText } from "./text";
 import { normalizeColor, type ClipColor } from "./color";
-import { MAX_CLIP_FADE_S, fadeEnvelope, normalizeAudio, normalizeGain, type StudioAudio } from "./audio";
+import { DUCK_ATTACK_S, DUCK_RELEASE_S, MAX_CLIP_FADE_S, fadeEnvelope, normalizeAudio, normalizeGain, trackMuted, type StudioAudio } from "./audio";
 
 export const STUDIO_OUTPUT = { width: 1080, height: 1920, fps: 30 } as const;
 
@@ -131,6 +132,8 @@ export type StudioConfig = {
   watermark?: StudioWatermark;
   /** 2ª trilha de vídeo (PiP / tela dividida), em tempo absoluto; ausente = sem sobreposição. */
   overlays?: StudioOverlay[];
+  /** Efeitos sonoros (Creative Library V2), em tempo absoluto; ausente = nenhum (projetos antigos). */
+  sfx?: StudioSfx[];
 };
 
 export const WATERMARK_POSITIONS = ["tl", "tr", "bl", "br"] as const;
@@ -462,7 +465,62 @@ export function musicGainAt(cfg: StudioConfig, t: number): number {
   let g = 1;
   if (fi > 0 && t - w.from < fi) g = Math.min(g, (t - w.from) / fi);
   if (fo > 0 && w.to - t < fo) g = Math.min(g, (w.to - t) / fo);
-  return clamp(g, 0, 1) * m.volume;
+  return clamp(g, 0, 1) * m.volume * (trackMuted(cfg.audio, "music") ? 0 : 1) * duckGainAt(cfg, t);
+}
+
+const duckCache = new WeakMap<StudioConfig, [number, number][]>();
+/**
+ * Trechos da LINHA DO TEMPO em que algum clipe com áudio audível tem som (a partir de `audio.speech`, em segundos da
+ * origem). Derivado dos clipes a cada configuração: cortar, mover ou mudar a velocidade mantém os trechos certos.
+ */
+export function duckRegions(cfg: StudioConfig): [number, number][] {
+  const hit = duckCache.get(cfg);
+  if (hit) return hit;
+  const out: [number, number][] = [];
+  const speech = cfg.audio?.speech;
+  if (speech && !trackMuted(cfg.audio, "video")) {
+    const starts = clipStarts(cfg);
+    cfg.clips.forEach((c, i) => {
+      if (clipGain(c) === 0 || freezeLength(c)) return;
+      const sp = clipSpeed(c);
+      for (const [a, b] of speech[c.mediaId] ?? []) {
+        const from = Math.max(a, c.inS), to = Math.min(b, c.outS);
+        if (to > from) out.push([starts[i]! + (from - c.inS) / sp, starts[i]! + (to - c.inS) / sp]);
+      }
+    });
+  }
+  out.sort((x, y) => x[0] - y[0]);
+  const merged: [number, number][] = [];
+  for (const r of out) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1] + DUCK_ATTACK_S + DUCK_RELEASE_S) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  duckCache.set(cfg, merged);
+  return merged;
+}
+
+/** Ganho da música pela redução automática: 1 fora da fala; 1 − duck dentro; rampas lineares de ataque e liberação. */
+export function duckGainAt(cfg: StudioConfig, t: number): number {
+  const duck = cfg.audio?.duck ?? 0;
+  if (!duck) return 1;
+  const regions = duckRegions(cfg);
+  if (!regions.length) return 1;
+  // busca binária do último trecho que começa antes de t + ataque
+  let lo = 0, hi = regions.length - 1, k = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (regions[mid]![0] - DUCK_ATTACK_S <= t) { k = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  let env = 0;
+  for (const j of [k, k + 1]) {
+    const r = regions[j];
+    if (!r) continue;
+    const [a, b] = r;
+    const e = t < a ? 1 - (a - t) / DUCK_ATTACK_S : t <= b ? 1 : 1 - (t - b) / DUCK_RELEASE_S;
+    env = Math.max(env, clamp(e, 0, 1));
+  }
+  return 1 - duck * env;
 }
 
 /** Ganho do áudio original do clipe (0 se mudo). */
@@ -473,7 +531,7 @@ export const clipGain = (c: Pick<StudioClip, "volume" | "muted">) => (c.muted ? 
  * que vale para a mistura inteira — ver `masterGain`).
  */
 export function clipGainAt(cfg: StudioConfig, c: StudioClip, localS: number): number {
-  if (freezeLength(c)) return 0;
+  if (freezeLength(c) || trackMuted(cfg.audio, "video")) return 0;
   const g = clipGain(c);
   if (g === 0) return 0;
   return g * fadeEnvelope(localS, clipDuration(c), c.fadeInS, c.fadeOutS) * normalizeGain(cfg.audio, c.mediaId);
@@ -584,6 +642,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
   const format = (STUDIO_FORMATS as readonly unknown[]).includes(r.format) && r.format !== "9:16" ? (r.format as StudioFormat) : null;
   const watermark = normalizeWatermark(r.watermark);
   const overlays = normalizeOverlays(r.overlays, totalDuration(base));
+  const sfx = normalizeSfxList(r.sfx);
   return {
     ...base,
     ...(audio ? { audio } : {}),
@@ -591,6 +650,7 @@ export function normalizeStudio(raw: unknown): StudioConfig {
     ...(format ? { format } : {}),
     ...(watermark ? { watermark } : {}),
     ...(overlays.length ? { overlays } : {}),
+    ...(sfx.length ? { sfx } : {}),
   };
 }
 

@@ -96,3 +96,9 @@ Depois de qualquer troca, o webhook relê a assinatura e aplica plano e versão;
   fluxo de troca, cancelar e reativar, axe 0 violações (claro e escuro), 390 e 320 px sem rolagem lateral.
 - **Não testado:** portal e checkout reais da Stripe (sem chave de teste neste ambiente); `stripe-portal-setup.mjs`
   não foi executado.
+
+
+## Provedores (24/12/2026)
+Mercado brasileiro: **Asaas** (Pix, boleto, cartão) — ver `ASAAS.md`. Stripe: mantida para assinantes existentes e para a
+expansão internacional futura; **desligada para novas contratações brasileiras** (mig 55). O formulário Stripe só aparece
+quando o mercado do catálogo usa Stripe.

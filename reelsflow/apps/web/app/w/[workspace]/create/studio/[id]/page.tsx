@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { can, normalizeStudio, mediaDisplayNames } from "@reelsflow/domain";
+import { can, normalizeBrandKit, normalizeStudio, mediaDisplayNames } from "@reelsflow/domain";
 import { StudioShell } from "@/components/studio-shell";
 import { requireWorkspace } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
@@ -49,6 +49,9 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
     .order("created_at", { ascending: false })
     .limit(100);
 
+  // V5.0: kits de identidade visual (só leitura aqui; aplicar copia o estilo para o projeto)
+  const { data: kits, error: kitsErr } = await supabase.from("brand_kits").select("id, name, config").eq("workspace_id", workspace.id).order("name").limit(20);
+
   return (
     <StudioShell
       backHref={`/w/${slug}/create`}
@@ -65,6 +68,7 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
         captionsAvailable={"captions" in project}
         library={library}
         images={(imgs ?? []).map((m) => ({ id: m.id, name: m.name }))}
+        brandKits={kitsErr ? undefined : (kits ?? []).map((k) => ({ id: k.id, name: k.name, kit: normalizeBrandKit(k.config) }))}
       />
     </StudioShell>
   );

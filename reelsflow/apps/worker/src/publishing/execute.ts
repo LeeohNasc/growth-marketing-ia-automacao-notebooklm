@@ -290,13 +290,15 @@ async function handleFailure(
 
   // A plataforma ainda processa o vídeo (container criado e salvo no checkpoint): volta em
   // ~1 min para o MESMO container sem gastar tentativa. O conector impõe o prazo total.
-  if (err.code && NO_ATTEMPT_WAIT_CODES.has(err.code)) {
+  // Limite de requisições (429 do provedor ou recusa local do orçamento) também espera sem gastar tentativa:
+  // é capacidade do Zellon AI, não defeito da publicação — num pico, gastar tentativas viraria falha definitiva.
+  if ((err.code && NO_ATTEMPT_WAIT_CODES.has(err.code)) || err.errorClass === "rate_limited") {
     const delay = Math.max(30, err.retryAfterSeconds ?? 60);
-    if (SERVER_CONFIG_CODES[err.code]) {
+    if (err.code && SERVER_CONFIG_CODES[err.code]) {
       // Um alerta por problema (repetições só incrementam o contador); o cliente não é culpado.
       await db.query("select app.raise_ops_alert($1, 'critical', null, $2, $3::jsonb, $1)", [
         err.code,
-        SERVER_CONFIG_CODES[err.code],
+        SERVER_CONFIG_CODES[err.code]!,
         JSON.stringify({ last_job_id: claimed.id, provider_message: err.message.slice(0, 200) }),
       ]);
       log.error("server configuration problem; publication waiting", { job_id: claimed.id, code: err.code });
@@ -307,7 +309,8 @@ async function handleFailure(
     return "failed_retryable";
   }
 
-  const retryable = err.errorClass === "transient" || err.errorClass === "rate_limited" || err.errorClass === "timeout" || err.errorClass === "unknown";
+  // (rate_limited já saiu acima, sem gastar tentativa)
+  const retryable = err.errorClass === "transient" || err.errorClass === "timeout" || err.errorClass === "unknown";
   const rule = await getRule(db, claimed.workspace_id, "retry_transient");
   const maxAttempts = rule.enabled ? Math.min(claimed.max_attempts, Number(rule.params.max_attempts) || claimed.max_attempts) : 1;
 
@@ -338,13 +341,16 @@ export async function reconcileUncertain(deps: Omit<PublishDeps, "leaseSeconds">
   const { db, log, workerId } = deps;
   // Reivindica com lease (status continua 'uncertain'): dois workers nunca reconciliam o mesmo item.
   const { rows } = await db.query<{ id: string; workspace_id: string; external_checkpoint: Record<string, unknown> | null; reconcile_attempts: number }>(
-    `update public.publication_jobs j set lease_owner = $3, lease_expires_at = now() + interval '2 minutes'
-      where j.id in (
+    // CTE: LIMIT + SKIP LOCKED avaliados uma única vez (ver claimPublications).
+    `with picked as (
         select id from public.publication_jobs
          where status = 'uncertain' and updated_at < now() - make_interval(secs => $2)
            and (reconcile_attempts = 0 or next_attempt_at <= now())
            and (lease_expires_at is null or lease_expires_at < now())
          order by updated_at limit $1 for update skip locked)
+     update public.publication_jobs j set lease_owner = $3, lease_expires_at = now() + interval '2 minutes'
+       from picked
+      where j.id = picked.id
      returning j.id, j.workspace_id, j.external_checkpoint, j.reconcile_attempts`,
     [limit, minAgeSeconds, workerId],
   );

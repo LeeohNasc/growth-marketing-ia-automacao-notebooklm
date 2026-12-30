@@ -28,7 +28,7 @@ export function TopBar({ workspaceName, className }: { workspaceName: string; cl
     if (here.section.path !== here.item.sections[0]!.path) crumbs.push({ label: sectionLabel(t, here.section) });
   }
   return (
-    <header className={cn("sticky top-0 z-30 h-[3.75rem] items-center gap-3 border-b bg-background/85 px-7 backdrop-blur-md", className)}>
+    <header data-app-chrome className={cn("sticky top-0 z-30 h-[3.75rem] items-center gap-3 border-b bg-background/85 px-7 backdrop-blur-md", className)}>
       <nav aria-label={t.shell.youAreHere} className="min-w-0">
         <ol className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
           {crumbs.map((c, i) => {

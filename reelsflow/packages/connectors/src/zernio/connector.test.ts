@@ -156,6 +156,22 @@ describe("ZernioConnector — erros HTTP e duplicação", () => {
     expect(err).toMatchObject({ errorClass: "permanent", code: "zernio_duplicate_content" });
   });
 
+  it("409 duplicate_content apontando o NOSSO post (mesmo externalId): adota, não falha nem cria outro", async () => {
+    const z = fakeZernio((r) =>
+      r.path === `accounts/${ACC}` ? { body: { account } }
+      : r.method === "POST" ? { status: 409, body: { error: { code: "duplicate_content", message: "dup", details: { existingPostId: "post1" } } } }
+      : r.method === "GET" && r.path === "posts/post1" ? { body: published }
+      : undefined);
+    const res = await conn(z.client).publish(input(), sink().io);
+    expect(res.externalId).toBe("17900000000000001");
+    expect(z.count("POST", "posts")).toBe(1);
+  });
+
+  it("409 no formato oficial aninhado { error: { code } } é reconhecido (idempotency_conflict espera)", async () => {
+    const err = await conn(withCreate({ status: 409, body: { error: { code: "idempotency_conflict", message: "busy" } }, headers: { "retry-after": "7" } }).client).publish(input(), sink().io).catch((e) => e);
+    expect(err).toMatchObject({ errorClass: "transient", retryAfterSeconds: 7 });
+  });
+
   it("409 idempotency_conflict (mesmo pedido em processamento): espera e repete", async () => {
     const err = await conn(withCreate({ status: 409, body: { error: "busy", code: "idempotency_conflict" }, headers: { "retry-after": "5" } }).client).publish(input(), sink().io).catch((e) => e);
     expect(err).toMatchObject({ errorClass: "transient", retryAfterSeconds: 5 });

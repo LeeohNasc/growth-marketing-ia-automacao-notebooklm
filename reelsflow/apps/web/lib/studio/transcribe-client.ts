@@ -6,17 +6,18 @@
  *     envia à Biblioteca como áudio, espera a análise (duração) e transcreve esse áudio — o tempo é o mesmo do vídeo.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { TranscribeLanguage, TranscriptSegment } from "@reelsflow/domain";
+import type { TranscribeSpoken, TranscriptSegment } from "@reelsflow/domain";
 import { uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
 import { extractSpeechAudio } from "./extract-audio";
 
 export type TranscribeStep = "requesting" | "extracting" | "uploading" | "waiting" | "transcribing";
-export type TranscribeResult = { ok: true; segments: TranscriptSegment[]; cached: boolean } | { ok: false; code: string; message: string };
+/** `detected`: idioma falado (código curto) quando pedido "auto"; o idioma pedido nos demais casos; null se desconhecido. */
+export type TranscribeResult = { ok: true; segments: TranscriptSegment[]; cached: boolean; detected: string | null } | { ok: false; code: string; message: string };
 
-type RouteReply = { ok?: boolean; code?: string; message?: string; segments?: unknown; cached?: boolean };
+type RouteReply = { ok?: boolean; code?: string; message?: string; segments?: unknown; cached?: boolean; detected?: unknown };
 
-async function callRoute(workspace: string, media: string, language: TranscribeLanguage, signal?: AbortSignal): Promise<RouteReply> {
+async function callRoute(workspace: string, media: string, language: TranscribeSpoken, signal?: AbortSignal): Promise<RouteReply> {
   const res = await fetch("/api/studio/transcribe", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -28,7 +29,7 @@ async function callRoute(workspace: string, media: string, language: TranscribeL
 
 const asResult = (r: RouteReply): TranscribeResult =>
   r.ok && Array.isArray(r.segments)
-    ? { ok: true, segments: r.segments as TranscriptSegment[], cached: Boolean(r.cached) }
+    ? { ok: true, segments: r.segments as TranscriptSegment[], cached: Boolean(r.cached), detected: typeof r.detected === "string" ? r.detected : null }
     : { ok: false, code: r.code ?? "error", message: r.message ?? "Não foi possível transcrever agora." };
 
 /**
@@ -57,7 +58,7 @@ export async function transcribeMedia(args: {
   workspaceId: string;
   mediaId: string;
   mediaName: string;
-  language: TranscribeLanguage;
+  language: TranscribeSpoken;
   getBlob: () => Promise<Blob>;
   signal?: AbortSignal;
   onStep?: (s: TranscribeStep, progress?: number) => void;

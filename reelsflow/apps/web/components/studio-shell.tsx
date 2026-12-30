@@ -36,8 +36,11 @@ export function StudioShell({
   bare?: boolean;
   children: React.ReactNode;
 }) {
+  // Editores (fill): tela cheia, de borda a borda, com os tokens do Editor de vídeo (.zellon-editor em globals.css).
+  // A navegação geral do app some enquanto a moldura existe ([data-editor-fullscreen]) e volta ao sair.
   const frame = cn(
-    "dark flex w-full flex-col rounded-2xl border bg-background text-foreground shadow-lg",
+    "dark flex w-full flex-col bg-background text-foreground",
+    fill ? "zellon-editor" : "rounded-2xl border shadow-lg",
     bare
       ? "md:overflow-hidden"
       : fill

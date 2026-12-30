@@ -1,5 +1,6 @@
 import "server-only";
-import { ilikePattern } from "@reelsflow/domain";
+import { signReadUrls } from "@/lib/storage/object-store";
+import { searchPattern } from "@reelsflow/domain";
 import type { MediaAssetRow } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,6 +13,10 @@ export type LibraryQuery = {
   collection?: string;
   trash?: boolean;
   page?: number;
+  /** V5.0: ids de tags; o vídeo precisa ter TODAS (E) */
+  tags?: string[];
+  /** V5.0: vídeo | imagem | áudio */
+  kind?: string;
 };
 
 export type LibraryItem = Pick<
@@ -35,12 +40,14 @@ export type LibraryItem = Pick<
   | "deleted_at"
   | "thumbnail_path"
   | "kind"
+  | "tag_ids"
 > & { thumbUrl: string | null; position?: number; collectionIds: string[] };
 
 const COLUMNS =
-  "id, name, original_filename, status, failure_reason, size_bytes, duration_ms, width, height, fps, video_codec, audio_codec, compatibility, default_caption, default_hashtags, created_at, deleted_at, thumbnail_path, kind";
+  "id, name, original_filename, status, failure_reason, size_bytes, duration_ms, width, height, fps, video_codec, audio_codec, compatibility, default_caption, default_hashtags, created_at, deleted_at, thumbnail_path, kind, tag_ids";
 
 const STATUSES = new Set(["uploaded", "processing", "ready", "failed"]);
+const KINDS = new Set(["video", "image", "audio"]);
 
 /** Lista paginada da biblioteca. Todas as consultas passam pela RLS do usuário. */
 export async function listMedia(workspaceId: string, query: LibraryQuery) {
@@ -64,7 +71,11 @@ export async function listMedia(workspaceId: string, query: LibraryQuery) {
   if (query.status && STATUSES.has(query.status)) {
     req = query.status === "processing" ? req.in("status", ["uploaded", "processing"]) : req.eq("status", query.status as "ready" | "failed");
   }
-  if (query.q?.trim()) req = req.ilike("name", ilikePattern(query.q));
+  // V5.0: nome, nome original, legenda padrão e tags, sem acento nem caixa (search_text já vem dobrado do banco)
+  const pattern = query.q ? searchPattern(query.q) : null;
+  if (pattern) req = req.like("search_text", pattern);
+  if (query.tags?.length) req = req.contains("tag_ids", query.tags);
+  if (query.kind && KINDS.has(query.kind)) req = req.eq("kind", query.kind as "video" | "image" | "audio");
   if (positions) req = req.in("id", positions.size ? [...positions.keys()] : ["00000000-0000-0000-0000-000000000000"]);
 
   const sort = query.sort ?? (positions ? "manual" : "newest");
@@ -105,10 +116,8 @@ export async function listMedia(workspaceId: string, query: LibraryQuery) {
 export async function signPaths(paths: string[], expiresIn: number): Promise<Map<string, string>> {
   if (!paths.length) return new Map();
   const supabase = await createClient();
-  const { data } = await supabase.storage.from("media").createSignedUrls(paths, expiresIn);
-  const out = new Map<string, string>();
-  for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) out.set(d.path, d.signedUrl);
-  return out;
+  // Supabase (padrão): assinatura pelo usuário + RLS. S3/R2 (preparado): pré-assinatura do servidor, só workspaces do usuário.
+  return signReadUrls(supabase, paths, expiresIn);
 }
 
 /**
@@ -131,5 +140,13 @@ export async function signThumbs(paths: string[], expiresIn: number): Promise<Ma
 export async function listCollections(workspaceId: string) {
   const supabase = await createClient();
   const { data } = await supabase.from("collections").select("id, name").eq("workspace_id", workspaceId).order("name");
+  return data ?? [];
+}
+
+export type LibraryTag = { id: string; name: string; color: string | null };
+/** V5.0: tags do workspace (RLS: membros leem). */
+export async function listTags(workspaceId: string): Promise<LibraryTag[]> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("media_tags").select("id, name, color").eq("workspace_id", workspaceId).order("name").limit(200);
   return data ?? [];
 }

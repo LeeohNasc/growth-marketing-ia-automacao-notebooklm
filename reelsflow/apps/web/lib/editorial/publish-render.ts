@@ -1,4 +1,5 @@
 "use client";
+import { putMediaObject } from "@/lib/storage/client-upload";
 import { planLimitMessage } from "@/lib/limits-messages";
 import { createSHA256 } from "hash-wasm";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -38,14 +39,14 @@ export async function uploadFinalRender(
     throw new CardRenderError("begin", planLimitMessage(beginErr?.message) ?? "Não foi possível registrar o arquivo final.");
   }
   args.onStep?.("uploading");
-  const { error: upErr } = await supabase.storage.from("media").upload(row.storage_path, render.blob, { contentType: render.mime, upsert: false });
+  const { error: upErr } = await putMediaObject(supabase, row.storage_path, render.blob, render.mime);
   if (upErr) {
     await supabase.rpc("cancel_media_upload", { p_media: row.media_id });
     throw new CardRenderError("upload", "Falha ao enviar o arquivo final. Tente novamente; nada foi publicado.");
   }
   if (render.mime === "video/mp4" && render.thumbnail) {
     // Miniatura opcional (o worker na Edge Function não gera miniatura de vídeo).
-    await supabase.storage.from("media").upload(`${workspaceId}/${row.media_id}/thumb.jpg`, render.thumbnail, { contentType: "image/jpeg", upsert: false });
+    await putMediaObject(supabase, `${workspaceId}/${row.media_id}/thumb.jpg`, render.thumbnail, "image/jpeg");
   }
   args.onStep?.("finalizing");
   const { data: completed, error: compErr } = await supabase.rpc("complete_media_upload", { p_media: row.media_id });

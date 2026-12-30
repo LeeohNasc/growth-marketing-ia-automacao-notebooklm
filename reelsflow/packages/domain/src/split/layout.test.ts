@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SPLIT, coverCrop, mixPcm, normalizeSplit, outputDuration, sourceTime, splitRects, swapSlots, validateSplit, type SplitConfig } from "./layout";
+import { DEFAULT_SPLIT, defaultSplitCaptions, splitCaptionCues, splitDividerY, coverCrop, mixPcm, normalizeSplit, outputDuration, sourceTime, splitRects, swapSlots, validateSplit, type SplitConfig } from "./layout";
 
 const cfg = (over: Partial<SplitConfig> = {}): SplitConfig => ({ ...DEFAULT_SPLIT, top: { ...DEFAULT_SPLIT.top }, bottom: { ...DEFAULT_SPLIT.bottom }, ...over });
 const src = (durationS: number, hasAudio = true) => ({ durationS, hasAudio, width: 1920, height: 1080 });
@@ -98,5 +98,41 @@ describe("mistura de áudio", () => {
   it("soma com ganho, limita em ±1 e completa a fonte curta com silêncio", () => {
     const out = mixPcm(new Float32Array([0.5, 0.8, 0.2]), new Float32Array([0.5, 0.8]), 1, 0.5, 4);
     expect([...out].map((v) => Number(v.toFixed(2)))).toEqual([0.75, 1, 0.2, 0]);
+  });
+});
+
+describe("legendas da tela dividida", () => {
+  const cues = [
+    { id: "a", s: 1, e: 3, t: "um" },
+    { id: "b", s: 4, e: 6, t: "dois", words: [{ s: 4, e: 5, w: "do" }, { s: 5, e: 6, w: "is" }] },
+    { id: "c", s: 9, e: 12, t: "fora" },
+  ];
+  const base = { ...DEFAULT_SPLIT, captions: { ...defaultSplitCaptions(DEFAULT_SPLIT), source: "top" as const } };
+  it("padrão: fonte = áudio escolhido, posição na divisa", () => {
+    const d = defaultSplitCaptions({ ...DEFAULT_SPLIT, ratio: "60/40", audio: { ...DEFAULT_SPLIT.audio, mode: "bottom" } });
+    expect(d.source).toBe("bottom");
+    expect(d.style.y).toBeCloseTo(0.6, 2);
+    expect(splitDividerY("50/50")).toBeCloseTo(0.5, 3);
+  });
+  it("recorta ao trecho e desloca pelo início", () => {
+    const cfg = { ...base, top: { ...base.top, startS: 2, endS: 8 } };
+    const out = splitCaptionCues(cfg, cues, { top: 20, bottom: 20 });
+    expect(out.map((c) => [c.start, c.end, c.t])).toEqual([[0, 1, "um"], [2, 4, "dois"]]);
+    expect(out[1]!.words).toEqual([{ w: "do", s: 2, e: 3 }, { w: "is", s: 3, e: 4 }]);
+  });
+  it("secundário em loop repete a cada volta e corta no fim do vídeo final", () => {
+    const cfg = { ...base, main: "bottom" as const, duration: "loop_other" as const, top: { ...base.top, startS: 0, endS: 7 }, captions: { ...base.captions, source: "top" as const } };
+    const out = splitCaptionCues(cfg, cues, { top: 20, bottom: 16 });
+    expect(out.map((c) => c.start)).toEqual([1, 4, 8, 11, 15]);
+    expect(out.at(-1)!.end).toBe(16);
+  });
+  it("desligadas ou sem trechos: nada", () => {
+    expect(splitCaptionCues({ ...base, captions: { ...base.captions, on: false } }, cues, { top: 20, bottom: 20 })).toEqual([]);
+    expect(splitCaptionCues(base, [], { top: 20, bottom: 20 })).toEqual([]);
+  });
+  it("normaliza: inválido vira padrão seguro; ausente fica null", () => {
+    expect(normalizeSplit({}).captions).toBeNull();
+    const n = normalizeSplit({ captions: { on: true, source: "x", language: "fr", style: { preset: "karaoke" } } }).captions!;
+    expect([n.on, n.source, n.language, n.style.preset]).toEqual([true, "top", "pt", "karaoke"]);
   });
 });

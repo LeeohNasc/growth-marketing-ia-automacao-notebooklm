@@ -13,6 +13,8 @@ export default defineConfig({
   workers: 1,
   timeout: 180_000,
   reporter: [["list"]],
-  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off" },
+  // Microfone SIMULADO (tom sintético do Chromium): o teste de gravação não depende do hardware da máquina.
+  // A validação com microfone real é manual: docs/TEST_STATUS.md ("Gravação de áudio — procedimento manual").
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off", launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } },
   webServer: { command: `node e2e-render/server.mjs`, url: `http://127.0.0.1:${PORT}/health`, env: { PORT: String(PORT) }, reuseExistingServer: false },
 });

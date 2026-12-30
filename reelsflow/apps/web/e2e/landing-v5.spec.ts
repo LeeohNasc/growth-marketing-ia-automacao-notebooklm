@@ -60,6 +60,14 @@ test.describe("landing V5", () => {
     expect(html).toContain("zellon-vsl-60s.mp4");
   });
 
+  test("português é o padrão, sem detecção automática pelo navegador", async ({ browser }) => {
+    const ctx = await browser.newContext({ locale: "en-US", extraHTTPHeaders: { "accept-language": "en-US,en;q=0.9" } });
+    const page = await ctx.newPage();
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+    await ctx.close();
+  });
+
   test("conteúdo, assets e links internos", async ({ page, request }) => {
     const errs = watchErrors(page);
     await page.goto("/");

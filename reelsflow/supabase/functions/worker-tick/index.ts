@@ -63,6 +63,16 @@ async function tickSecret(dbUrl: string): Promise<string | null> {
   }
 }
 
+function s3Env() {
+  if ((Deno.env.get("STORAGE_DRIVER") ?? "").trim().toLowerCase() !== "s3") return undefined;
+  const endpoint = Deno.env.get("S3_ENDPOINT"), accessKeyId = Deno.env.get("S3_ACCESS_KEY_ID"), secretAccessKey = Deno.env.get("S3_SECRET_ACCESS_KEY");
+  if (!endpoint || !/^https:\/\//.test(endpoint) || !accessKeyId || !secretAccessKey) {
+    console.error(JSON.stringify({ level: "error", msg: "STORAGE_DRIVER=s3 sem configuração S3 completa; usando só o Supabase Storage" }));
+    return undefined;
+  }
+  return { endpoint, accessKeyId, secretAccessKey, bucket: Deno.env.get("S3_BUCKET") || "media", region: Deno.env.get("S3_REGION") || "auto" };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST" || !req.headers.get("x-worker-secret")) return new Response("forbidden", { status: 403 });
   const dbUrl = Deno.env.get("SUPABASE_DB_URL");
@@ -72,6 +82,12 @@ Deno.serve(async (req) => {
   if (!safeEqual(req.headers.get("x-worker-secret") ?? "", secret)) {
     return new Response("forbidden", { status: 403 });
   }
+  // Ajustes de vazão: corpo da chamada autenticada (pg_cron) tem prioridade; depois variáveis de ambiente.
+  const tune = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const num = (k: string, envName: string) => {
+    const v = typeof tune[k] === "number" ? (tune[k] as number) : Number(Deno.env.get(envName) ?? "");
+    return Number.isFinite(v) && v !== 0 ? v : (tune[k] === 0 ? 0 : undefined);
+  };
   const serviceKey = await serviceKeyFor(dbUrl, Deno.env.get("SUPABASE_URL") ?? "");
   const env = {
     databaseUrl: dbUrl,
@@ -88,6 +104,12 @@ Deno.serve(async (req) => {
     resendApiKey: Deno.env.get("RESEND_API_KEY") || undefined,
     emailFrom: Deno.env.get("EMAIL_FROM") || undefined,
     appUrl: Deno.env.get("APP_URL") || undefined,
+    // S3/R2 (preparado, mig 56): só com STORAGE_DRIVER=s3 e os quatro segredos S3_*. Sem eles, só Supabase Storage.
+    s3: s3Env(),
+    // Paralelismo por execução (1–10, padrão 3). Não é segredo; ver docs/ESCALA_10K.md.
+    concurrency: num("concurrency", "WORKER_CONCURRENCY"),
+    pollBudgetMs: num("poll_budget_ms", "WORKER_POLL_BUDGET_MS"),
+    tickBudgetMs: num("tick_budget_ms", "WORKER_TICK_BUDGET_MS"),
   };
   if (!env.databaseUrl || !env.supabaseUrl || !env.serviceRoleKey) {
     return new Response("missing runtime env", { status: 500 });

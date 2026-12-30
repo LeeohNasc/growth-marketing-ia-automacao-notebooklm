@@ -59,11 +59,12 @@ describe("legendas — normalização", () => {
 
   it("presets completos com rótulo em pt-BR", () => {
     expect(CAPTION_PRESET_IDS).toEqual(expect.arrayContaining(["classic", "bold", "box", "karaoke", "minimal"]));
+    expect(CAPTION_PRESET_IDS).toHaveLength(20);
     for (const id of CAPTION_PRESET_IDS) {
       expect(normalizeCaptions({ style: CAPTION_PRESETS[id] }).style).toEqual(CAPTION_PRESETS[id]);
       expect(CAPTION_PRESET_LABEL[id]).toBeTruthy();
     }
-    expect(CAPTION_PRESET_LABEL.karaoke).toBe("Karaokê");
+    expect(CAPTION_PRESET_LABEL.karaoke).toBe("Palavra destacada (karaokê)");
   });
 
   it("estilo: valores fora de faixa limitados; inválidos caem no padrão do preset", () => {

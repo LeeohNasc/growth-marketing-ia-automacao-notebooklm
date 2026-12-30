@@ -5,7 +5,6 @@ import {
   AudioSampleSink,
   AudioSampleSource,
   BlobSource,
-  BufferTarget,
   EncodedAudioPacketSource,
   EncodedPacketSink,
   Input,
@@ -18,6 +17,36 @@ import {
   canEncodeAudio,
   type InputAudioTrack,
 } from "mediabunny";
+import { canvasReader } from "@/lib/media/canvas-readback";
+import { blobTarget } from "@/lib/media/blob-target";
+import type { CaptionStyle, TimelineCue } from "@reelsflow/domain";
+import { drawCaptions, ensureCaptionFont } from "@/lib/studio/caption-draw";
+import { applyColorLut, buildColorLut, type ColorLut, type SplitConfig as SplitCfg, type SplitRect as SplitR } from "@reelsflow/domain";
+
+/** Creative Library: processamento de cor de cada metade (null = original). */
+export function splitLuts(cfg: Pick<SplitCfg, "top" | "bottom">): Record<"top" | "bottom", ColorLut | null> {
+  return { top: buildColorLut(cfg.top.color), bottom: buildColorLut(cfg.bottom.color) };
+}
+
+/** Aplica a cor de cada metade nas suas linhas (prévia e arquivo final usam esta mesma função). */
+export function applySplitColor(
+  rgba: Uint8ClampedArray,
+  width: number,
+  rects: Record<"top" | "bottom", SplitR>,
+  luts: Record<"top" | "bottom", ColorLut | null>,
+  frame: number,
+  scale = 1,
+  x0 = 0,
+): void {
+  for (const s of ["top", "bottom"] as const) {
+    const lut = luts[s];
+    if (!lut) continue;
+    const r = rects[s];
+    const y0 = Math.round(r.y * scale);
+    const y1 = Math.round((r.y + r.h) * scale);
+    applyColorLut(rgba, width, lut, x0, width, { y0, y1, frame, rect: { x: 0, y: y0, w: width, h: y1 - y0 } });
+  }
+}
 import {
   BT709_LIMITED,
   SPLIT_OUTPUT,
@@ -160,7 +189,7 @@ export class PcmReader {
 export async function renderSplitVideo(
   cfg: SplitConfig,
   blobs: Record<SplitSlot, Blob>,
-  opts: { onProgress?: (p: number) => void; signal?: AbortSignal } = {},
+  opts: { onProgress?: (p: number) => void; signal?: AbortSignal; captions?: { cues: readonly TimelineCue[]; style: CaptionStyle } | null } = {},
 ): Promise<SplitRenderResult> {
   if (typeof VideoEncoder === "undefined") {
     throw new SplitRenderError("no_webcodecs", "Este navegador não consegue gerar vídeo. Use o Chrome, Edge ou Safari atualizados no computador.");
@@ -183,7 +212,8 @@ export async function renderSplitVideo(
     bottom: coverCrop({ width: info.bottom.width, height: info.bottom.height }, rects.bottom, cfg.bottom),
   };
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const sink = blobTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: sink.target });
   const video = new VideoSampleSource({ codec: "avc", bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: fps });
 
@@ -262,6 +292,7 @@ export async function renderSplitVideo(
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const readFrame = canvasReader(canvas, ctx, W, H);
     const yuv = new Uint8Array(W * H * 1.5);
     const stamps = (slot: SplitSlot) =>
       (function* () {
@@ -287,6 +318,9 @@ export async function renderSplitVideo(
     let thumbnail: Blob | null = null;
     const thumbAt = Math.min(frames - 1, fps);
 
+    const caps = opts.captions?.cues.length ? opts.captions : null;
+    if (caps) await ensureCaptionFont(caps.style);
+    const luts = splitLuts(cfg);
     for (let i = 0; i < frames; i++) {
       if (opts.signal?.aborted) throw new SplitRenderError("canceled", "Renderização cancelada.");
       ctx.fillStyle = "#000";
@@ -301,8 +335,16 @@ export async function renderSplitVideo(
           sample.close();
         }
       }
+      // Creative Library: cor de cada metade (mesma função da prévia), antes das legendas (a legenda não recebe filtro)
+      if (luts.top || luts.bottom) {
+        const img = await readFrame();
+        applySplitColor(img.data, W, rects, luts, i);
+        ctx.putImageData(img, 0, 0);
+      }
+      // legendas gravadas no quadro: mesma função e mesmo tempo da prévia
+      if (caps) drawCaptions(ctx, caps.cues, caps.style, i / fps, W, H);
       if (i === thumbAt) thumbnail = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", 0.85));
-      const rgba = ctx.getImageData(0, 0, W, H).data;
+      const rgba = (await readFrame()).data;
       const frame = new VideoSample(rgbaToI420Limited(rgba, W, H, yuv), {
         format: "I420",
         codedWidth: W,
@@ -337,10 +379,11 @@ export async function renderSplitVideo(
     video.close();
     mixSource?.close();
     await output.finalize();
-    const buffer = (output.target as BufferTarget).buffer;
-    if (!buffer || buffer.byteLength === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
+    const outBlob = sink.toBlob();
+    sink.release();
+    if (outBlob.size === 0) throw new SplitRenderError("empty_output", "O vídeo gerado ficou vazio.");
     return {
-      blob: new Blob([buffer], { type: "video/mp4" }),
+      blob: outBlob,
       thumbnail,
       durationS: frames / fps,
       hasAudio: plan.kind !== "none",

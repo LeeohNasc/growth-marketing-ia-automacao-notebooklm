@@ -1,4 +1,5 @@
 "use client";
+import { putMediaObject } from "@/lib/storage/client-upload";
 import { planLimitMessage } from "@/lib/limits-messages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256File } from "@/lib/upload/hash";
@@ -38,13 +39,13 @@ export async function uploadToLibrary(
   // Com Blob/File o supabase-js envia o tipo do PRÓPRIO arquivo e ignora contentType. O navegador pode rotular
   // .m4a como "audio/x-m4a" (ou MP3 como "audio/mp3"), que o bucket recusa: reembala com o tipo já validado.
   const body = blob.type === mime ? blob : new Blob([blob], { type: mime });
-  const { error: upErr } = await supabase.storage.from("media").upload(row.storage_path, body, { contentType: mime, upsert: false });
+  const { error: upErr } = await putMediaObject(supabase, row.storage_path, body, mime);
   if (upErr) {
     await supabase.rpc("cancel_media_upload", { p_media: row.media_id });
     throw new SplitRenderError("upload", "Falha ao enviar o arquivo. Verifique a conexão e tente novamente.");
   }
   if (args.thumbnail) {
-    await supabase.storage.from("media").upload(`${workspaceId}/${row.media_id}/thumb.jpg`, args.thumbnail, { contentType: "image/jpeg", upsert: false });
+    await putMediaObject(supabase, `${workspaceId}/${row.media_id}/thumb.jpg`, args.thumbnail, "image/jpeg");
   }
   args.onStep?.("finalizing");
   const { data: completed, error: compErr } = await supabase.rpc("complete_media_upload", { p_media: row.media_id });

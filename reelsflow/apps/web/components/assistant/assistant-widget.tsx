@@ -156,6 +156,31 @@ export function AssistantWidget({ slug, workspaceId, userId, canEdit }: Props) {
     saveHistory(key, messages);
   }, [key, messages, busy]);
 
+  // Editores em tela cheia reservam um lugar no cabeçalho ([data-assistant-slot]): o botão fica ali, sem cobrir nada.
+  const [slot, setSlot] = useState<{ top: number; left: number; size: number } | null>(null);
+  useEffect(() => {
+    if (open) return;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const el = document.querySelector<HTMLElement>("[data-assistant-slot]");
+      const r = el?.getBoundingClientRect();
+      const next = r && r.width > 0 && r.height > 0 ? { top: Math.round(r.top), left: Math.round(r.left), size: Math.round(Math.min(r.width, r.height)) } : null;
+      setSlot((cur) => (cur?.top === next?.top && cur?.left === next?.left && cur?.size === next?.size ? cur : next));
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    schedule();
+    const timer = window.setInterval(schedule, 500);
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.clearInterval(timer);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [open, pathname]);
+
   // O botão nunca cobre controles de barras fixas/aderentes (ex.: "Agendar" no rodapé do Composer): sobe acima delas.
   const [lift, setLift] = useState(0);
   const liftRef = useRef(0);
@@ -180,7 +205,8 @@ export function AssistantWidget({ slug, workspaceId, userId, canEdit }: Props) {
         }
         return false;
       };
-      const controls = [...document.querySelectorAll("button, a[href], input, select, textarea, [role=button]")].filter(
+      // Alças de redimensionar ([role=separator]) também são controles: o botão não pode pousar sobre elas.
+      const controls = [...document.querySelectorAll("button, a[href], input, select, textarea, [role=button], [role=separator]")].filter(
         (c) => !btn.contains(c) && !c.closest("[data-testid=assistant-panel]"),
       );
       const height = base.bottom - base.top;
@@ -276,8 +302,15 @@ export function AssistantWidget({ slug, workspaceId, userId, canEdit }: Props) {
           aria-expanded={false}
           aria-label="Abrir o Zellon Assistant"
           data-testid="assistant-launcher"
-          style={lift ? { transform: `translateY(-${lift}px)` } : undefined}
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[45] flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-black/5 transition-[transform,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:size-14"
+          data-slotted={slot ? "" : undefined}
+          style={
+            slot
+              ? { top: slot.top, left: slot.left, width: slot.size, height: slot.size, bottom: "auto", right: "auto" }
+              : lift
+                ? { transform: `translateY(-${lift}px)` }
+                : undefined
+          }
+          className="assistant-fab fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-[45] flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-black/5 transition-[transform,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:size-14"
         >
           <Sparkles className="size-5 lg:size-6" aria-hidden />
         </button>

@@ -14,7 +14,7 @@ describe("parseWhisperVerbose", () => {
       },
       5,
     );
-    expect(r).toEqual({ ok: true, durationMs: 5200, segments: [{ s: 0, e: 2.5, t: "Olá" }, { s: 2.5, e: 5.2, t: "mundo novo" }] });
+    expect(r).toEqual({ ok: true, durationMs: 5200, words: "none", segments: [{ s: 0, e: 2.5, t: "Olá" }, { s: 2.5, e: 5.2, t: "mundo novo" }] });
   });
 
   it("rejeita resposta malformada", () => {

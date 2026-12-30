@@ -27,7 +27,20 @@ export type StudioAudio = {
   targetLufs: number;
   /** Medições por mídia (mediaId → loudness integrada e pico de amostra do arquivo inteiro). */
   loudness: Record<string, SourceLoudness>;
+  /** V3: faixas silenciadas inteiras (os volumes individuais são preservados para restaurar). */
+  muted?: AudioTrack[];
+  /** V3: redução da música quando o vídeo tem som (0 = desligada; 0,3–0,85 = fração reduzida). */
+  duck?: number;
+  /** V3: trechos com som de cada mídia, em segundos da ORIGEM (detecção local por energia). */
+  speech?: Record<string, [number, number][]>;
 };
+export const AUDIO_TRACKS = ["video", "music", "sfx"] as const;
+export type AudioTrack = (typeof AUDIO_TRACKS)[number];
+export const DUCK_LEVELS = [0, 0.3, 0.5, 0.7, 0.85] as const;
+export const DUCK_ATTACK_S = 0.15;
+export const DUCK_RELEASE_S = 0.4;
+export const MAX_SPEECH_REGIONS = 400;
+export const trackMuted = (audio: StudioAudio | undefined, t: AudioTrack) => Boolean(audio?.muted?.includes(t));
 export const DEFAULT_AUDIO: StudioAudio = { master: 1, normalize: false, targetLufs: DEFAULT_TARGET_LUFS, loudness: {} };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -80,15 +93,72 @@ export function normalizeAudio(raw: unknown, keepIds: Iterable<string>): StudioA
       };
     }
   }
+  const muted = Array.isArray(r.muted) ? AUDIO_TRACKS.filter((t) => r.muted!.includes(t)) : [];
+  const duck = (DUCK_LEVELS as readonly number[]).includes(num(r.duck, 0)) ? num(r.duck, 0) : 0;
+  const speech: Record<string, [number, number][]> = {};
+  if (r.speech && typeof r.speech === "object") {
+    for (const [id, v] of Object.entries(r.speech)) {
+      if (!keep.has(id) || !Array.isArray(v)) continue;
+      speech[id] = normalizeRegions(v);
+    }
+  }
   const a: StudioAudio = {
     master: r3(clamp(num(r.master, 1), 0, 2)),
     normalize: r.normalize === true,
     targetLufs: (NORMALIZE_TARGETS as readonly number[]).includes(num(r.targetLufs, NaN)) ? r.targetLufs! : DEFAULT_TARGET_LUFS,
     loudness,
+    ...(muted.length ? { muted } : {}),
+    ...(duck ? { duck } : {}),
+    ...(Object.keys(speech).length ? { speech } : {}),
   };
   return isDefaultAudio(a) ? undefined : a;
 }
-const isDefaultAudio = (a: StudioAudio) => a.master === 1 && !a.normalize && a.targetLufs === DEFAULT_TARGET_LUFS && Object.keys(a.loudness).length === 0;
+const isDefaultAudio = (a: StudioAudio) => a.master === 1 && !a.normalize && a.targetLufs === DEFAULT_TARGET_LUFS && Object.keys(a.loudness).length === 0 && !a.muted && !a.duck && !a.speech;
+
+/** Lista de trechos [início, fim] ordenada, sem sobreposição, limitada e arredondada. */
+export function normalizeRegions(raw: unknown): [number, number][] {
+  const out: [number, number][] = [];
+  const list = (Array.isArray(raw) ? raw : [])
+    .filter((x): x is [number, number] => Array.isArray(x) && x.length === 2 && x.every((v) => typeof v === "number" && Number.isFinite(v)))
+    .map(([a, b]) => [Math.max(0, Math.min(a, b)), Math.max(0, Math.max(a, b))] as [number, number])
+    .filter(([a, b]) => b - a > 0.001)
+    .sort((x, y) => x[0] - y[0]);
+  for (const [a, b] of list) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], r3(b));
+    else if (out.length < MAX_SPEECH_REGIONS) out.push([r3(a), r3(b)]);
+  }
+  return out;
+}
+
+/**
+ * Detecção local de trechos com som (fala) a partir da energia RMS em janelas de `hopS` s (sem IA nem API).
+ * Limiar: o maior entre −45 dBFS e o menor entre (ruído de fundo, percentil 20, + 10 dB) e −30 dBFS. Trechos < 0,15 s são descartados,
+ * pausas < 0,35 s são unidas. É uma aproximação: ruído alto ou música no próprio vídeo também contam como "som".
+ */
+export function detectSoundRegions(rms: ArrayLike<number>, hopS: number): [number, number][] {
+  const n = rms.length;
+  if (!n || !(hopS > 0)) return [];
+  const db = Array.from({ length: n }, (_, i) => 20 * Math.log10(Math.max(1e-9, rms[i]!)));
+  const sorted = [...db].sort((a, b) => a - b);
+  const floor = sorted[Math.floor(n * 0.2)]!;
+  // o limite de -30 dBFS garante que fala contínua (sem pausas) ou áudio sempre alto também conte como som
+  const thr = Math.max(-45, Math.min(floor + 10, -30));
+  const raw: [number, number][] = [];
+  let start = -1;
+  for (let i = 0; i <= n; i++) {
+    const on = i < n && db[i]! >= thr;
+    if (on && start < 0) start = i;
+    if (!on && start >= 0) { raw.push([start * hopS, i * hopS]); start = -1; }
+  }
+  const merged: [number, number][] = [];
+  for (const r of raw) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] - last[1] < 0.35) last[1] = r[1];
+    else merged.push([r[0], r[1]]);
+  }
+  return normalizeRegions(merged.filter(([a, b]) => b - a >= 0.15));
+}
 
 // ---------------------------------------------------------------- medição de loudness (BS.1770-4)
 

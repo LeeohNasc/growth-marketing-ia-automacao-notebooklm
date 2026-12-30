@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { can } from "@reelsflow/domain";
 import { maxUploadBytes, storageCapacity } from "@/lib/limits";
-import { formatBytes } from "@reelsflow/domain";
-import { listCollections, listMedia } from "@/lib/media";
+import { formatBytes, normalizeBrandKit, parseTagFilter } from "@reelsflow/domain";
+import { createClient } from "@/lib/supabase/server";
+import { listCollections, listMedia, listTags } from "@/lib/media";
 import { requireWorkspace } from "@/lib/session";
 import { Uploader } from "../upload/uploader";
 import { SmartImport } from "@/components/smart-import";
@@ -14,22 +15,27 @@ import { LibraryView } from "./library-view";
 
 export const metadata: Metadata = { title: "Biblioteca" };
 
-type Search = { enviar?: string; q?: string; status?: string; sort?: string; view?: string; collection?: string; trash?: string; page?: string };
+type Search = { enviar?: string; q?: string; status?: string; sort?: string; view?: string; collection?: string; trash?: string; page?: string; tags?: string; kind?: string };
 
 export default async function LibraryPage({ params, searchParams }: { params: Promise<{ workspace: string }>; searchParams: Promise<Search> }) {
   const { workspace: slug } = await params;
   const sp = await searchParams;
   const { workspace, role } = await requireWorkspace(slug);
-  const query = { q: sp.q, status: sp.status, sort: sp.sort, trash: sp.trash === "1", page: Number(sp.page) || 1 };
+  const tagFilter = parseTagFilter(sp.tags);
+  const query = { q: sp.q, status: sp.status, sort: sp.sort, trash: sp.trash === "1", page: Number(sp.page) || 1, tags: tagFilter, kind: sp.kind };
   // Sem filtro de coleção (o caso do clique no menu), coleções e vídeos são buscados em paralelo.
   // Com filtro, a coleção é validada primeiro, como antes (coleção inexistente = sem filtro).
   const canUpload = can(role, "editContent");
-  const [collections, unfiltered, maxBytes, cap] = await Promise.all([
+  const supabase = await createClient();
+  const [collections, unfiltered, maxBytes, cap, tags] = await Promise.all([
     listCollections(workspace.id),
     sp.collection ? Promise.resolve(null) : listMedia(workspace.id, query),
     canUpload ? maxUploadBytes(workspace.id) : Promise.resolve(0),
     canUpload ? storageCapacity(workspace.id) : Promise.resolve(null),
+    listTags(workspace.id),
   ]);
+  const { data: kits } = canUpload ? await supabase.from("brand_kits").select("id, name, config").eq("workspace_id", workspace.id).order("name").limit(20) : { data: null };
+  const brandKits = (kits ?? []).map((k) => ({ id: k.id, name: k.name, format: normalizeBrandKit(k.config).format }));
   // Limite real informado pelo banco (plano e teto da fase beta, o menor dos dois)
   const capFull = !!cap && (cap.service_full || cap.used_bytes >= cap.limit_bytes);
   const capNear = !!cap && !capFull && cap.used_bytes >= cap.limit_bytes * 0.8;
@@ -61,7 +67,7 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
       />
       <LibraryView
         // Remonta ao trocar filtros/página: a seleção não "vaza" entre listagens.
-        key={[sp.q, sp.status, collection, sp.trash, result.page].join("|")}
+        key={[sp.q, sp.status, collection, sp.trash, result.page, sp.tags, sp.kind].join("|")}
         slug={slug}
         canEdit={canUpload}
         items={result.items}
@@ -70,7 +76,9 @@ export default async function LibraryPage({ params, searchParams }: { params: Pr
         pageCount={result.pageCount}
         sort={result.sort}
         collections={collections}
-        filters={{ q: sp.q ?? "", status: sp.status ?? "", view: sp.view === "list" ? "list" : "grid", collection: collection ?? "", trash }}
+        tags={tags}
+        brandKits={brandKits}
+        filters={{ q: sp.q ?? "", status: sp.status ?? "", view: sp.view === "list" ? "list" : "grid", collection: collection ?? "", trash, tags: tagFilter.filter((id) => tags.some((t) => t.id === id)), kind: ["video", "image", "audio"].includes(sp.kind ?? "") ? sp.kind! : "" }}
         uploader={
           canUpload && !trash ? (
             // Envio em massa dentro da própria Biblioteca. Duplicados continuam sendo detectados pelo conteúdo do arquivo.

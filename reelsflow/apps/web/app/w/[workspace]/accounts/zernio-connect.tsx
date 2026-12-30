@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Camera, Music2, Play } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
-import { finalizeZernioConnectAction, startZernioConnectAction } from "./actions";
+import { endZernioConnectAction, finalizeZernioConnectAction, startZernioConnectAction } from "./actions";
 
 const PLATFORMS = [
   { key: "instagram", label: "Instagram", about: "Contas profissionais e de criadores.", icon: Camera, color: "bg-gradient-to-br from-purple-700 via-pink-600 to-amber-500" },
@@ -15,10 +16,135 @@ const PLATFORMS = [
 
 /** Mensagens fixas para os erros devolvidos pela volta do OAuth (nunca repete o texto vindo da URL). */
 const RETURN_ERRORS: Record<string, string> = {
-  access_denied: "A autorização foi cancelada na rede social.",
-  user_cancelled: "A autorização foi cancelada na rede social.",
-  cancelled: "A autorização foi cancelada na rede social.",
+  access_denied: "Conexão cancelada.",
+  user_cancelled: "Conexão cancelada.",
+  cancelled: "Conexão cancelada.",
 };
+
+type Outcome = { ok: boolean; message: string; canceled?: boolean };
+const WINDOW = "zellon-conexao";
+const CHANNEL = "zellon-conexao";
+/** Tentativa aberta por redirecionamento nesta aba (para reconhecer a volta sem concluir, ex.: botão Voltar). */
+const PENDING_KEY = "zellon:conexao-pendente";
+
+/**
+ * Conexão pela Zernio sem nunca prender o usuário:
+ * - abre a autorização numa janela própria; se o navegador bloquear, segue na mesma aba;
+ * - a janela de autorização conclui sozinha na volta e avisa esta aba pelo BroadcastChannel (não depende de
+ *   `window.opener`, que alguns provedores cortam);
+ * - janela fechada sem concluir: libera a tela e avisa o servidor ("abandoned"); se o aviso de fechamento for
+ *   falso (alguns provedores fazem a janela parecer fechada), o retorno legítimo ainda conclui;
+ * - clicar em outra rede ou na mesma de novo substitui a tentativa anterior (no servidor também).
+ */
+export function useZernioConnect(slug: string) {
+  const router = useRouter();
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [result, setResult] = useState<Outcome | null>(null);
+  const current = useRef<{ attempt: string; win: Window } | null>(null);
+  const watch = useRef<number | null>(null);
+  const seq = useRef(0);
+
+  const stopWatch = () => {
+    if (watch.current !== null) window.clearInterval(watch.current);
+    watch.current = null;
+  };
+
+  // Resultado vindo da janela de autorização (mesma origem).
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel(CHANNEL);
+    ch.onmessage = (e: MessageEvent<{ attempt?: string; ok?: boolean; message?: string; canceled?: boolean }>) => {
+      const d = e.data;
+      if (!d || typeof d.attempt !== "string" || typeof d.message !== "string") return;
+      if (current.current?.attempt === d.attempt) {
+        stopWatch();
+        current.current = null;
+        setConnecting(null);
+      }
+      // Sucesso de qualquer tentativa desta sessão atualiza a lista (ex.: concluída depois de um falso fechamento).
+      if (d.ok) router.refresh();
+      setResult({ ok: Boolean(d.ok), message: d.message, canceled: d.canceled });
+    };
+    return () => ch.close();
+  }, [router]);
+
+  // Volta por redirecionamento sem concluir (Voltar do navegador, inclusive do cache de páginas).
+  useEffect(() => {
+    const onShow = () => {
+      const pending = sessionStorage.getItem(PENDING_KEY);
+      if (!pending || new URLSearchParams(location.search).get("zernio") === "retorno") return;
+      sessionStorage.removeItem(PENDING_KEY);
+      setConnecting(null);
+      setResult({ ok: false, canceled: true, message: "Conexão cancelada." });
+      void endZernioConnectAction(slug, pending, "abandoned");
+    };
+    onShow();
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [slug]);
+
+  useEffect(() => () => stopWatch(), []);
+
+  const connect = useCallback(async (platform: string, reconnectId?: string) => {
+    const mine = ++seq.current;
+    setResult(null);
+    setConnecting(reconnectId ?? platform);
+    stopWatch();
+    // A janela é aberta já no clique (bloqueadores só permitem assim) e reaproveitada se ainda estiver aberta.
+    let win: Window | null = null;
+    try {
+      win = window.open("", WINDOW, "popup=yes,width=520,height=720");
+    } catch {
+      win = null;
+    }
+    const previous = current.current;
+    current.current = null;
+    if (previous) void endZernioConnectAction(slug, previous.attempt, "canceled"); // a janela vai para outra tentativa
+    try {
+      if (win) {
+        win.document.title = "Conectando…";
+        win.document.body.innerHTML = '<p style="font:16px system-ui,sans-serif;padding:32px;color:#444">Conectando…</p>';
+      }
+    } catch { /* janela de outra origem: será redirecionada abaixo */ }
+    // Sempre pede o link de volta (sem redirecionar no servidor); a navegação é decidida aqui.
+    const r = await startZernioConnectAction(slug, platform, reconnectId, "popup").catch(() => null);
+    if (mine !== seq.current) return; // outro clique veio depois
+    if (!r || !r.ok || !("authUrl" in r)) {
+      try { win?.close(); } catch { /* sem acesso */ }
+      setConnecting(null);
+      setResult({ ok: false, message: r && !r.ok ? r.message : "Não foi possível conectar. Tente novamente." });
+      return;
+    }
+    if (!win || win.closed) {
+      // Bloqueada ou fechada no meio do caminho: segue na própria aba.
+      sessionStorage.setItem(PENDING_KEY, r.attempt);
+      window.location.assign(r.authUrl);
+      return;
+    }
+    win.location.href = r.authUrl;
+    win.focus();
+    current.current = { attempt: r.attempt, win };
+    const attempt = r.attempt;
+    let closedSince = 0;
+    watch.current = window.setInterval(() => {
+      const c = current.current;
+      if (!c || c.attempt !== attempt) return stopWatch();
+      let closed = false;
+      try { closed = c.win.closed; } catch { closed = false; }
+      if (!closed) { closedSince = 0; return; }
+      // Fechada: espera um instante pelo aviso de sucesso e só considera abandono com esta aba em uso.
+      closedSince ||= Date.now();
+      if (Date.now() - closedSince < 1200 || !document.hasFocus()) return;
+      stopWatch();
+      current.current = null;
+      setConnecting(null);
+      setResult({ ok: false, canceled: true, message: "Conexão cancelada." });
+      void endZernioConnectAction(slug, attempt, "abandoned");
+    }, 400);
+  }, [slug]);
+
+  return { connect, connecting, result, setResult };
+}
 
 /** Por que nenhuma rede pode ser conectada agora (texto para quem administra o workspace; sem detalhes internos). */
 const UNAVAILABLE: Record<string, string> = {
@@ -55,28 +181,38 @@ export function ZernioConnect({ slug, returned, returnError, attempt, externalAc
   igEnabled: boolean; metaEnabled: boolean; limit: number | null; usage: Record<string, number>;
 }) {
   const [pending, start] = useTransition();
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const { connect, connecting, result, setResult } = useZernioConnect(slug);
   const done = useRef<string | null>(null);
 
+  // Volta da autorização (nesta aba ou na janela de autorização): conclui e, na janela, avisa a aba original.
   useEffect(() => {
     if (!returned || !attempt || done.current === attempt) return;
     done.current = attempt;
+    sessionStorage.removeItem(PENDING_KEY);
+    const inPopup = window.name === WINDOW;
     start(async () => {
-      const result = await finalizeZernioConnectAction(slug, attempt, externalAccount, Boolean(returnError));
-      if (!returnError) setResult(result);
+      const r = await finalizeZernioConnectAction(slug, attempt, externalAccount, Boolean(returnError))
+        .catch(() => ({ ok: false, message: "Não foi possível conectar. Tente novamente." }) as Outcome);
+      if (!returnError) setResult(r);
+      if (inPopup && typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel(CHANNEL);
+        ch.postMessage({ attempt, ok: r.ok, message: r.message, canceled: r.canceled });
+        ch.close();
+        window.setTimeout(() => window.close(), r.ok ? 900 : 1600);
+      }
     });
-  }, [returned, returnError, slug, attempt, externalAccount]);
+  }, [returned, returnError, slug, attempt, externalAccount, setResult]);
 
   return (
     <div className="grid gap-3">
-      {returnError && <Alert variant="destructive">{RETURN_ERRORS[returnError] ?? "A rede social não concluiu a autorização. Tente de novo."}</Alert>}
-      {returned && !returnError && pending && (
+      {returnError && !result && <Alert>{RETURN_ERRORS[returnError] ?? "Não foi possível conectar. Tente novamente."}</Alert>}
+      {((returned && !returnError && pending) || connecting) && (
         <p className="text-sm text-muted-foreground" role="status">
-          Confirmando a conexão…
+          Conectando…
         </p>
       )}
-      {returned && !attempt && !returnError && <Alert variant="destructive">Inicie uma nova tentativa para conectar esta conta.</Alert>}
-      {result && <Alert variant={result.ok ? "success" : "destructive"}>{result.message}</Alert>}
+      {returned && !attempt && !returnError && <Alert variant="destructive">Não foi possível conectar. Tente novamente.</Alert>}
+      {result && <Alert variant={result.ok ? "success" : result.canceled ? undefined : "destructive"}>{result.message}</Alert>}
       {canManage && !zernioEnabled && !igEnabled && !metaEnabled && <Alert>{UNAVAILABLE[zernioStatus] ?? UNAVAILABLE.off}</Alert>}
       <ul className="grid gap-3 lg:grid-cols-2">
         {PLATFORMS.map(({ key, label, about, icon: Icon, color }) => {
@@ -92,11 +228,8 @@ export function ZernioConnect({ slug, returned, returnError, attempt, externalAc
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {canManage && zernioEnabled ? (
-                  <Button data-conectar="" variant="outline" size="sm" aria-label={`Conectar ${label}`} disabled={pending} onClick={() => start(async () => {
-                    setResult(null);
-                    const r = await startZernioConnectAction(slug, key);
-                    if (r && !r.ok) setResult(r);
-                  })}>Conectar</Button>
+                  <Button data-conectar="" variant="outline" size="sm" aria-label={`Conectar ${label}`} aria-busy={connecting === key}
+                    onClick={() => void connect(key)}>{connecting === key ? "Conectando…" : "Conectar"}</Button>
                 ) : canManage && native ? (
                   <Button asChild variant="outline" size="sm"><a data-conectar="" aria-label={`Conectar ${label}`} href={`/api/oauth/${native}/start?w=${encodeURIComponent(slug)}`}>Conectar</a></Button>
                 ) : <Badge variant="outline">{available || !canManage ? "Somente administradores" : "Indisponível neste ambiente"}</Badge>}
@@ -109,10 +242,8 @@ export function ZernioConnect({ slug, returned, returnError, attempt, externalAc
       {canManage && zernioEnabled && accounts.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {accounts.map(account => (
-            <Button key={account.id} variant="outline" size="sm" disabled={pending} onClick={() =>
-              start(async () => setResult(await startZernioConnectAction(slug, account.platform, account.id)))
-            }>
-              Reconectar {account.name}
+            <Button key={account.id} variant="outline" size="sm" aria-busy={connecting === account.id} onClick={() => void connect(account.platform, account.id)}>
+              {connecting === account.id ? "Conectando…" : `Reconectar ${account.name}`}
             </Button>
           ))}
         </div>

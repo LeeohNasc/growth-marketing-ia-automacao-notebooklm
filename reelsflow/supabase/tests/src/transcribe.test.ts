@@ -294,3 +294,35 @@ describe("Transcrição — exclusão", () => {
     expect(await begin(s.editor, s.ws, s.m)).toMatchObject({ ok: false, reason: "media_unavailable" });
   });
 });
+
+describe("Transcrição — idioma detectado automaticamente (mig 60)", () => {
+  const setLang = (uid: string, job: string, lang: string, key = KEY): Promise<boolean> =>
+    asUser(uid, async (db) => (await db.query(`select public.transcribe_set_detected_language($1, $2, ${key}) as r`, [job, lang])).rows[0].r, { commit: true });
+
+  it("'auto' é aceito, gera cache próprio (separado do 'pt') e reaproveita sem nova cobrança", async () => {
+    const s = await scenario();
+    const r = await begin(s.editor, s.ws, s.m, "auto");
+    expect(r.ok).toBe(true);
+    expect((await finish(s.editor, r.job_id!, r.token!)).ok).toBe(true);
+    expect(await begin(s.editor, s.ws, s.m, "auto")).toMatchObject({ ok: true, cached: true });
+    expect((await begin(s.editor, s.ws, s.m, "pt")).cached).toBeFalsy(); // outro cache
+    await expectPgError(begin(s.editor, s.ws, s.m, "ko"), ["22023"]); // só pt/en/es/auto
+  });
+
+  it("idioma detectado: só com a chave do servidor, só no job do próprio usuário, só uma vez e só em 'auto'", async () => {
+    const s = await scenario();
+    const r = await begin(s.editor, s.ws, s.m, "auto");
+    await finish(s.editor, r.job_id!, r.token!);
+    await expectPgError(setLang(s.editor, r.job_id!, "ko", "null"), DENIED);
+    await expectPgError(setLang(s.editor, r.job_id!, "ko; drop"), ["22023"]);
+    expect(await setLang(s.owner, r.job_id!, "ko")).toBe(false); // job de outra pessoa
+    expect(await setLang(s.editor, r.job_id!, "ko")).toBe(true);
+    expect(await setLang(s.editor, r.job_id!, "ja")).toBe(false); // não sobrescreve
+    const { rows } = await pool.query("select detected_language from public.studio_transcripts where job_id = $1", [r.job_id]);
+    expect(rows[0].detected_language).toBe("ko");
+    const p = await begin(s.editor, s.ws, s.m, "pt");
+    await finish(s.editor, p.job_id!, p.token!);
+    expect(await setLang(s.editor, p.job_id!, "pt")).toBe(false); // cache com idioma escolhido não recebe detecção
+    await expectPgError(asUser(null, (db) => db.query(`select public.transcribe_set_detected_language($1, 'ko', ${KEY})`, [r.job_id])), DENIED);
+  });
+});

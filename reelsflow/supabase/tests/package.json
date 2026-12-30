@@ -17,6 +17,7 @@
     "vitest": "4.1.12"
   },
   "dependencies": {
-    "@reelsflow/domain": "workspace:*"
+    "@reelsflow/domain": "workspace:*",
+    "@reelsflow/s3": "workspace:*"
   }
 }

@@ -1,3 +1,5 @@
+> **Desatualizado (26/12/2026):** a lista vigente está em `CHECKLIST_DEFINITIVO_BR.md`.
+
 # Lista única do que depende de você (Zellon AI, até 14/12/2026)
 
 Atualizada em 12/12. Chaves e senhas vão **só nos painéis**, nunca no chat. Passo a passo de painel da homologação: `CHECKLIST_CONFIG_HOMOLOGACAO.md`.

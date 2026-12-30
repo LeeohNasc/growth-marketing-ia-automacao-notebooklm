@@ -6,6 +6,10 @@ import { ArrowRight, AudioLines, Check, Download, FileText, FileUp, Link2, Loade
 import { EditorHeader, ResizeHandle, usePanelSize } from "@/components/editor/workspace";
 import {
   CAPTION_PRESET_IDS,
+  CAPTION_PRESETS,
+  COLOR_PRESETS,
+  type ClipColor,
+  type StudioFontId,
   classifyImportUrl,
   CAPTION_PRESET_LABEL,
   CLIP_SCORE_DISCLAIMER,
@@ -16,6 +20,10 @@ import {
   TRANSCRIBE_LANGUAGES,
   adjustCandidate,
   buildClipProject,
+  brandWatermark,
+  pickReusableTranscript,
+  type SavedTranscriptRow,
+  type BrandKit,
   estimateStudioExportBytes,
   findClipCandidates,
   mergeWithFallback,
@@ -26,25 +34,33 @@ import {
   type TranscribeLanguage,
   type TranscriptSegment,
   formatClock,
+  flagCaptions,
+  hasWordTimes,
   formatDuration,
 } from "@reelsflow/domain";
 import { Stepper } from "@/components/composer/composer-ui";
 import { Button } from "@/components/ui/button";
+import { LookPanel } from "@/components/creative/look-panel";
+import { FontPicker } from "@/components/creative/font-picker";
 import { NativeSelect } from "@/components/ui/input";
 import { MAX_SPLIT_BYTES, uploadToLibrary } from "@/lib/split/library";
 import { SplitRenderError } from "@/lib/split/render";
 import { createClient } from "@/lib/supabase/client";
 import { probeStudioSource, renderStudioVideo } from "@/lib/studio/render";
 import { extractedAudioFor, transcribeMedia } from "@/lib/studio/transcribe-client";
+import { useAiUsage } from "@/components/ai/client";
 import { analyzeClipsWithAi } from "@/lib/studio/clips-ai-client";
 import type { Json } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 import type { StorageCapacity } from "@/lib/limits";
 import { MediaPicker, type PickerItem } from "@/components/media/media-picker";
 import { StorageMeter } from "@/components/media/storage-meter";
-import { getPlaybackUrlAction } from "../../library/actions";
+import { getPlaybackAction } from "../../library/actions";
+import { loadWatermarkImage, type WatermarkImage } from "@/lib/studio/watermark-draw";
+import { playbackErrorMessage } from "@/lib/media/playback-errors";
 import { SmartImport } from "@/components/smart-import";
 import { Uploader } from "../../upload/uploader";
+import { LibrarySelect } from "@/components/creative/library-prefs";
 
 export type ClipSourceVideo = { id: string; name: string; durationS: number | null; hasAudio: boolean | null; status: string; thumbUrl?: string | null; sizeBytes?: number | null; createdAt?: string | null };
 type SourceMode = "library" | "youtube" | "link";
@@ -67,7 +83,7 @@ const fmt = (s: number) => formatClock(s);
 const editorialLabel = (score: number) => (score >= 75 ? "destaque forte" : score >= 55 ? "bom trecho" : "trecho regular");
 const MAX_BATCH = 10;
 
-export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes, storage }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number; storage?: StorageCapacity | null }) {
+export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captionsAvailable, aiAvailable = false, initialMediaId, maxBytes, storage, brandKits = [] }: { slug: string; workspaceId: string; userId: string; canEdit: boolean; videos: ClipSourceVideo[]; captionsAvailable: boolean; aiAvailable?: boolean; initialMediaId?: string; maxBytes: number; storage?: StorageCapacity | null; brandKits?: { id: string; name: string; kit: BrandKit }[] }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   // Smart Import: vídeo importado → espera o worker analisar → seleciona → (opcional) transcreve e sugere cortes
@@ -104,9 +120,19 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
   const [segSource, setSegSource] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Transcrição salva do vídeo escolhido, consultada ao escolher (sem custo de IA): o botão já mostra se existe.
+  type Saved = { segments: TranscriptSegment[]; language: string | null; createdAt: string | null; wordTimes?: "real" | "none"; others?: number };
+  // V5.0: existe transcrição, mas de outra versão do arquivo (não reutilizável)
+  const [savedStale, setSavedStale] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ media: string; value: Saved | null } | null>(null);
+  const savedNow = saved && saved.media === mediaId ? saved.value : undefined; // undefined = consultando
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<ClipTarget>(30);
-  const [useAi, setUseAi] = useState(aiAvailable);
+  // V6.0: a análise por IA consome cota; nunca vem marcada — o usuário escolhe a cada sessão, vendo o saldo antes.
+  const [useAi, setUseAi] = useState(false);
+  const { usage: aiUsage, refresh: refreshAiUsage } = useAiUsage(aiAvailable ? workspaceId : "");
+  const aiLeft = aiUsage?.ok && aiUsage.user_day_limit != null ? Math.max(0, aiUsage.user_day_limit - (aiUsage.user_day_used ?? 0)) : null;
+  const aiBlocked = aiUsage?.ok === true && (aiUsage.enabled === false || aiUsage.can_use === false || aiLeft === 0);
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -114,6 +140,12 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   const [withCaptions, setWithCaptions] = useState(true);
   const [preset, setPreset] = useState<CaptionPreset>("bold");
   const [resolution, setResolution] = useState<1920 | 1280>(1920);
+  // Creative Library: fonte da legenda (null = a do estilo) e cor aplicada a todos os cortes gerados
+  const [captionFont, setCaptionFont] = useState<StudioFontId | null>(null);
+  const [look, setLook] = useState<ClipColor | null>(null);
+  // V5.0: kit de identidade visual (legenda + marca-d'água); vazio = escolhas manuais como antes
+  const [brandId, setBrandId] = useState("");
+  const brand = brandKits.find((k) => k.id === brandId)?.kit ?? null;
   const [destination, setDestination] = useState<ClipDestination>("reels");
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [running, setRunning] = useState(false);
@@ -177,13 +209,45 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   useEffect(() => {
     if (!sourceReady || !mediaId) return;
     const e = epoch.current;
-    void getPlaybackUrlAction(slug, mediaId)
-      .then((url) => {
+    void getPlaybackAction(slug, mediaId)
+      .then(({ url }) => {
         const v = videoEl.current;
         if (url && v && e === epoch.current && !blobRef.current && !v.getAttribute("src")) v.src = url;
       })
       .catch(() => undefined);
   }, [mediaId, sourceReady, slug]);
+
+  useEffect(() => {
+    if (!sourceReady || !mediaId) return;
+    let stop = false;
+    const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
+    // V5.0: só reutiliza a transcrição do MESMO arquivo (sha256) e deste workspace; prefere tempos por palavra
+    void Promise.all([
+      supabase
+        .from("studio_transcripts")
+        .select("id, media_id, media_sha256, language, detected_language, engine_version, created_at, segments")
+        .eq("workspace_id", workspaceId)
+        .in("media_id", ids)
+        .order("created_at", { ascending: false })
+        .limit(20),
+      supabase.from("media_assets").select("id, sha256").eq("workspace_id", workspaceId).in("id", ids),
+    ])
+      .then(([tr, ma]) => {
+        if (stop) return;
+        if (tr.error) throw tr.error;
+        const rows = (tr.data ?? []) as SavedTranscriptRow[];
+        const verdicts = ids.map((id) => pickReusableTranscript(rows, { id, sha256: ma.data?.find((m) => m.id === id)?.sha256 ?? null }));
+        const ok = verdicts.flatMap((v) => (v.kind === "reusable" ? [v] : []));
+        ok.sort((a, b) => Number(b.best.wordTimes === "real") - Number(a.best.wordTimes === "real") || b.best.createdAt.localeCompare(a.best.createdAt));
+        const best = ok[0];
+        setSavedStale(!best && verdicts.some((v) => v.kind === "incompatible" && v.reason === "file_changed") ? "Há uma transcrição antiga, mas de outra versão do arquivo: ela não é reutilizada." : null);
+        setSaved({ media: mediaId, value: best ? { segments: best.best.segments, language: best.best.language, createdAt: best.best.createdAt, wordTimes: best.best.wordTimes, others: ok.reduce((n, v) => n + v.others, 0) + ok.length - 1 } : null });
+      })
+      .catch(() => !stop && setSaved({ media: mediaId, value: null }));
+    return () => {
+      stop = true;
+    };
+  }, [mediaId, sourceReady, supabase, workspaceId]);
 
   // importado: aguarda ficar pronto (job 'probe' do worker), atualiza a lista e seleciona
   useEffect(() => {
@@ -221,8 +285,8 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!sourceReady || !mediaId) throw new SplitRenderError("fetch", "Selecione um arquivo de vídeo pronto para criar cortes.");
     if (blobRef.current?.id === mediaId) return blobRef.current;
     const e = epoch.current;
-    const signed = await getPlaybackUrlAction(slug, mediaId);
-    if (!signed) throw new SplitRenderError("fetch", "Vídeo não encontrado na Biblioteca.");
+    const { url: signed, reason } = await getPlaybackAction(slug, mediaId);
+    if (!signed) throw new SplitRenderError("fetch", playbackErrorMessage(reason));
     const res = await fetch(signed);
     if (!res.ok) throw new SplitRenderError("fetch", "Não foi possível baixar o vídeo da Biblioteca.");
     const blob = await res.blob();
@@ -233,19 +297,11 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     return blobRef.current;
   }
 
-  async function loadSaved() {
-    if (!sourceReady) return;
+  function loadSaved() {
+    // Usa o que já foi consultado ao escolher o vídeo: nenhuma chamada extra, nenhum consumo de IA.
+    if (!sourceReady || !savedNow) return;
     setError(null);
-    setBusy("Procurando transcrição salva…");
-    const e = epoch.current;
-    // a transcrição pode estar no vídeo ou no áudio extraído dele (MOV ou acima de 24 MB)
-    const ids = [mediaId, extractedAudioFor(mediaId)].filter((x): x is string => !!x);
-    const { data } = await supabase.from("studio_transcripts").select("segments, language").in("media_id", ids).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (e !== epoch.current) return;
-    setBusy(null);
-    const segs = (data as { segments: unknown } | null)?.segments;
-    if (!Array.isArray(segs) || !segs.length) return setError("Este vídeo ainda não tem transcrição salva. Use “Transcrever” ou importe um SRT.");
-    setSegments(segs as TranscriptSegment[]);
+    setSegments(savedNow.segments);
     setSegSource("transcrição salva");
   }
 
@@ -275,6 +331,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
     if (!r.segments.length) return setError("Nenhuma fala encontrada no vídeo.");
     setSegments(r.segments);
     setSegSource(r.cached ? "transcrição salva" : "transcrição");
+    setSaved({ media: mediaId, value: { segments: r.segments, language: lang, createdAt: new Date().toISOString() } });
   }
 
   async function importSrt(file: File) {
@@ -307,7 +364,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       const heuristic = findClipCandidates(segments, { mediaDurationS: src.durationS, target, max: maxTotal, language: lang });
       let found = heuristic;
       setAiNote(null);
-      if (aiAvailable && useAi) {
+      if (aiAvailable && useAi && !aiBlocked) {
         const ctl = new AbortController();
         abortRef.current = ctl;
         setAnalyzing(true);
@@ -318,6 +375,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         if (!live()) return;
         setAnalyzing(false);
         abortRef.current = null;
+        refreshAiUsage();
         const okW = ai.windows.filter((w) => w.ok).length;
         found = mergeWithFallback(ai.candidates, heuristic, maxTotal);
         const fromAi = found.filter((c) => c.source === "ai").length;
@@ -381,9 +439,15 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
   };
 
   const approved = items.filter((x) => x.approved);
+  // V4 2.2: confirmação do cliente antes de gerar com legenda (vale para o conjunto aprovado exato)
+  const reviewKey = withCaptions && segments ? approved.map((x) => `${x.c.startS}-${x.c.endS}`).join("|") : "";
+  const [reviewedKey, setReviewedKey] = useState("");
+  const captionsReviewed = !withCaptions || !approved.length || reviewedKey === reviewKey;
+  // V3.1: a legenda vai gravada no MP4; a transcrição pode ter ouvido errado (ex.: palavrão no lugar de "forte")
+  const captionFlags = withCaptions && segments ? approved.flatMap((x) => flagCaptions(segments, [x.c.startS, x.c.endS]).map((f) => ({ ...f, clip: items.indexOf(x) + 1 }))) : [];
 
   async function generate() {
-    if (!sourceReady || !approved.length || !segments || running) return;
+    if (!sourceReady || !approved.length || !segments || running || !captionsReviewed) return;
     const list = approved.slice(0, MAX_BATCH);
     const ac = new AbortController();
     abortRef.current = ac;
@@ -397,6 +461,21 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
       setRunning(false);
       return setError(e instanceof SplitRenderError ? e.message : "Falha ao baixar o vídeo.");
     }
+    // V5.0: marca-d'água do kit: o logotipo é baixado e decodificado uma vez, antes do primeiro corte
+    let wmImg: WatermarkImage | null = null;
+    const wmLogo = brand ? brandWatermark(brand)?.mediaId : undefined;
+    if (wmLogo) {
+      try {
+        const { url, reason } = await getPlaybackAction(slug, wmLogo);
+        if (!url) throw new Error(playbackErrorMessage(reason, "image"));
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Não foi possível baixar o logotipo do kit.");
+        wmImg = await loadWatermarkImage(await res.blob());
+      } catch (e) {
+        setRunning(false);
+        return setError(`${e instanceof Error ? e.message : "Falha ao carregar o logotipo."} Escolha outro kit ou "Nenhum kit".`);
+      }
+    }
     for (const x of list) {
       if (ac.signal.aborted) {
         set(x.c.id, { phase: "canceled" });
@@ -408,7 +487,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         sourceDurationS: src.durationS,
         offsetX: x.offsetX,
         destination,
-        captions: withCaptions ? { segments, language: lang, preset } : null,
+        captions: withCaptions ? { segments, language: lang, preset, ...(captionFont ? { font: captionFont } : {}) } : null,
+        color: look,
+        brand,
       });
       let projectId: string | undefined;
       try {
@@ -427,7 +508,7 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
         await supabase.rpc("set_studio_render_state", { p_project: projectId, p_state: "rendering" });
         // corte longo em 1080p pode passar de 50 MB: usa qualidade média antes de renderizar, em vez de falhar no envio
         const clipQuality = estimateStudioExportBytes(x.c.endS - x.c.startS, resolution, "high") <= MAX_SPLIT_BYTES ? "high" : "medium";
-        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: clipQuality, captions: p.captions, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
+        const r = await renderStudioVideo(p.config, { [mediaId]: src.blob }, { resolution, quality: clipQuality, captions: p.captions, watermark: wmImg, signal: ac.signal, onProgress: (v) => set(x.c.id, { progress: v }) });
         const url = URL.createObjectURL(r.blob);
         set(x.c.id, { phase: "uploading", progress: 1, url });
         const { mediaId: out } = await uploadToLibrary(supabase, { workspaceId, blob: r.blob, name: p.title, thumbnail: r.thumbnail });
@@ -745,15 +826,37 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   ))}
                 </NativeSelect>
               </label>
-              <Button type="button" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
-                <AudioLines aria-hidden /> Transcrever áudio
-              </Button>
-              <Button type="button" variant="outline" onClick={() => void loadSaved()} disabled={!sourceReady || Boolean(busy) || running}>
-                <FileText aria-hidden /> Usar transcrição salva
-              </Button>
+              {sourceReady && savedNow ? (
+                <>
+                  <Button type="button" onClick={loadSaved} disabled={Boolean(busy) || running} data-testid="clips-use-saved">
+                    <FileText aria-hidden /> Usar transcrição salva
+                  </Button>
+                  <p className="-mt-1 text-[11px] text-muted-foreground" data-testid="clips-saved-info">
+                    {[savedNow.language && LANG_LABEL[savedNow.language as TranscribeLanguage], `${savedNow.segments.length} trechos`, savedNow.wordTimes === "real" ? "tempo por palavra" : savedNow.wordTimes === "none" ? "sem tempo por palavra" : null, savedNow.createdAt && new Date(savedNow.createdAt).toLocaleDateString("pt-BR")].filter(Boolean).join(" · ")}
+                    {" "}— sem consumo de cota.
+                  </p>
+                  <Button type="button" variant="outline" onClick={() => void transcribe()} disabled={!canEdit || Boolean(busy) || running}>
+                    <AudioLines aria-hidden /> Transcrever de novo
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button type="button" onClick={() => void transcribe()} disabled={!sourceReady || !canEdit || Boolean(busy) || running}>
+                    <AudioLines aria-hidden /> Transcrever áudio
+                  </Button>
+                  <Button type="button" variant="outline" disabled aria-describedby="clips-saved-info" data-testid="clips-use-saved">
+                    <FileText aria-hidden /> Usar transcrição salva
+                  </Button>
+                  <p id="clips-saved-info" className="-mt-1 text-[11px] text-muted-foreground" data-testid="clips-saved-info" aria-live="polite">
+                    {!sourceReady ? "Escolha um vídeo pronto." : savedNow === undefined ? "Procurando transcrição salva…" : (savedStale ?? "Este vídeo ainda não tem transcrição salva.")}
+                  </p>
+                </>
+              )}
               {video?.durationS ? (
                 <p className="text-[11px] text-muted-foreground" data-testid="clips-transcribe-cost">
-                  Consumo previsto: {formatDuration(video.durationS * 1000)} da cota de transcrição (nada é consumido se já houver transcrição salva).
+                  {savedNow && savedNow.language === lang
+                    ? "Já existe transcrição salva neste idioma: use a salva (sem consumo). Transcrever de novo só consome cota se o motor de transcrição tiver mudado."
+                    : `Consumo previsto: ${formatDuration(video.durationS * 1000)} da cota de transcrição.`}
                 </p>
               ) : null}
               <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={!sourceReady || Boolean(busy) || running}>
@@ -774,6 +877,9 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
               {segSource && segments && (
                 <p className="text-xs text-success" data-testid="clips-transcript-ok">
                   Pronto: {segSource}, {segments.length} trechos.
+                  <span className="ml-1 text-muted-foreground" data-testid="clips-word-times">
+                    {hasWordTimes(segments) ? "Tempos de cada palavra: reais." : "Tempos de cada palavra: estimados (transcrição anterior à V4)."}
+                  </span>
                 </p>
               )}
             </fieldset>
@@ -791,17 +897,30 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                 </NativeSelect>
               </label>
               {aiAvailable ? (
-                <label className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy)} data-testid="clips-use-ai" />
-                  Analisar com IA (usa a cota de IA do workspace)
-                </label>
+                <div className="grid gap-1 rounded-md border border-dashed p-2" data-testid="clips-ai-choice">
+                  <label className="flex items-center gap-2 text-xs">
+                    <input type="checkbox" checked={useAi && !aiBlocked} onChange={(e) => setUseAi(e.target.checked)} disabled={running || Boolean(busy) || aiBlocked} data-testid="clips-use-ai" />
+                    Usar IA para sugerir os cortes (opcional)
+                  </label>
+                  <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-quota">
+                    {aiBlocked
+                      ? aiUsage?.enabled === false
+                        ? "A IA está desligada neste workspace. A seleção automática (sem custo) continua disponível."
+                        : aiUsage?.can_use === false
+                          ? "Seu papel não permite usar a IA. A seleção automática (sem custo) continua disponível."
+                          : "Sua cota de IA de hoje acabou. A seleção automática (sem custo) continua disponível."
+                      : `Consome 1 uso da cota de IA por análise (vídeos longos são analisados em partes: 1 uso por parte).${aiLeft != null ? ` Restam ${aiLeft} de ${aiUsage!.user_day_limit} hoje` : ""}${aiUsage?.workspace_month_limit != null ? `; workspace: ${aiUsage.workspace_month_used ?? 0} de ${aiUsage.workspace_month_limit} no mês` : ""}${aiLeft != null || aiUsage?.workspace_month_limit != null ? "." : ""} Desmarcado, a seleção automática não consome cota.`}
+                  </p>
+                </div>
               ) : null}
               <Button type="button" onClick={() => void findCuts()} disabled={!sourceReady || !segments || Boolean(busy) || running} data-testid="clips-find">
                 <Scissors aria-hidden /> Encontrar cortes
               </Button>
               <p className="text-[11px] text-muted-foreground">
                 {aiAvailable
-                  ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
+                  ? useAi
+                    ? "A IA sugere trechos pela transcrição; os tempos são conferidos e encaixados em frases inteiras. Se a IA falhar, a seleção automática assume."
+                    : "Seleção automática pela transcrição (sem custo): frases inteiras, começo forte, ritmo de fala e final compreensível."
                   : "A seleção usa a transcrição: frases inteiras, começo forte, ritmo de fala e final compreensível. A análise por IA está desligada neste ambiente."}
               </p>
               {aiNote && <p className="text-[11px] text-muted-foreground" data-testid="clips-ai-note">{aiNote}</p>}
@@ -814,16 +933,24 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                   <label className="flex items-center gap-1.5 text-xs">
                     <input type="checkbox" checked={withCaptions} onChange={(e) => setWithCaptions(e.target.checked)} disabled={running} /> Legendas no vídeo
                   </label>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-                    <label className="grid gap-1">
-                      Estilo
-                      <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as CaptionPreset)} disabled={running || !withCaptions}>
-                        {CAPTION_PRESET_IDS.map((p) => (
-                          <option key={p} value={p}>
-                            {CAPTION_PRESET_LABEL[p]}
+                  {brandKits.length > 0 && (
+                    <label className="grid gap-1 text-[11px] text-muted-foreground">
+                      Kit da marca
+                      <NativeSelect value={brandId} onChange={(e) => setBrandId(e.target.value)} disabled={running} data-testid="clips-brand">
+                        <option value="">Nenhum kit (escolhas abaixo)</option>
+                        {brandKits.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.name}
                           </option>
                         ))}
                       </NativeSelect>
+                      {brand && <span className="text-[10px] leading-snug">Legenda com a fonte, as cores e o destaque do kit, nas margens do destino{brandWatermark(brand) ? ", e o logotipo como marca-d'água" : ""}.</span>}
+                    </label>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+                    <label className="grid gap-1">
+                      Estilo
+                      <LibrarySelect kind="caption" label="Estilo da legenda" options={CAPTION_PRESET_IDS.map((p) => ({ id: p, label: CAPTION_PRESET_LABEL[p] }))} value={preset} disabled={running || !withCaptions || !!brand} onChange={(v) => setPreset(v as CaptionPreset)} />
                     </label>
                     <label className="grid gap-1">
                       Destino
@@ -842,10 +969,57 @@ export function AutoClips({ slug, workspaceId, userId, canEdit, videos, captions
                         <option value="1280">Média (720p)</option>
                       </NativeSelect>
                     </label>
+                    <div className="col-span-2 grid gap-1">
+                      Fonte da legenda
+                      <FontPicker label="Fonte da legenda" value={brand ? brand.fonts.captions : (captionFont ?? CAPTION_PRESETS[preset].font)} disabled={running || !withCaptions || !!brand} onChange={setCaptionFont} />
+                    </div>
                   </div>
+                  <details className="rounded-lg border" data-testid="clips-look">
+                    <summary className="cursor-pointer select-none px-2.5 py-1.5 text-xs font-semibold">
+                      Filtro e ajustes{look ? ` · ${COLOR_PRESETS[look.preset].label}` : ""} <span className="font-normal text-muted-foreground">(todos os cortes)</span>
+                    </summary>
+                    <div className="px-2.5 pb-2.5">
+                      <LookPanel
+                        value={look}
+                        disabled={running || !canEdit}
+                        onChange={(next) => setLook(next)}
+                        source={() => videoEl.current}
+                        sourceKey={mediaId ?? ""}
+                        note="Aplicado ao corte inteiro, no arquivo gerado e no projeto do Studio (dá para ajustar depois por trecho). O vídeo original não é alterado."
+                      />
+                    </div>
+                  </details>
+                  {captionFlags.length > 0 && (
+                    <div role="status" data-testid="clips-caption-warning" className="grid gap-1 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px]">
+                      <p className="font-semibold text-foreground">Revise as legendas antes de publicar</p>
+                      <p className="text-muted-foreground">A transcrição automática pode ter ouvido errado. Possíveis palavras sensíveis nos cortes aprovados:</p>
+                      <ul className="grid gap-0.5 pl-4 [list-style:disc]">
+                        {captionFlags.slice(0, 6).map((f, i) => (
+                          <li key={i}>Corte {f.clip}, {fmt(f.s)}: “{f.words.join("”, “")}” — <span className="text-muted-foreground">{f.t}</span></li>
+                        ))}
+                        {captionFlags.length > 6 && <li className="text-muted-foreground">e mais {captionFlags.length - 6} trecho(s)</li>}
+                      </ul>
+                      <p className="text-muted-foreground">As legendas ficam gravadas no vídeo. Gere sem legendas ou corrija o texto no Studio (“Editar no Studio”) e exporte de lá.</p>
+                    </div>
+                  )}
                   {!captionsAvailable && withCaptions && <p className="text-[11px] text-muted-foreground">As legendas entram no MP4; para editá-las depois no Studio, este ambiente precisa da atualização do banco.</p>}
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length} data-testid="clips-generate">
+                  {withCaptions && approved.length > 0 && (
+                    <>
+                    <details className="rounded-md border p-2 text-[11px]" data-testid="clips-captions-text">
+                      <summary className="cursor-pointer font-semibold">Ver o texto das legendas antes de confirmar</summary>
+                      {approved.map((x) => (
+                        <p key={x.c.id} className="mt-1"><span className="font-semibold">Corte {items.indexOf(x) + 1}:</span> {segments!.filter((g) => g.e > x.c.startS && g.s < x.c.endS).map((g) => g.t).join(" ")}</p>
+                      ))}
+                      <p className="mt-1 text-muted-foreground">Para corrigir alguma palavra: gere sem legendas ou use “Editar no Studio”.</p>
+                    </details>
+                    <label className="flex items-start gap-2 text-[11px]" data-testid="clips-captions-confirm">
+                      <input type="checkbox" className="mt-0.5" checked={captionsReviewed} onChange={(e) => setReviewedKey(e.target.checked ? reviewKey : "")} />
+                      Revisei o texto das legendas dos cortes aprovados (transcrição automática) e confirmo que está correto. Elas ficam gravadas no vídeo.
+                    </label>
+                    </>
+                  )}
+                    <Button type="button" className="flex-1" onClick={() => void generate()} disabled={!sourceReady || !canEdit || running || !approved.length || !captionsReviewed} data-testid="clips-generate">
                       {running ? <Loader2 className="animate-spin" aria-hidden /> : <Scissors aria-hidden />}
                       {approved.length ? `Gerar ${Math.min(approved.length, MAX_BATCH)} ${approved.length === 1 ? "corte" : "cortes"}` : "Aprove ao menos um corte"}
                     </Button>

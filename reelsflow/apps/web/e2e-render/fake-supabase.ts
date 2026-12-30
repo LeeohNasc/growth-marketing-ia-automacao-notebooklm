@@ -14,8 +14,13 @@ const state = {
 };
 (window as unknown as { __fake: typeof state }).__fake = state;
 
+/** V5.0: versão (sha256) sintética de toda mídia do harness: a transcrição falsa é do mesmo arquivo. */
+export const FAKE_SHA = "a".repeat(64);
 function tableQuery(table: string) {
   let patch: Row | null = null;
+  let inVals: unknown[] = [];
+  // V5.1: valores de .eq() (a fila de exportação lê studio_projects por id)
+  const eqs: Record<string, unknown> = {};
   const q = {
     update(p: Row) {
       patch = p;
@@ -24,7 +29,8 @@ function tableQuery(table: string) {
     select() {
       return q;
     },
-    eq() {
+    eq(col?: string, val?: unknown) {
+      if (col) eqs[col] = val;
       if (patch && table === "studio_projects") {
         state.calls.push({ op: "update:studio_projects", args: patch });
         patch = null;
@@ -42,7 +48,38 @@ function tableQuery(table: string) {
       }
       return q;
     },
+    order() {
+      return q;
+    },
+    in(_col: string, vals: unknown[]) {
+      inVals = Array.isArray(vals) ? vals : [];
+      // V5.0: versão do arquivo das mídias (reutilização de transcrição)
+      if (table === "media_assets") {
+        const list = Promise.resolve({ data: inVals.map((id) => ({ id, sha256: FAKE_SHA })), error: null });
+        return Object.assign(Object.create(q), { then: list.then.bind(list) });
+      }
+      return q;
+    },
+    limit() {
+      // V4: transcrições salvas da mídia (?transcript / ?old-transcript no harness do Studio)
+      if (table === "studio_transcripts") {
+        const raw = (window as unknown as { __fakeTranscript?: Row }).__fakeTranscript;
+        // V5.0: campos de versão/idioma com padrão (mesmo arquivo, português, motor atual)
+        const t = raw ? { id: "transcricao-sintetica", media_id: inVals[0] ?? "media", media_sha256: FAKE_SHA, language: "pt", engine_version: 2, created_at: "2026-12-29T10:00:00Z", ...raw } : undefined;
+        const list = Promise.resolve({ data: t ? [t] : [], error: null });
+        // lista (Studio) ou .maybeSingle() (Auto Clips)
+        return { then: list.then.bind(list), maybeSingle: () => Promise.resolve({ data: t ?? null, error: null }) };
+      }
+      return q;
+    },
     maybeSingle() {
+      // V5.1: projetos do Studio registrados pelo harness da fila de exportação
+      const projects = (window as unknown as { __fakeProjects?: Record<string, Row> }).__fakeProjects;
+      if (table === "studio_projects" && projects) {
+        const p = projects[String(eqs.id)];
+        state.calls.push({ op: "select:studio_projects", args: { ...eqs } });
+        return Promise.resolve({ data: p && (!eqs.workspace_id || p.workspace_id === eqs.workspace_id) ? { ...p } : null, error: null });
+      }
       if (table === "editorial_cards" && state.card) {
         // simula o worker: ~2 consultas depois do attach, o arquivo final fica pronto
         if (state.card.render_status === "processing" && ++state.polls >= 2) state.card.render_status = "ready";
@@ -58,8 +95,13 @@ const client = {
   from: (t: string) => tableQuery(t),
   async rpc(name: string, args: Row) {
     state.calls.push({ op: `rpc:${name}`, args });
-    const c = state.card!;
+    const c = (state.card ?? { workspace_id: "workspace-sintetico" }) as Row;
     switch (name) {
+      // V5.1: estado/ligação do render do Studio (a fila de exportação usa os mesmos RPCs do editor)
+      case "set_studio_render_state":
+        return { data: args.p_state, error: null };
+      case "attach_studio_render":
+        return { data: "processing", error: null };
       case "set_card_render_state":
         c.render_status = args.p_state;
         c.render_error = args.p_error ?? null;
@@ -91,7 +133,9 @@ const client = {
           state.failNextUpload = false;
           return { data: null, error: { message: "network" } };
         }
-        state.storage.set(path, blob);
+        // V5.1 (medição de memória): não guardar o arquivo enviado, como o upload real (só o tamanho)
+        if ((window as unknown as { __fakeDropUploads?: boolean }).__fakeDropUploads) state.calls.push({ op: "storage:dropped", args: { size: blob.size } });
+        else state.storage.set(path, blob);
         return { data: { path }, error: null };
       },
       // Biblioteca simulada: "lib/<arquivo>" aponta para /fixtures/<arquivo>.
@@ -108,6 +152,8 @@ const client = {
     }),
   },
 };
+// sessão local simulada (o Studio usa o id do usuário na chave do rascunho de recuperação)
+const auth = { async getSession() { return { data: { session: { user: { id: "00000000-0000-4000-8000-0000000000aa" } } }, error: null }; } };
 export function createClient() {
-  return client;
+  return Object.assign(client, { auth });
 }

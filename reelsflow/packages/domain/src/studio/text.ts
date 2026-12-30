@@ -8,20 +8,26 @@
  */
 import { wrapText, type TextMeasurer } from "../editorial/layout";
 
-/** Fontes OFL 1.1 servidas pelo app (arquivos e licenças em apps/web/public/fonts). */
-export const STUDIO_FONTS = {
-  inter: { family: "Inter", label: "Inter", weights: [400, 700, 900] },
-  montserrat: { family: "Montserrat", label: "Montserrat", weights: [400, 700, 900] },
-  bebas: { family: "Bebas Neue", label: "Bebas Neue", weights: [400] },
-  anton: { family: "Anton", label: "Anton", weights: [400] },
-  playfair: { family: "Playfair Display", label: "Playfair Display", weights: [400, 700, 900] },
-} as const;
-export type StudioFontId = keyof typeof STUDIO_FONTS;
-export const STUDIO_FONT_IDS = Object.keys(STUDIO_FONTS) as StudioFontId[];
+export { FONT_CATEGORIES, STUDIO_FONTS, STUDIO_FONT_IDS, type FontCategory, type StudioFontId } from "./fonts";
+import { STUDIO_FONTS, STUDIO_FONT_IDS, type StudioFontId } from "./fonts";
 
-export const TEXT_ANIMS = ["none", "fade", "rise", "pop"] as const;
+/**
+ * Animações de entrada/saída (Creative Library V2). As 4 primeiras são as originais (mesma curva de antes).
+ * "fade" é "Aparecer" na entrada e "Desaparecer" na saída. Contínuas (flutuar/pulso) ficam em `animLoop`.
+ */
+export const TEXT_ANIMS = ["none", "fade", "rise", "pop", "slide", "typing", "reveal", "bounce", "spin", "blur", "expand", "contract", "words", "letters"] as const;
 export type TextAnim = (typeof TEXT_ANIMS)[number];
-export const TEXT_ANIM_LABEL: Record<TextAnim, string> = { none: "Nenhuma", fade: "Surgir", rise: "Subir", pop: "Zoom" };
+export const TEXT_ANIM_LABEL: Record<TextAnim, string> = {
+  none: "Nenhuma", fade: "Aparecer", rise: "Deslizar (vertical)", pop: "Zoom", slide: "Deslizar (lateral)", typing: "Digitação",
+  reveal: "Revelar", bounce: "Salto", spin: "Rotação suave", blur: "Desfoque", expand: "Expansão", contract: "Contração",
+  words: "Palavra por palavra", letters: "Letra por letra",
+};
+/** Rótulo na saída (o mesmo efeito, ao contrário). */
+export const TEXT_ANIM_OUT_LABEL: Partial<Record<TextAnim, string>> = { fade: "Desaparecer", typing: "Apagar (digitação)" };
+export const TEXT_LOOPS = ["none", "float", "pulse"] as const;
+export type TextLoop = (typeof TEXT_LOOPS)[number];
+export const TEXT_LOOP_LABEL: Record<TextLoop, string> = { none: "Nenhuma", float: "Flutuar", pulse: "Pulso" };
+export const MAX_ANIM_S = 4;
 
 export const MAX_TEXTS = 20;
 export const MAX_TEXT_CHARS = 300;
@@ -50,6 +56,8 @@ export type StudioText = {
   animIn: TextAnim;
   animOut: TextAnim;
   animS: number;
+  /** animação contínua durante todo o texto (ausente = nenhuma; projetos antigos) */
+  animLoop?: TextLoop;
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -123,7 +131,8 @@ export function normalizeText(raw: unknown): StudioText | null {
     box,
     animIn: anim(t.animIn),
     animOut: anim(t.animOut),
-    animS: r3(clamp(num(t.animS, 0.4), 0.1, 2)),
+    animS: r3(clamp(num(t.animS, 0.4), 0.1, MAX_ANIM_S)),
+    ...((TEXT_LOOPS as readonly string[]).includes(t.animLoop as string) && t.animLoop !== "none" ? { animLoop: t.animLoop as TextLoop } : {}),
   };
 }
 
@@ -150,26 +159,81 @@ export function makeText(id: string, atS: number, totalS: number, text = "Seu te
 /** Textos ativos no instante t, na ordem de camada (o último fica por cima). Fim exclusivo. */
 export const textsAt = (texts: readonly StudioText[] | undefined, t: number) => (texts ?? []).filter((x) => t >= x.startS && t < x.endS);
 
-/** Estado da animação no instante t: opacidade, deslocamento vertical (fração da altura) e escala. */
-export function textAnimState(x: Pick<StudioText, "startS" | "endS" | "animIn" | "animOut" | "animS">, t: number) {
+/** Estado da animação no instante t (prévia e exportação usam esta mesma função). */
+export type TextAnimState = {
+  alpha: number;
+  /** deslocamento em fração da altura (dy) e da largura (dx) */
+  dy: number;
+  dx: number;
+  scale: number;
+  /** escala só horizontal (expansão) */
+  scaleX: number;
+  /** graus */
+  rotate: number;
+  /** desfoque em fração do tamanho da fonte */
+  blur: number;
+  /** fração visível da largura do bloco, da esquerda (revelar); 1 = inteira */
+  reveal: number;
+  /** progressivo: fração do texto visível (0..1) e unidade; null = texto inteiro */
+  progress: { unit: "char" | "word"; p: number; soft: boolean } | null;
+};
+
+const easeOut = (p: number) => 1 - Math.pow(1 - clamp(p, 0, 1), 3);
+function bounceOut(p: number) {
+  const n = 7.5625, d = 2.75;
+  let x = clamp(p, 0, 1);
+  if (x < 1 / d) return n * x * x;
+  if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
+  if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375;
+  return n * (x -= 2.625 / d) * x + 0.984375;
+}
+
+export function textAnimState(x: Pick<StudioText, "startS" | "endS" | "animIn" | "animOut" | "animS" | "animLoop">, t: number): TextAnimState {
   const dur = x.endS - x.startS;
   const a = Math.min(x.animS, dur / 2);
-  let alpha = 1;
-  let dy = 0;
-  let scale = 1;
+  const st: TextAnimState = { alpha: 1, dy: 0, dx: 0, scale: 1, scaleX: 1, rotate: 0, blur: 0, reveal: 1, progress: null };
   const apply = (kind: TextAnim, p: number, dir: 1 | -1) => {
-    // p: 0 = invisível/fora, 1 = em repouso. Curva suave (ease-out cúbica).
-    const e = 1 - Math.pow(1 - clamp(p, 0, 1), 3);
+    // p: 0 = invisível/fora, 1 = em repouso. Curva suave (ease-out cúbica), como na versão original.
     if (kind === "none") return;
-    alpha *= e;
-    if (kind === "rise") dy += (1 - e) * 0.04 * dir;
-    if (kind === "pop") scale *= 0.6 + 0.4 * e;
+    const q = clamp(p, 0, 1);
+    const e = easeOut(q);
+    switch (kind) {
+      case "fade": st.alpha *= e; break;
+      case "rise": st.alpha *= e; st.dy += (1 - e) * 0.04 * dir; break;
+      case "pop": st.alpha *= e; st.scale *= 0.6 + 0.4 * e; break;
+      case "slide": st.alpha *= e; st.dx += (1 - e) * -0.12 * dir; break;
+      case "typing": st.progress = { unit: "char", p: q, soft: false }; break;
+      case "letters": st.progress = { unit: "char", p: q, soft: true }; break;
+      case "words": st.progress = { unit: "word", p: q, soft: true }; break;
+      case "reveal": st.reveal = Math.min(st.reveal, e); break;
+      case "bounce": st.alpha *= Math.min(1, q * 4); st.dy += -(1 - bounceOut(q)) * 0.1 * dir; break;
+      case "spin": st.alpha *= e; st.rotate += (1 - e) * -14 * dir; st.scale *= 0.85 + 0.15 * e; break;
+      case "blur": st.alpha *= Math.min(1, 0.2 + e); st.blur = Math.max(st.blur, (1 - e) * 0.35); break;
+      case "expand": st.alpha *= e; st.scaleX *= 0.3 + 0.7 * e; break;
+      case "contract": st.alpha *= e; st.scale *= 1 + 0.6 * (1 - e); break;
+    }
   };
   if (a > 0) {
     if (t - x.startS < a) apply(x.animIn, (t - x.startS) / a, 1);
     if (x.endS - t < a) apply(x.animOut, (x.endS - t) / a, -1);
   }
-  return { alpha: r3(alpha), dy: r3(dy), scale: r3(scale) };
+  const local = Math.max(0, t - x.startS);
+  if (x.animLoop === "float") st.dy += Math.sin((2 * Math.PI * local) / 2.4) * 0.008;
+  if (x.animLoop === "pulse") st.scale *= 1 + 0.045 * (0.5 - 0.5 * Math.cos((2 * Math.PI * local) / 1.1));
+  return {
+    alpha: r3(st.alpha), dy: r3(st.dy), dx: r3(st.dx), scale: r3(st.scale), scaleX: r3(st.scaleX), rotate: r3(st.rotate),
+    blur: r3(st.blur), reveal: r3(st.reveal), progress: st.progress ? { ...st.progress, p: r3(st.progress.p) } : null,
+  };
+}
+
+/** Parte visível de um texto progressivo: n unidades inteiras + fração da próxima (para o "suave"). */
+export function progressiveCut(text: string, unit: "char" | "word", p: number): { full: number; frac: number; parts: string[] } {
+  const parts = unit === "char" ? Array.from(text) : text.split(/(\s+)/).filter((x) => x.length);
+  // palavras: espaços não contam como unidade
+  const units = unit === "char" ? parts.map((x) => x !== " " && x !== "\n") : parts.map((x) => !/^\s+$/.test(x));
+  const total = units.filter(Boolean).length;
+  const v = clamp(p, 0, 1) * total;
+  return { full: Math.floor(v + 1e-9), frac: r3(v - Math.floor(v + 1e-9)), parts };
 }
 
 export const textFont = (x: Pick<StudioText, "font" | "weight">, px: number) => `${x.weight} ${Math.round(px * 100) / 100}px "${STUDIO_FONTS[x.font].family}"`;

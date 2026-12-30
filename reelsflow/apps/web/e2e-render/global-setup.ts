@@ -21,6 +21,17 @@ export default async function setup() {
   // vídeo horizontal com áudio AAC estéreo 48 kHz (4 s, 30 fps), vertical sem áudio, HEVC e corrompido
   ff("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "4",
      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "source.mp4"));
+  // V3 (redução da música): "fala" simulada = tom de 1 kHz em 1,0–2,0 s e 3,0–3,5 s, silêncio no resto; 4 s, sem música
+  ff("-f", "lavfi", "-i", "color=c=0x0f766e:s=720x1280:rate=30", "-f", "lavfi", "-i", "aevalsrc=0.4*sin(2*PI*1000*t)*(between(t\\,1\\,2)+between(t\\,3\\,3.5)):s=48000", "-t", "4",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "speech-bursts.mp4"));
+  // V3 (transições em movimento): caixa amarela atravessando o quadro a 900 px/s, 1280×720, 4 s, tom de 550 Hz
+  ff("-f", "lavfi", "-i", "color=c=0x1e293b:s=1280x720:rate=30[bg];color=c=0xfacc15:s=200x480:rate=30[b];[bg][b]overlay=x='mod(t*900,1080)':y=120",
+     "-f", "lavfi", "-i", "sine=frequency=550:sample_rate=48000", "-t", "4",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "motion-h.mp4"));
+  // V3.1 (sincronia): a cada 0,5 s dois quadros brancos (um quadro some em 2×) + bipe de 1 kHz de 30 ms no mesmo instante; 8 s, 30 fps
+  ff("-f", "lavfi", "-i", "color=c=0x111111:s=1280x720:rate=30,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t\\,0.5)\\,0.06)'",
+     "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*1000*t)*lt(mod(t\\,0.5)\\,0.03):s=48000", "-t", "8",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart", path.join(fx, "sync-marks.mp4"));
   ff("-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(fx, "vertical-noaudio.mp4"));
   ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "2", "-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error", path.join(fx, "hevc.mov"));
   writeFileSync(path.join(fx, "corrupt.mp4"), randomBytes(200_000));
@@ -89,7 +100,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
     plugins: [
       {
         name: "harness-aliases",
@@ -112,7 +123,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
     plugins: [{
       name: "studio-harness-aliases",
       setup(b) {
@@ -123,6 +134,52 @@ export default async function setup() {
       },
     }],
   });
+  // V4: Auto Clips real (confirmação das legendas); Supabase, navegação e server actions substituídos.
+  await build({
+    entryPoints: [path.join(__dirname, "autoclips-harness.tsx")],
+    outfile: path.join(site, "autoclips.js"),
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    logLevel: "error",
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
+    plugins: [{
+      name: "autoclips-harness-aliases",
+      setup(b) {
+        b.onResolve({ filter: /^@\/lib\/supabase\/client$/ }, () => ({ path: path.join(__dirname, "fake-supabase.ts") }));
+        b.onResolve({ filter: /^next\/link$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: path.join(__dirname, "nav-stub.ts") }));
+        b.onResolve({ filter: /\/actions$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /^@\// }, async (a) => b.resolve("./" + a.path.slice(2), { resolveDir: web, kind: a.kind }));
+      },
+    }],
+  });
+  // V5.1: fila de exportação em lote real (renderizador do Studio), mesmos substitutos do Auto Clips.
+  await build({
+    entryPoints: [path.join(__dirname, "export-queue-harness.tsx")],
+    outfile: path.join(site, "export-queue.js"),
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    logLevel: "error",
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
+    plugins: [{
+      name: "export-queue-harness-aliases",
+      setup(b) {
+        b.onResolve({ filter: /^@\/lib\/supabase\/client$/ }, () => ({ path: path.join(__dirname, "fake-supabase.ts") }));
+        b.onResolve({ filter: /^next\/link$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: path.join(__dirname, "nav-stub.ts") }));
+        b.onResolve({ filter: /\/actions$/ }, () => ({ path: path.join(__dirname, "stubs.tsx") }));
+        b.onResolve({ filter: /^@\// }, async (a) => b.resolve("./" + a.path.slice(2), { resolveDir: web, kind: a.kind }));
+      },
+    }],
+  });
+  writeFileSync(path.join(site, "export-queue.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root"></main><script type="module" src="/export-queue.js"></script></body></html>`);
+  writeFileSync(path.join(site, "autoclips.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root" class="h-dvh min-h-0"></main><script type="module" src="/autoclips.js"></script></body></html>`);
   writeFileSync(path.join(site, "studio-workspace.html"), `<!doctype html><html lang="pt-BR" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="bg-background text-foreground antialiased"><main id="root" class="h-dvh min-h-0"></main><script type="module" src="/studio-workspace.js"></script></body></html>`);
   // CSS do próprio app (Tailwind compilado no build do Next) para as capturas terem o visual real.
   // Turbopack grava o CSS em .next/static/chunks/*.css (webpack usava .next/static/css).
