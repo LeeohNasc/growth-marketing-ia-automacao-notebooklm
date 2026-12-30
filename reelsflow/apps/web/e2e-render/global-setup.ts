@@ -100,7 +100,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
     plugins: [
       {
         name: "harness-aliases",
@@ -123,7 +123,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
     plugins: [{
       name: "studio-harness-aliases",
       setup(b) {
@@ -144,7 +144,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
     plugins: [{
       name: "autoclips-harness-aliases",
       setup(b) {
@@ -166,7 +166,7 @@ export default async function setup() {
     target: "es2022",
     jsx: "automatic",
     logLevel: "error",
-    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_STORAGE_DRIVER": '""', "process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY": JSON.stringify(process.env.BETA_DESKTOP_ONLY ?? "") },
     plugins: [{
       name: "export-queue-harness-aliases",
       setup(b) {

@@ -190,8 +190,16 @@ test("travas: sem espaço não começa; celular exige aceite do modo experimenta
   await selectAll(page);
   await page.getByTestId("export-rights").check();
   await expect(page.getByTestId("export-start")).toBeDisabled();
-  await page.getByTestId("export-mobile-ok").check();
-  await expect(page.getByTestId("export-start")).toBeEnabled();
+  if (process.env.BETA_DESKTOP_ONLY === "1") {
+    // beta controlado: no celular não há aceite possível; segue bloqueado
+    await expect(page.getByTestId("export-desktop-only")).toBeVisible();
+    await expect(page.getByTestId("export-mobile-ok")).toHaveCount(0);
+    await expect(page.getByTestId("export-start")).toBeDisabled();
+  } else {
+    await expect(page.getByTestId("export-desktop-only")).toHaveCount(0);
+    await page.getByTestId("export-mobile-ok").check();
+    await expect(page.getByTestId("export-start")).toBeEnabled();
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: path.join(OUT, "celular-aviso.png"), fullPage: true });
 });

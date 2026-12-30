@@ -166,7 +166,9 @@ export function ExportQueuePanel({
   const estBytes = chosen.reduce((n, p) => n + estimateStudioExportBytes(p.durationS, opts.resolution, "high"), 0);
   const overStorage = storageFreeBytes != null && estBytes > storageFreeBytes;
   const blockedBrowser = limits ? !limits.webcodecs : false;
-  const mobileGate = !!limits?.mobile && !mobileOk;
+  // Beta controlado: sem validação em aparelho físico, a exportação em lote fica só no computador (chave de ambiente).
+  const desktopOnly = process.env.NEXT_PUBLIC_BETA_DESKTOP_ONLY === "1" && !!limits?.mobile;
+  const mobileGate = !!limits?.mobile && (desktopOnly || !mobileOk);
   const shown = projects.filter((p) => !query.trim() || p.title.toLowerCase().includes(query.trim().toLowerCase()));
   const summary = queue ? exportSummary(queue) : null;
   const canStart = canEdit && !running && chosen.length > 0 && rights && (!flagged || capsOk) && !overStorage && !blockedBrowser && !mobileGate;
@@ -487,7 +489,12 @@ export function ExportQueuePanel({
             </p>
           ))}
           <div className="grid gap-1">
-            {limits?.mobile && (
+            {desktopOnly && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status" data-testid="export-desktop-only">
+                Durante o beta, a exportação em lote está disponível só no computador. No celular, exporte um projeto por vez pelo Studio.
+              </p>
+            )}
+            {limits?.mobile && !desktopOnly && (
               <label className="flex min-h-11 items-center gap-2 text-sm">
                 <input type="checkbox" className="size-5 accent-[var(--primary)]" checked={mobileOk} onChange={(e) => setMobileOk(e.target.checked)} data-testid="export-mobile-ok" />
                 Entendo que no celular é experimental e quero tentar mesmo assim

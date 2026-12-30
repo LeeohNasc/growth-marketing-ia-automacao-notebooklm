@@ -3,6 +3,13 @@
 Atualizado em 23/12/2026, branch `claude/zellon-estabilizacao`. Só entram aqui testes **executados**, com data e ambiente.
 "Simulado" quer dizer: dispositivo, provedor ou mídia sintéticos; nada real foi publicado, cobrado ou gravado de um usuário.
 
+## Beta controlado V1.0 — auditoria (2026-12-30)
+
+- Somente leitura na homologação; produção não acessada. Decisão **NO-GO** até resolver transcrição esgotada, armazenamento,
+  e-mail, contas pessoais e ambiente. Detalhes: `docs/BETA_CONTROLADO_V1.md`.
+- Nova chave `NEXT_PUBLIC_BETA_DESKTOP_ONLY` (padrão desligado): `export-queue.spec` passa nos dois modos; monitor
+  `scripts/ops/beta-controlado-monitor.sql` compilado na homologação (0 linhas: nenhum convite do beta).
+
 ## Rodada 23/12/2026 — mig 53 na homologação, Stripe teste, mig 54, S3 real (fonte atual)
 | Conjunto | Onde | Resultado | Tipo |
 |---|---|---|---|
